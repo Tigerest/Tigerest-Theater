@@ -227,7 +227,12 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
             danmaku.changed = { runOnUiThread { overlay.rebuild(); controls.danmakuChanged(); bridge.emit("danmaku","sourcesChanged",JSONArray().put(danmaku.sourceSnapshot())) } }
             danmaku.status = { text -> runOnUiThread { controls.danmakuChanged(); if(!controls.showDanmakuStatus(text) && model.player.state.active) notify(text); bridge.emit("danmaku","status",JSONArray().put(text)) } }
             root.setOnApplyWindowInsetsListener { _,insets -> currentInsets = insets; updateWindowMetrics(); insets }
-            root.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> updateWindowMetrics(); thawSurface(); if(!small) updateSmallWindow() }
+            root.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ ->
+                updateWindowMetrics(); thawSurface(); if(!small) updateSmallWindow()
+                // The screen has turned, and the player's views were just told their new size: made any sooner the surface
+                // would have the old one, and the output would be built twice.
+                if(turning && turned() && root.width > root.height == landscape) { rotationHandler.removeCallbacks(showSurface); rotationHandler.post(showSurface) }
+            }
             lifecycleScope.launch { WindowInfoTracker.getOrCreate(this@MainActivity).windowLayoutInfo(this@MainActivity).collect { info ->
                 val fold = info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull { it.isSeparating }
                 hinge = if(fold == null) JSONObject() else JSONObject().put("left",fold.bounds.left).put("top",fold.bounds.top).put("right",fold.bounds.right).put("bottom",fold.bounds.bottom)
@@ -639,7 +644,6 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); if(small) updateWindowMetrics() else windowChanged() }
     private fun windowChanged() {
         syncSystemRotation()
-        if(turning && turned()) { rotationHandler.removeCallbacks(showSurface); showSurface.run() }
         root.requestApplyInsets(); updateWindowMetrics(); if(::overlay.isInitialized) overlay.rebuild(); if(::controls.isInitialized) controls.refreshMetrics()
     }
     override fun onDisplayAdded(displayId: Int) { updateWindowMetrics() }

@@ -48,12 +48,19 @@ require('./media_fixture.cjs')(async({c,url})=>{
    assert.equal((await info()).start.waiting,true,'still waited for');await until(plays,'the picture comes');},
   async small(){await press('stall.mp4');await until(d=>d.active&&d.start.darkness===1,'dark');await delay(400);run('shell','input','keyevent','3');await delay(3500);const d=await info();assert.ok(d.smallWindow.active&&d.start.waiting&&d.controls.loadingLabel,'the small window has the sign too');release();await delay(2500);assert.equal((await info()).start.waiting,false);
    run('shell','am','start','--activity-reorder-to-front','-n','top.tigerest.theater.debug/top.tigerest.theater.MainActivity');await until(d=>plays(d)&&!d.smallWindow.active,'the player is back');await delay(800);},
+  // Unfolded while the server is asked, folded while the film is loaded.
+  async fold(){if(!/^emulator-/.test(serial))return;const size=(...a)=>{run('shell','wm','size',...a);run('shell','wm','density',a[0]==='reset'?'reset':'390');};
+   try{await press('film.mp4',{wait:3500});await delay(900);size('2076x2152');await delay(1500);let d=await info();assert.deepEqual([d.start.waiting,d.start.darkness,d.width],[true,1,2076],'dark on the other screen too');
+    await until(plays,'the picture comes');d=await info();assert.equal(d.videoBounds.right-d.videoBounds.left,2076);await delay(300);back();await until(away,'the page is back');
+    await press('stall.mp4');await until(d=>d.active&&d.start.darkness===1,'dark');size('reset');await delay(1500);d=await info();assert.equal(d.start.waiting,true,'still dark');release();await until(plays,'the picture comes');await delay(500);
+    d=await info();assert.ok(d.width>d.height&&d.videoBounds.right-d.videoBounds.left===d.width,'the phone lies on its side');}finally{size('reset');}},
   async music(){await c.evaluate(`api.player.load(${JSON.stringify(url)}+'/film.mp4',{autoplay:true},{type:'music',metadata:{Name:'歌'}},1,-1)`);for(let i=0;i<20;i++){const d=await info();assert.ok(!d.start.waiting&&!d.videoVisible,'music has no black');await delay(80);}await c.evaluate('api.player.stop()');},
   async still(){run('shell','settings','put','global','animator_duration_scale','0');try{await delay(300);await press('film.mp4',{wait:1500});await delay(400);assert.equal((await info()).start.darkness,1,'black at once');await until(plays,'the picture comes');await delay(500);back();await until(away,'the page is back');}finally{run('shell','settings','put','global','animator_duration_scale','1');}},
  };
  for(const [name,scene]of Object.entries(scenes)){
   if(only&&!only.includes(name))continue;
   let film;if(record){film=spawn(adb,['-s',serial,'shell',`screenrecord --bit-rate 16M --time-limit 14 /data/local/tmp/${name}.mp4`],{windowsHide:true,stdio:'ignore'});await delay(1200);}
+  released=false;
   try{await scene();await delay(300);await leave();results.push(name);console.log('ok',name);}
   finally{if(film){try{run('shell','pkill','-INT','screenrecord');}catch{}await new Promise(r=>film.exitCode===null?film.on('exit',r):r());await delay(300);fs.mkdirSync(record,{recursive:true});run('pull',`/data/local/tmp/${name}.mp4`,path.join(record,name+'.mp4'));run('shell','rm',`/data/local/tmp/${name}.mp4`);}}
  }
