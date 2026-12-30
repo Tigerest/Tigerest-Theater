@@ -614,6 +614,40 @@ private slots:
 #endif
   }
 
+  // The theme song of a page covers nothing: the film that is asked for
+  // meanwhile is told of like any other, in one piece until its picture.
+  void theStartIsToldWhileASongPlays()
+  {
+    const QString song = profile.filePath("song.wav");
+    {
+      QFile file(song);
+      QVERIFY(file.open(QIODevice::WriteOnly));
+      const QByteArray samples(16000 * 10, char(0));
+      QDataStream out(&file);
+      out.setByteOrder(QDataStream::LittleEndian);
+      out.writeRawData("RIFF", 4); out << quint32(36 + samples.size());
+      out.writeRawData("WAVEfmt ", 8); out << quint32(16) << quint16(1) << quint16(1) << quint32(8000) << quint32(16000) << quint16(2) << quint16(16);
+      out.writeRawData("data", 4); out << quint32(samples.size());
+      out.writeRawData(samples.constData(), int(samples.size()));
+    }
+    Mpv mpv;
+    QStringList titles;
+    connect(&mpv.player, &PlayerComponent::startSignChanged, this, [&](const QString& title) { titles.append(title); });
+    QVERIFY(mpv.player.load(QUrl::fromLocalFile(song).toString(), {{"autoplay", true}}, {{"type", "music"}}, 1, -1));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.player.m_nativeVideoReady, 3000);
+    QCOMPARE(mpv.player.m_startSign->stage(), StartSign::Stage::None);
+    mpv.player.expectPlayback(true);
+    QTRY_COMPARE_WITH_TIMEOUT(titles, QStringList{QStringLiteral("正在打开视频…")}, 1000);
+    // The page ends the song once it knows what to play.
+    mpv.player.stop();
+    QTRY_VERIFY_WITH_TIMEOUT(!mpv.player.m_inPlayback, 3000);
+    QTest::qWait(600);
+    QCOMPARE(int(titles.size()), 1);
+    QVERIFY(mpv.player.load(QUrl::fromLocalFile(media).toString(), {{"autoplay", true}}, {}, QVariant(), -1));
+    QTRY_COMPARE_WITH_TIMEOUT(titles.last(), QString(), 3000);
+    QCOMPARE(int(titles.size()), 2);
+  }
+
   // A load that fails at once can put START_FILE and END_FILE in one event
   // batch, so the state goes from error to error. Report: a cached DNS failure
   // 1 ms after the start; the retry sat on the spinner until the startup
