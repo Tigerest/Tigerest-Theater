@@ -103,8 +103,8 @@ internal abstract class ListedScreen(host: Host, library: JSONObject?, private v
         scope.launch { wall.busy.collectLatest { busy -> if (busy) delay(300); waiting = busy; counted() } }
         scope.launch { wall.trouble.collect(host::notice) }
         scope.launch { model.userData.collect { change -> marked = true; if (moves(change)) moved = true; if (onTop) { delay(SETTLE); revisit() } } }
-        // While a key is held the bar waits: what passes by is not read.
-        scope.launch { pointed.collectLatest { card -> if (card == null) info.none() else { delay(80); info.show(card.face(false), card.info) } } }
+        // While a key is held the bar waits: what passes by is not read. Nor does it blink on a card that is still on its way.
+        scope.launch { pointed.collectLatest { card -> delay(if (card == null) 500 else 80); if (card == null) info.none() else info.show(card.face(false), card.info) } }
     }
     private fun revisit() { if (marked || moved) { val moved = moved; marked = false; this.moved = false; wall.revisit(true, moved) } else wall.revisit(false) }
 
