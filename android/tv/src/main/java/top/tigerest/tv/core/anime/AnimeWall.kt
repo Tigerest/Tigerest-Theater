@@ -23,7 +23,7 @@ sealed interface AnimeWallLoad {
     data object Loading : AnimeWallLoad
     data object Ready : AnimeWallLoad
     /** The library could not be read and there is nothing to show: the page gives way to the plain poster wall. */
-    data class Failed(val message: String) : AnimeWallLoad
+    data class Failed(val message: String, /** The server did not answer. */ val unanswered: Boolean = false) : AnimeWallLoad
 }
 enum class AnimeWallLayout(val id: String) { POSTERS("posters"), LIST("list") }
 
@@ -92,15 +92,16 @@ class AnimeWall internal constructor(
         follow(source())
         scope.launch { watched.collectLatest { delay(SETTLE); shelf?.refresh(force = true) } }
         // The page may stay open for days. A television that slept meanwhile looks as soon as it is awake: the wait is over by then.
-        scope.launch { while (true) { delay(LOOK); shelf?.let { it.turned(); if (it.state.value.error != null) it.refresh() } } }
+        // While there is nothing to show because the server does not answer, the page asks again in its own time.
+        scope.launch { while (true) { delay(LOOK); shelf?.let { it.turned(); if (it.state.value.error != null && (loads.value as? AnimeWallLoad.Failed)?.unanswered != true) it.refresh() } } }
     }
     private fun follow(shelf: AnimeShelf?) {
         if (shelf === this.shelf) return
         this.shelf = shelf; following?.cancel()
-        following = shelf?.let { scope.launch { it.state.collect { state -> show(state.index, state.error) } } }
+        following = shelf?.let { scope.launch { it.state.collect { state -> show(state.index, state.error, state.unanswered) } } }
     }
     /** A newer index, or word that the library could not be read. */
-    internal fun show(index: AnimeIndex?, error: String? = null) {
+    internal fun show(index: AnimeIndex?, error: String? = null, unanswered: Boolean = false) {
         val before = arranger?.index
         if (index != null && index !== before) {
             arranger = AnimeArranger(index, finder)
@@ -110,7 +111,7 @@ class AnimeWall internal constructor(
                 prepareSchedule()
             }
             rearrange(); retable()
-        } else if (index == null && before == null && error != null) loads.value = AnimeWallLoad.Failed(error)
+        } else if (index == null && before == null && error != null) loads.value = AnimeWallLoad.Failed(error, unanswered)
         else if (index == null && before == null) loads.value = AnimeWallLoad.Loading
         notes.value = if (index == null || index.complete) null else if (error == null) "正在读取集数" else "集数没有读完，稍后再试"
     }

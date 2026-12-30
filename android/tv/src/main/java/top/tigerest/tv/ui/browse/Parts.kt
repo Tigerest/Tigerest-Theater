@@ -122,6 +122,8 @@ class Middle(context: Context) : FrameLayout(context) {
     /** The button while it can be pressed. */
     val offer: View? get() = button.takeIf { says && it.visibility == VISIBLE }
     fun say(message: String, action: String?, onAction: () -> Unit = {}) { text.text = message; button.visible(action != null); button.text = action; act = onAction; words.visible(true) }
+    /** Other words, and nothing else changes. */
+    fun tell(message: String) { text.text = message }
     /** Take the focus off the button first. */
     fun clear() = words.visible(false)
 }

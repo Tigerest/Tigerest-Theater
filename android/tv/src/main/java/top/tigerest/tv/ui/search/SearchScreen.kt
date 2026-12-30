@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import top.tigerest.theater.Repeats
 import top.tigerest.tv.core.EmbyClient
 import top.tigerest.tv.core.ItemPage
 import top.tigerest.tv.core.ServerException
@@ -86,6 +87,8 @@ class SearchScreen(host: Host) : Screen(host) {
     private var searching: Job? = null
     private val middle = Middle(context)
     private val wheel = context.spinner(20).apply { visible(false) }
+    /** The search again by itself while there is only word that the server does not answer. */
+    private val repeats: Repeats = repeats({ middle.tell(it) }) { search(input.term) }
     private val marks = FreshMarks(this) { rows.map { it.adapter } }
     private val list = RowGrid(context).apply { setItemSpacing(dp(14)); setPadding(0, dp(88), 0, dp(Look.EDGE_Y)); setItemViewCacheSize(Kind.entries.size) }
     private val kinds = object : RecyclerView.Adapter<Holder>() {
@@ -115,8 +118,10 @@ class SearchScreen(host: Host) : Screen(host) {
     override fun shown(first: Boolean) {
         head.follow(true); marks.shown(true)
         if (first) { input.view.requestFocus(); input.showKeyboard(); showBefore() }
+        repeats.watch(true)
     }
-    override fun hidden() { head.follow(false); marks.shown(false); input.hideKeyboard() }
+    override fun hidden() { head.follow(false); marks.shown(false); input.hideKeyboard(); repeats.watch(false) }
+    override fun background(on: Boolean) = repeats.watch(!on)
 
     private fun open(item: JSONObject) { remember(); openItem(item) }
     private fun remember() { val term = input.term; if (term.isNotEmpty()) model.scope.launch { model.search.remember(term) } }
@@ -138,7 +143,7 @@ class SearchScreen(host: Host) : Screen(host) {
     }
 
     private fun search(term: String) {
-        searching?.cancel(); works.reset(); episodes.reset()
+        searching?.cancel(); works.reset(); episodes.reset(); repeats.stop()
         searching = scope.launch {
             if (term.isEmpty()) { show(emptyList(), emptyList()); wheel.visible(false); middle.clear(); showBefore(); return@launch }
             before.visible(false)
@@ -150,12 +155,12 @@ class SearchScreen(host: Host) : Screen(host) {
                     val found = works.read().items
                     val soon = withTimeoutOrNull(400) { late.await() }
                     if (middle.button.hasFocus()) input.view.requestFocus()
-                    middle.clear(); show(found, soon.orEmpty())
+                    middle.clear(); repeats.through(); show(found, soon.orEmpty())
                     if (soon == null) add(late.await())
                 }
                 if (shown.isEmpty()) middle.say("没有找到「$term」", null)
             } catch (error: CancellationException) { throw error } catch (error: Exception) {
-                show(emptyList(), emptyList()); middle.say(words(error), "重试") { search(input.term) }
+                show(emptyList(), emptyList()); middle.say(words(error), "重试") { repeats.viewer(); search(input.term) }; repeats.failed((error as? ServerException)?.unanswered == true)
             } finally { waiting.cancel(); wheel.visible(false) }
             if (toResults) { toResults = false; toResult() }
         }

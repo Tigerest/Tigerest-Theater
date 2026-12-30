@@ -24,6 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import top.tigerest.theater.Repeats
 import top.tigerest.tv.UserDataChange
 import top.tigerest.tv.core.Artwork
 import top.tigerest.tv.core.HomeCard
@@ -96,7 +97,9 @@ class HomeScreen(host: Host) : Screen(host) {
     private val spinner by lazy { context.spinner(26) }
     private val nothing by lazy { ImageView(context) }
     private val message by lazy { context.label(size = 15, color = Look.MUTED, lines = 3).apply { gravity = Gravity.CENTER } }
-    private val retry by lazy { TvButton(context, "重试", primary = true) { again() } }
+    private val retry by lazy { TvButton(context, "重试", primary = true) { repeats.viewer(); again() } }
+    /** What is missing again by itself while the page says that the server does not answer: the television was on before the server. */
+    private val repeats: Repeats = repeats({ message.text = it }) { again() }
     private val signIn by lazy { TvButton(context, "重新登录") { host.open(LoginScreen(host, canLeave = true, again = true)) } }
 
     private fun small(text: String, onClick: () -> Unit) = TvButton(context, text, onClick = onClick).apply { setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f); setPadding(dp(13), dp(6), dp(13), dp(6)) }
@@ -169,16 +172,16 @@ class HomeScreen(host: Host) : Screen(host) {
         if (order != model.prefs.homeOrder) { order = model.prefs.homeOrder; library?.let { show(it) } }
         // The button pressed may be gone by now: the episode it played is watched.
         if (inHero && !hero.hasFocus()) heroButton()?.requestFocus()
-        focusSomething(); rereadSoon(400)
+        focusSomething(); rereadSoon(400); repeats.watch(true)
     }
     private var inHero = false
-    override fun hidden() { inHero = hero.hasFocus(); onTop = false; view.removeCallbacks(reread); view.removeCallbacks(rest); railJob?.cancel() }
-    override fun background(on: Boolean) { if (on) { away = true; hidden() } else if (away) { away = false; onTop = true; rereadSoon(400) } }
+    override fun hidden() { inHero = hero.hasFocus(); onTop = false; repeats.watch(false); view.removeCallbacks(reread); view.removeCallbacks(rest); railJob?.cancel() }
+    override fun background(on: Boolean) { if (on) { away = true; hidden() } else if (away) { away = false; onTop = true; rereadSoon(400); repeats.watch(true) } }
     override fun closed() { hidden(); view.removeCallbacks(drawHero); view.removeCallbacks(drawBackdrop) }
     /** From anywhere on the page to the libraries first: the next press leaves the app. */
     override fun back(): Boolean = libraries != null && !column.hasFocus() && column.requestFocus()
 
-    private val reread = Runnable { if (libraries == null) readLibraries() else readRail(load = true) }
+    private val reread = Runnable { if (repeats.needed) return@Runnable; if (libraries == null) readLibraries() else readRail(load = true) }
     /** Reads the row again without a sign of it: something was watched or marked elsewhere. */
     private fun rereadSoon(after: Long) { view.removeCallbacks(reread); view.postDelayed(reread, after) }
     private fun follow(change: UserDataChange) {
@@ -224,7 +227,7 @@ class HomeScreen(host: Host) : Screen(host) {
                 try {
                     val old = cards
                     val read = withContext(Dispatchers.Default) { data.load(library, order).keepingCounts(old) }
-                    kept[key] = Kept(read, SystemClock.elapsedRealtime()); put(read)
+                    kept[key] = Kept(read, SystemClock.elapsedRealtime()); put(read); repeats.through()
                     if (byHand) host.notice("已刷新")
                 } catch (error: CancellationException) { throw error }
                 // A row that is there stays: reading it again was this page's own idea.
@@ -291,6 +294,7 @@ class HomeScreen(host: Host) : Screen(host) {
 
     /** The place of the large work while there is none. It holds the focus until there is something better. */
     private fun waiting(text: String = "正在载入作品…") {
+        repeats.stop()
         // Before its button goes, which would send the focus anywhere.
         status.isFocusable = true; if (status.hasFocus()) status.requestFocus()
         message.text = text; nothing.visible(false); retry.visible(false); signIn.visible(false); spinner.visible(true)
@@ -299,6 +303,7 @@ class HomeScreen(host: Host) : Screen(host) {
     private fun failed(error: Exception) {
         val signedOut = (error as? ServerException)?.signedOut == true
         instead(words(error), if (signedOut) signIn else retry) { retry.visible(true); signIn.visible(signedOut) }
+        repeats.failed((error as? ServerException)?.unanswered == true)
     }
     /** [focus] gets the focus if this place had it. */
     private fun instead(text: String, focus: View, more: () -> Unit) {
@@ -354,7 +359,8 @@ class HomeScreen(host: Host) : Screen(host) {
     private fun statusButton(): View? = if (!usable(status)) null else if (status.isFocusable) status else signIn.takeIf(::usable) ?: retry.takeIf(::usable)
     /** After something else took what had the focus away. */
     private fun focusSomething() {
-        if (!onTop || view.findFocus()?.isShown == true) return
+        // The list of libraries takes the focus while it is empty too, where OK does nothing.
+        if (!onTop || view.findFocus()?.let { it.isShown && (it !== column || libraries != null) } == true) return
         (if (libraries != null) column else statusButton() ?: first(header))?.requestFocus()
     }
     private fun enterRow(): Boolean {

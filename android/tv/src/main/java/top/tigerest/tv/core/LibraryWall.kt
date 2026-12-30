@@ -125,7 +125,7 @@ class LibraryWall(
     private val source: LibrarySource, private val library: JSONObject?, private var kept: WallChoice, sort: LibrarySort, private val scope: CoroutineScope, private val keep: (WallChoice) -> Unit = {},
     private val compute: CoroutineDispatcher = Dispatchers.Default, private val now: () -> Long = { System.nanoTime() / 1_000_000 }, private val pick: (Int) -> Int = Random::nextInt,
 ) {
-    sealed interface Load { data object Loading : Load; data object Ready : Load; data class Failed(val message: String) : Load }
+    sealed interface Load { data object Loading : Load; data object Ready : Load; data class Failed(val message: String, /** The server did not answer. */ val unanswered: Boolean = false) : Load }
     val sorts = source.sorts
     private val own = LibraryQuery(sort.takeIf { it in sorts } ?: LibrarySort.NAME)
     private fun ordered(query: LibraryQuery) = (LibrarySort.of(kept.sort)?.takeIf { it in sorts } ?: own.sort).let { query.copy(sort = it, direction = SortDirection.kept(kept.direction, it.descending)) }
@@ -184,7 +184,7 @@ class LibraryWall(
             } catch (error: CancellationException) { throw error } catch (error: Exception) {
                 busies.value = false; settled = true
                 // Looking again for changes found the server away: what is shown stays.
-                if (!quiet || answers.value == null) { answers.value = null; loads.value = Load.Failed(words(error)) } else fill() // The viewer may have gone on meanwhile.
+                if (!quiet || answers.value == null) { answers.value = null; loads.value = Load.Failed(words(error), (error as? ServerException)?.unanswered == true) } else fill() // The viewer may have gone on meanwhile.
             }
             late?.let { moved -> late = null; revisit(true, moved) }
         }

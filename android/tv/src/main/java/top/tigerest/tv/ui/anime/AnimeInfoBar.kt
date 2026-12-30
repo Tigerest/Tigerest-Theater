@@ -108,6 +108,8 @@ internal class Instead(context: Context, private val scope: CoroutineScope) : Fr
         if (buttons.childCount != actions.size || actions.indices.any { (buttons.getChildAt(it) as TvButton).text != actions[it].first }) { val had = hasFocus(); isFocusable = true; if (had) requestFocus(); buttons.removeAllViews(); for ((title, act) in actions) buttons.addView(TvButton(context, title, onClick = act)); if (had && actions.isNotEmpty()) buttons.getChildAt(0).requestFocus() }
         isFocusable = actions.isEmpty()
     }
+    /** Other words, and nothing else changes. */
+    fun tell(text: String) { words.text = text }
     fun done() { waiting?.cancel() }
     override fun onRequestFocusInDescendants(direction: Int, previous: android.graphics.Rect?) = buttons.getChildAt(0)?.requestFocus() == true
 }

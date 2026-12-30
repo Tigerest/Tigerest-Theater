@@ -32,6 +32,8 @@ internal class FakeEmby(private val clock: TestClock) : AnimeLibraryApi {
     /** A server that ignores MinDateLastSaved, or MinDateLastSavedForUser. */
     var ignoresChanges = false; var ignoresUserChanges = false
     var failing: (Map<String, String>) -> Boolean = { false }
+    /** Nobody is there at all; how often that was found out. */
+    var gone = false; var missed = 0
     private val stamp get() = AnimeLibraryReader.stamp(clock.ms.toDouble())
 
     /** Adds or replaces an item, saved now. */
@@ -54,6 +56,7 @@ internal class FakeEmby(private val clock: TestClock) : AnimeLibraryApi {
         queries += HashMap(query)
         // An answer takes time: whoever waits for something else goes on meanwhile.
         yield()
+        if (gone) { missed++; throw ServerException("连不上服务器", cause = java.net.ConnectException()) }
         if (failing(query)) throw ServerException("连不上服务器")
         fun since(field: String, name: String, list: List<JSONObject>) = query[name]?.let { from -> list.filter { it.text(field).orEmpty() >= from } } ?: list
         val ids = query["Ids"]?.split(","); val types = query["IncludeItemTypes"].orEmpty().split(",")
