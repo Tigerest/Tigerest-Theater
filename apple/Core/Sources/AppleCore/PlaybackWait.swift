@@ -26,6 +26,8 @@ public struct PlaybackWait: Sendable {
         public init(text: String, label: String? = nil, speed: String? = nil, note: String? = nil, turn: Int? = nil) {
             self.text = text; self.label = label ?? text; self.speed = speed; self.note = note; self.turn = turn
         }
+        /// A film is on its way, or the next episode: these stand on the black, and keep their looks until they are gone.
+        public var starts: Bool { label == PlaybackWait.openingLabel || text == PlaybackWait.next }
         /// All of it for somebody who does not see it.
         public var spoken: String { [label, note].compactMap { $0 }.joined(separator: "，") }
     }

@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 import zipfile
 
-from generate_tv_project import HOME_ART
+from generate_tv_project import HOME_ART, WAIT_ART
 from prepare_native_pages import INSTALL_NAME, inspect_binary, validate_framework
 from sync_resources import SCRIPTS
 
@@ -66,11 +66,11 @@ def verify_tv_resources(app):
         ("SubtitleFonts/SourceHanSansSC-Regular.otf", "apple/Resources/SubtitleFonts/SourceHanSansSC-Regular.otf"),
         ("Web/licenses/SourceHanSans-LICENSE.txt", "apple/Resources/SubtitleFonts/LICENSE.txt"),
         ("Web/third_party_licenses.txt", "resources/misc/licenses.txt"),
-        *[(f"home-art/{name}.png", f"native/home-art/{name}.png") for name in HOME_ART],
+        *[(f"home-art/{name}.png", f"native/home-art/{name}.png") for name in HOME_ART + WAIT_ART],
     ]:
         require((app / bundled).is_file() and digest(app / bundled) == digest(ROOT / source), f"TV resource differs: {bundled}")
         checked += 1
-    require({path.stem for path in (app / "home-art").iterdir()} == set(HOME_ART), "TV package must hold the home's own banners only")
+    require({path.relative_to(app / "home-art").with_suffix("").as_posix() for path in (app / "home-art").rglob("*.*")} == set(HOME_ART + WAIT_ART), "TV package must hold the home's own banners and the pictures of the wait only")
     require(not (app / "RifeModel").exists(), "TV package must not contain RIFE models")
     require(not list(app.rglob("tv-fixture*")), "TV fixture media cannot be released")
     return checked

@@ -245,7 +245,7 @@ struct TVPlayerView: View {
                 DanmakuOverlay(repository: repository, player: player).ignoresSafeArea().allowsHitTesting(false)
             }
             StartCurtainView(move: player.curtain.move, still: still).ignoresSafeArea().allowsHitTesting(false)
-            WaitingSign(words: player.waiting, black: player.curtain.black, still: still)
+            WaitingSign(words: player.waiting, black: player.waiting?.starts == true, still: still)
                 .frame(maxWidth: .infinity, maxHeight: .infinity).allowsHitTesting(false)
             if let message = player.message, !player.curtain.black {
                 Text(message).font(.callout).multilineTextAlignment(.center).lineLimit(3)
