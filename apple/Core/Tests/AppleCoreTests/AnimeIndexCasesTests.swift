@@ -375,6 +375,10 @@ private func report(_ problems: [String], of total: Int) {
         for (at, one) in all.enumerated() {
             let index = cases.indexes[Int(one["index"].number ?? 0)]
             let week = index.week(index.enriched ? cases.schedule : nil, mine: one["mine"].bool ?? false, all: one["all"].bool ?? false)
+            // Where each of the two lists stands in the library, for a press on it.
+            for (titles, places) in [(week.finished, week.finishedAt), (week.later, week.laterAt)] {
+                #expect(titles.count == places.count && zip(titles, places).allSatisfy { title, place in place.map { title.hasPrefix(index.cards[$0.card].name) } ?? true })
+            }
             let found: JSONValue = .object([
                 "index": one["index"], "mine": one["mine"], "all": one["all"], "enriched": .bool(week.enriched), "quarter": .string(week.quarter),
                 "totals": .object(["all": int(week.totals.all), "library": int(week.totals.library), "mine": int(week.totals.mine)]),

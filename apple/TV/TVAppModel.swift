@@ -252,6 +252,8 @@ final class TVAppModel: ObservableObject {
             self.pendingStopReports = max(0, self.pendingStopReports - 1)
             self.refreshDirtyHome()
             self.refreshShownWall()
+            // (Played from a card of it: the wall was under the player all the while and does not appear anew.)
+            if self.pendingStopReports == 0, self.selectedItem == nil { self.currentAnimeWall?.source.marked() }
         }
     }
 

@@ -309,6 +309,7 @@ import Foundation
         out.overview = enriched ? card.summary : ""
         if movie {
             out.watched = card.watched != 0 ? "看过了" : "还没看"
+            out.next = "播放"
         } else if !index.complete {
             out.watched = "正在读取集数和观看进度…"
         } else if let next = card.next {
@@ -366,8 +367,16 @@ import Foundation
         page.days = week.days.enumerated().map { at, day in
             TVAnimeScheduleDay(id: at + 1, title: names[day.weekday], date: Self.month(day.day), today: day.today, entries: day.items.map { entry(for: $0, index) })
         }
-        page.ended = week.finished.enumerated().map { TVAnimeScheduleEntry(card: TVAnimeCard(id: "finished.\($0.offset)", title: $0.element), state: .words("这一季已经播完")) }
-        page.upcoming = week.later.enumerated().map { TVAnimeScheduleEntry(card: TVAnimeCard(id: "later.\($0.offset)", title: $0.element), state: .words("还没开播")) }
+        // Works of the library open from here as well; the others are only named.
+        func outside(_ group: String, _ titles: [String], _ places: [AnimeEntry?], _ words: String) -> [TVAnimeScheduleEntry] {
+            zip(titles, places).enumerated().map { offset, one in
+                var card = one.1.map { self.card($0, index, [:], id: "\(group).\(offset)") } ?? TVAnimeCard(id: "\(group).\(offset)", title: "")
+                card.title = one.0
+                return TVAnimeScheduleEntry(card: card, state: .words(words + (one.1 == nil ? " · 片库里没有" : "")))
+            }
+        }
+        page.ended = outside("finished", week.finished, week.finishedAt, "这一季已经播完")
+        page.upcoming = outside("later", week.later, week.laterAt, "还没开播")
         return page
     }
 
