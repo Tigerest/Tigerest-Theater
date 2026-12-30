@@ -439,13 +439,15 @@ test('back at an older visit of a wall, the native page is told of it again wher
     }
 });
 
-test('a library the bridge does not take is said to be too large', () => {
-    const one = page(), {send} = one.wall.hooks;
+test('a library the bridge does not take is said to be too large, and opens as a directory', () => {
+    const one = page(), {send} = one.wall.hooks, browsed = [];
+    one.wall.hooks.browse = data => browsed.push(plain(data));
     one.wall.hooks.send = (name, data) => name === 'works' ? false : send(name, data);
     const state = messages => of(messages, 'status').at(-1)?.state;
     assert.equal(state(one.open()), 'failed');
     one.wall.draw('data');
     assert.equal(state(one.take()), 'failed', 'and newer data do not take that back');
+    assert.deepEqual(browsed, [{id: '11', title: '番剧', kind: 'folder', type: 'tvshows', replace: true}], 'once for a visit: trying again would change nothing');
     one.wall.hooks.send = send;
     one.call('ready', {}); one.wall.draw('data');
     assert.equal(state(one.take()), 'cards');

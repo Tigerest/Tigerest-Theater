@@ -1718,9 +1718,10 @@ window.TigerestSearchData = {
                 owners.delete(this.id);
                 // A disabled or unavailable film index still leaves the native
                 // directory browser. No navigation into the server's pages.
-                this.hooks.browse?.({id: this.id, title: model.library?.name || '媒体库', kind: 'folder', type: model.library?.type || '', replace: true});
+                this.directory();
                 return;
             }
+            this.handed = false;
             const saved = model.restore;
             model.restore = null;
             Object.assign(this, {index: null, sent: 0, visit: saved ? 'back' : 'open', due: saved ? 'back' : 'open', stale: false, unheard: false, focus: saved?.focus || '', at: 0, top: saved?.native ? saved.scroll : null, typing: null, strip: '', picked: '', up: false, editor: null, images: this.hooks.template() || ''});
@@ -1730,6 +1731,8 @@ window.TigerestSearchData = {
             this.hooks.turned();
             model.learnName(() => this.status());
         }
+        // The native directory browser in this wall's place.
+        directory() { this.hooks.browse?.({id: this.id, title: this.model.library?.name || '媒体库', kind: 'folder', type: this.model.library?.type || '', replace: true}); }
         openData(back) {
             const {library, state} = this.model;
             return {server: this.model.api?.serverId?.() || '', type: library.type, name: library.name, page: state.page, direct: Boolean(state.direct), back, restore: back ? {focus: this.focus, scroll: this.top} : null,
@@ -1838,9 +1841,14 @@ window.TigerestSearchData = {
                 cards: this.rows, facets: index.facets.map(facet => [facet.key, facet.label, facet.columns || 2, facet.key === 'tag' ? '' : facet.note || '', facet.open ? 1 : 0, facet.shown || 0, facet.single ? 1 : 0,
                     facet.options.map(option => option.hint ? [option.value, option.label, option.hint] : [option.value, option.label])]),
                 columns: listColumns('', model.sortsFor(index)).map(one => [one.key, one.label, one.name]), tagModes: TAG_MODES}, this.images ? {} : {addresses: index.cards.map(card => model.image(A().posterOf(card, null), 300))}));
-            // The bridge takes no text without end. Said, or the page would stay empty.
+            // The bridge takes no text without end. Said, and since trying again would change nothing,
+            // the directory browser shows the library, once for each visit.
             this.refused = sent === false;
-            if (this.refused) this.status();
+            if (!this.refused) return;
+            this.status();
+            if (this.handed) return;
+            this.handed = true;
+            this.directory();
         }
 
         view(reason, made = this.model.compute()) {
