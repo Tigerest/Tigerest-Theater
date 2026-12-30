@@ -47,7 +47,10 @@ struct TVBrowsePage: Identifiable {
     /// How the works are drawn: as the viewer chose, or as their pictures are.
     var look: LibraryLook?
     var fitting = LibraryLook.posters
+    /// When the server last answered; nil while the page still waits for its first answer, or one was cut short.
     var readAt: Date?
+    /// Of a film's page that lies under another: the card it was opened from.
+    var openedFrom: String?
     var shownLook: LibraryLook { look ?? fitting }
     var search: String { query.search }
     var sorts: [LibrarySort] { kind == .favorites ? LibrarySort.allCases.filter { $0 != .length } : LibrarySort.of(item) }
@@ -195,8 +198,10 @@ final class TVAppModel: ObservableObject {
         .flatMap { try? Data(contentsOf: $0.appending(path: "Web/library_search_tables.json")) }.flatMap { try? SearchTables(json: $0) }
 
     private enum RetryAction {
-        case home, page, more, detail(JSONValue), playback(JSONValue, Bool), work(JSONValue, Bool)
+        case home, page, more, again, detail(JSONValue), playback(JSONValue, Bool), work(JSONValue, Bool)
     }
+    /// The work whose page still shows what its card knew: the reading of it was not answered yet, or was cut short.
+    private var detailUnread: String?
 
     init(fixtureMode: Bool = ProcessInfo.processInfo.arguments.contains("--tv-fixture"),
          store: TVSessionStore = TVSessionStore(), searchTables: SearchTables? = TVAppModel.bundledSearchTables,
@@ -344,7 +349,7 @@ final class TVAppModel: ObservableObject {
     func openServerSettings() {
         invalidateRequest(); cancelHome(); resetServerSelection(); showServerPicker = true
     }
-    func closeServerSettings() { resetServerSelection(); showServerPicker = false }
+    func closeServerSettings() { resetServerSelection(); showServerPicker = false; refreshShownWall() }
     func editServer(_ record: ServerHistory.Record) {
         selectServer(.selfHosted); serverURL = record.address; editingServerKey = record.key
     }
@@ -674,9 +679,10 @@ final class TVAppModel: ObservableObject {
         await changeUserData(item, played: played, favorite: nil)
     }
 
-    private func changeUserData(_ item: JSONValue, played: Bool?, favorite: Bool?) async {
+    /// Whether the change was carried out: not while another of the same work is on its way.
+    @discardableResult private func changeUserData(_ item: JSONValue, played: Bool?, favorite: Bool?) async -> Bool {
         let id = TVMedia.id(item)
-        guard isAuthenticated, !userDataPending.contains(id) else { return }
+        guard isAuthenticated, !userDataPending.contains(id) else { return false }
         // The request owns its waiting mark: after a sign-in elsewhere neither
         // its answer nor its end may touch what the new session is doing.
         let request = UUID()
@@ -689,15 +695,15 @@ final class TVAppModel: ObservableObject {
         var answer: [String: JSONValue] = [:]
         let own: Set<String> = played == nil ? ["IsFavorite"] : ["Played", "PlaybackPositionTicks", "PlayCount", "LastPlayedDate", "UnplayedItemCount"]
         if !fixtureActive {
-            guard let client else { return }
+            guard let client else { return false }
             do {
                 let reply = if let played { try await client.setPlayed(id, played) } else { try await client.setFavorite(id, favorite ?? false) }
-                guard userDataRequests[id] == request else { return }
+                guard userDataRequests[id] == request else { return false }
                 for (key, value) in reply.object ?? [:] where own.contains(key) { answer[key] = value }
             } catch {
-                guard userDataRequests[id] == request else { return }
+                guard userDataRequests[id] == request else { return false }
                 userDataError = (played == nil ? "没能更改收藏：" : "没能更改观看记录：") + error.localizedDescription
-                return
+                return false
             }
             homeDirty = true
             // 我的收藏 is read again when it shows: an unfavorited work may still
@@ -719,6 +725,7 @@ final class TVAppModel: ObservableObject {
         }
         applyUserData(.object(answer), to: id, cascadePlayed: TVMedia.isContainer(item) ? played : nil, progressCleared: played != nil, order: order)
         if played != nil { loadSeriesNext() }
+        return true
     }
 
     /// Puts an item's new user data everywhere it is shown. Marking a series
@@ -883,12 +890,23 @@ final class TVAppModel: ObservableObject {
         guard let client, let works = try? await client.similar(to: id), self.client === client else { return }
         similar[id] = works
     }
-    /// The page of a film is no page of its own (`selectedItem`): it lies under the next one as one, to come back to.
+    /// The page of a film or an episode is no page of its own (`selectedItem`): it lies under the next one as one, to come back to.
+    private func layDetailUnder() {
+        guard let work = selectedItem else { return }
+        var page = TVBrowsePage(item: work); page.kind = .film
+        page.openedFrom = detailReturnItemID; page.readAt = detailUnread == TVMedia.id(work) ? nil : Date()
+        pages.append(page); selectedItem = nil; clearEpisodeContext(); detailReturnItemID = nil
+    }
+    /// Back on it: it shows as it was, an episode with the others of its season.
+    private func liftDetail() {
+        guard selectedItem == nil, let page = currentPage, page.kind == .film else { return }
+        pages.removeLast()
+        selectedItem = page.item; detailReturnItemID = page.openedFrom; detailUnread = page.readAt == nil ? TVMedia.id(page.item) : nil
+        guard page.readAt != nil, page.item["Type"].string == "Episode" else { return }
+        returnPageTask = Task { [weak self] in await self?.prepareEpisodeContext(page.item) }
+    }
     func openSimilar(_ item: JSONValue) async {
-        if let film = selectedItem {
-            var page = TVBrowsePage(item: film); page.kind = .film
-            pages.append(page); selectedItem = nil; clearEpisodeContext(); detailReturnItemID = nil
-        }
+        layDetailUnder()
         await open(item)
     }
     /// The file to play of a work the server has several of, by the work; for as long as the app runs.
@@ -934,6 +952,7 @@ final class TVAppModel: ObservableObject {
                 try await client.search(term, types: types, start: start, limit: limit, titles: titles)
             }
         } else { return }
+        layDetailUnder()
         await show(page)
         focusTarget = "tv.search.field"
     }
@@ -1022,15 +1041,17 @@ final class TVAppModel: ObservableObject {
         let count = page.total ?? page.items.count
         guard count > 0 else { return }
         let place = min(max(0, pick(count)), count - 1)
-        if place < page.items.count { return await open(page.items[place]) }
-        guard let client else { return }
+        // Of the favorites all are.
+        let held = page.kind == .favorites ? LibraryLocal.select(page.favoriteWorks ?? page.items, page.query) : page.items
+        if place < held.count { return await open(held[place]) }
+        guard page.kind != .favorites, let client else { return }
         let request = beginRequest()
         defer { if requestID == request { busy = false } }
         do {
             let found = try await client.wall(page.item, page.query, folder: page.kind == .folder, years: page.offers?.years ?? [], start: place, limit: 1, titles: titles)
             guard isCurrent(request), pages.last?.id == page.id, let item = found.items.first else { return }
             await open(item)
-        } catch { fail(error, request: request) }
+        } catch { if isCurrent(request) { say("没能选出一部：" + error.localizedDescription) } }
     }
     /// 按文件夹打开: recordings lie in folders of their own as often as not.
     var wallOpensAsFolders: Bool {
@@ -1129,8 +1150,7 @@ final class TVAppModel: ObservableObject {
     }
     /// A mark set on a wall's card: there is no page of the work to show what came of it.
     func mark(_ item: JSONValue, played: Bool? = nil, favorite: Bool? = nil) async {
-        await changeUserData(item, played: played, favorite: favorite)
-        if let userDataError { say(userDataError); return }
+        guard await changeUserData(item, played: played, favorite: favorite) else { return say(userDataError ?? "上一个操作还没有完成，请稍后再试") }
         say(played.map { $0 ? "已标为已看" : "已标为未看" } ?? (favorite == true ? "已收藏" : "已取消收藏"))
         currentAnimeWall?.source.marked()
     }
@@ -1180,6 +1200,8 @@ final class TVAppModel: ObservableObject {
     }
     private func show(_ page: TVBrowsePage) async {
         invalidateRequest()
+        // What went wrong on the page before is not said over this one, nor tried again from it.
+        error = nil
         selectedItem = nil
         clearEpisodeContext(); detailReturnItemID = nil
         // The next page's target may repeat this one's: let it arrive as a change.
@@ -1202,7 +1224,10 @@ final class TVAppModel: ObservableObject {
             focusTarget = page.kind == .search ? "tv.search" : pages.isEmpty && libraries.contains(where: { TVMedia.id($0) == id }) ? "tv.library.\(id)" : "tv.item." + shownID(id)
             pointed[page.id] = nil
         }
-        if selectedItem == nil, let page = currentPage, page.pendingFocusItemID != nil {
+        // A film's page was only laid aside.
+        liftDetail()
+        // (An anime wall reads its library itself, and knows the work it was opened with.)
+        if selectedItem == nil, let page = currentPage, page.pendingFocusItemID != nil, animeWalls[page.id] == nil {
             let generation = beginRequest()
             retryAction = page.items.isEmpty ? .page : .more
             focusTarget = "tv.back"
@@ -1228,9 +1253,32 @@ final class TVAppModel: ObservableObject {
         return last
     }
 
-    /// The wall showing, when a mark changed what it holds since it was read, or that was a while ago.
+    /// A film was asked for and has not come yet. No reading of a page may take its place.
+    private var filmAsked: Bool {
+        guard busy else { return false }
+        switch retryAction { case .playback, .work: return true; default: return false }
+    }
+    /// The page showing was never answered: it was left, or something else was asked for, while its reading was out.
+    private var shownUnread: Bool {
+        if let selectedItem { return detailUnread == TVMedia.id(selectedItem) }
+        guard let page = currentPage, animeWalls[page.id] == nil, page.kind != .search else { return false }
+        return page.readAt == nil || page.asking
+    }
+    /// The page showing is read when it still waits for its answer. A wall is read again when a mark changed what it
+    /// holds since it was read, or that was a while ago.
     private func refreshShownWall() {
-        guard selectedItem == nil, let page = currentWall, page.pendingFocusItemID == nil, page.readAt != nil, !fixtureActive else { return }
+        guard isAuthenticated, !filmAsked else { return }
+        if shownUnread {
+            guard !busy else { return }
+            // From now on: the page is not to say that it is empty before it was read.
+            let generation = beginRequest(), detail = selectedItem, kept = currentPage.flatMap(shownTarget)
+            returnPageTask = Task { [weak self] in
+                guard let self, self.isCurrent(generation) else { return }
+                if let detail { await self.loadDetail(detail) } else { await self.loadPage(append: false, keeping: kept) }
+            }
+            return
+        }
+        guard selectedItem == nil, let page = currentWall, page.pendingFocusItemID == nil, !fixtureActive else { return }
         // What was watched counts once the server has been told.
         guard page.kind == .favorites || pendingStopReports == 0 else { return }
         let old = page.kind != .favorites && Date().timeIntervalSince(page.readAt ?? .now) > 300
@@ -1240,17 +1288,20 @@ final class TVAppModel: ObservableObject {
         }
         // (The page stays due until a reading of it is shown: one cut short, by a
         // card opened while it was out, is begun again on the next return.)
-        let target = pointed[page.id] ?? focusTarget.flatMap { $0.hasPrefix("tv.item.") ? String($0.dropFirst("tv.item.".count)) : nil }
-        let position = target.flatMap { id in page.items.firstIndex { TVMedia.id($0) == id } }
-        returnPageTask = Task { [weak self] in await self?.refreshWall(keeping: target, near: position) }
+        returnPageTask = Task { [weak self] in await self?.refreshWall() }
+    }
+    /// The work the focus is on, or is to go to.
+    private func shownTarget(_ page: TVBrowsePage) -> String? {
+        pointed[page.id] ?? focusTarget.flatMap { $0.hasPrefix("tv.item.") ? String($0.dropFirst("tv.item.".count)) : nil }
     }
 
     /// Reads a wall again: as many works as were showing, the focus kept on the
-    /// work it was on, else on the one now in its place.
-    private func refreshWall(keeping target: String?, near position: Int?) async {
+    /// work it was on, else on the one now in its place. A viewer who went on
+    /// meanwhile stays where they are.
+    private func refreshWall() async {
         guard let page = currentWall, let client, !fixtureActive else { return }
-        let id = beginRequest(), changes = favoriteChanges
-        retryAction = .page
+        let id = beginRequest(), changes = favoriteChanges, before = pointed[page.id]
+        retryAction = .again
         do {
             var shown: [JSONValue] = [], received = 0, total: Int?, all: [JSONValue]?
             if page.kind == .favorites {
@@ -1277,11 +1328,18 @@ final class TVAppModel: ObservableObject {
             pages[index].readAt = Date(); pages[index].asking = false
             readOffers(page.id)
             busy = false
-            if let target, shown.contains(where: { TVMedia.id($0) == target }) { focusTarget = "tv.item." + target }
-            else if !shown.isEmpty { focusTarget = "tv.item." + TVMedia.id(shown[min(position ?? 0, shown.count - 1)]) }
-            else { focusTarget = "tv.back" }
+            let target = shownTarget(page), here = target.map { id in shown.contains { TVMedia.id($0) == id } } == true
+            if here, pointed[page.id] != before { return }
+            if let target, here { focusTarget = "tv.item." + target }
+            else if !shown.isEmpty {
+                let place = target.flatMap { id in page.items.firstIndex { TVMedia.id($0) == id } } ?? 0
+                focusTarget = "tv.item." + TVMedia.id(shown[min(place, shown.count - 1)])
+            } else { focusTarget = "tv.back" }
         } catch {
-            fail(error, request: id)
+            guard isCurrent(id) else { return }
+            // The works still show: the focus stays on them, and the page stays due.
+            if pages.last?.id == page.id, !page.items.isEmpty { pages[pages.count - 1].stale = true; busy = false; self.error = error.localizedDescription }
+            else { fail(error, request: id) }
         }
     }
     /// Every favorite, episodes under their series as on the home page. The day a work came in is that of its newest episode.
@@ -1325,6 +1383,7 @@ final class TVAppModel: ObservableObject {
         case .home: await refresh()
         case .page: await loadPage(append: false)
         case .more: await loadPage(append: true)
+        case .again: await refreshWall()
         case .detail(let item): await loadDetail(item)
         case .playback(let item, let resume): await play(item, resume: resume)
         case .work(let item, let resume): await playWork(item, resume: resume)
@@ -1356,6 +1415,8 @@ final class TVAppModel: ObservableObject {
         let expected = player.expect { [weak self] in
             guard let self, self.requestID == id else { return }
             self.invalidateRequest()
+            // The page was still being read when the film was asked for.
+            self.refreshShownWall()
         }
         defer { player.endExpecting(expected); if requestID == id { busy = false } }
         retryAction = finding ? .work(item, shouldResume) : .playback(item, shouldResume)
@@ -1438,8 +1499,8 @@ final class TVAppModel: ObservableObject {
         }
     }
 
-    /// `focusFirst`: the focus goes to the first of the works that arrive.
-    private func loadPage(append: Bool, focusFirst: Bool = true) async {
+    /// `focusFirst`: the focus goes to the first of the works that arrive, or to the one `keeping` names if it is among them.
+    private func loadPage(append: Bool, focusFirst: Bool = true, keeping: String? = nil) async {
         guard let page = currentPage, !append || page.hasMore else { return }
         // The anime wall reads its library itself, and says itself what goes wrong.
         guard animeWalls[page.id] == nil, page.kind != .search, page.kind != .film else { busy = false; return }
@@ -1500,10 +1561,10 @@ final class TVAppModel: ObservableObject {
             if !append { loadSeriesNext() }
             pages[index].hasMore = !result.isEmpty && (total.map { pages[index].received < $0 } ?? (!fixtureActive && result.count == batchSize))
             pages[index].total = total; pages[index].asking = false
+            if !append { pages[index].readAt = Date() }
             if page.kind != .work {
                 // The first works show what shape the pictures of the library have.
                 if page.readAt == nil { pages[index].fitting = LibraryLook.fitting(page.item, result) }
-                if !append { pages[index].readAt = Date() }
                 if page.offers == nil || page.offersStale { readOffers(page.id) }
             }
             if let target = page.pendingFocusItemID {
@@ -1524,7 +1585,7 @@ final class TVAppModel: ObservableObject {
             if !append, page.kind == .work, pageNextEpisode != nil || pageNextPending {
                 // The page opens on its title and 继续观看, as the other clients do.
                 focusTarget = "tv.detail.nextUp"
-            } else if focusFirst, let first = result.first {
+            } else if focusFirst, let first = result.first(where: { TVMedia.id($0) == keeping }) ?? result.first {
                 let target = "tv.item.\(TVMedia.id(first))"
                 // The same work may lead the new answer too.
                 if focusTarget == target, page.asking { focusTarget = nil }
@@ -1551,7 +1612,7 @@ final class TVAppModel: ObservableObject {
         let id = beginRequest()
         defer { if requestID == id { busy = false } }
         retryAction = .detail(item)
-        selectedItem = item
+        selectedItem = item; detailUnread = TVMedia.id(item)
         do {
             let detail: JSONValue
             if fixtureActive {
@@ -1572,7 +1633,7 @@ final class TVAppModel: ObservableObject {
                 for key in Set(before.keys).union(now.keys) where before[key] != now[key] { data[key] = now[key] }
                 object["UserData"] = .object(data); shown = .object(object)
             }
-            selectedItem = withLocalEpisodeProgress(shown)
+            selectedItem = withLocalEpisodeProgress(shown); detailUnread = nil
             busy = false
             focusTarget = TVMedia.resumeSeconds(withLocalEpisodeProgress(shown)) > 0 ? "tv.resume" : "tv.play"
             await prepareEpisodeContext(withLocalEpisodeProgress(shown))

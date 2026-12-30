@@ -10,6 +10,8 @@ struct TVDetailView: View {
     let item: JSONValue
     var children: [JSONValue]? = nil
     var hasMore = false
+    /// The seasons or episodes were asked for and answered: an empty list is one.
+    var read = true
     /// The page's scroll position; the picture behind it moves with it.
     var onScroll: (CGFloat) -> Void = { _ in }
     @FocusState private var focused: String?
@@ -45,7 +47,7 @@ struct TVDetailView: View {
                     }
                     about
                     if !people.isEmpty { credits }
-                    if let works = model.similar[TVMedia.id(item)], !works.isEmpty { similar(works) }
+                    if let works = model.similar[TVMedia.id(item)], !works.isEmpty { similar(works).id("tv.detail.similar.section") }
                     if !details.media.isEmpty {
                         informationSection("媒体信息", identifier: "tv.detail.media") {
                             ForEach(Array(details.media.enumerated()), id: \.offset) { index, value in
@@ -67,8 +69,8 @@ struct TVDetailView: View {
             .modifier(TVPlayedQuestion(item: $confirming, app: model))
             // The play key plays the episode the focus is on, else what the first button plays.
             .onPlayPauseCommand { playFocused() }
-            .onAppear { focused = model.focusTarget; titleFont.request() }
-            .onChange(of: model.focusTarget) { _, target in focused = target }
+            .onAppear { focused = model.focusTarget; titleFont.request(); returnToSimilar(proxy) }
+            .onChange(of: model.focusTarget) { _, target in focused = target; returnToSimilar(proxy) }
             .onChange(of: focused) { _, target in
                 if let target, Self.actionTargets.contains(target) {
                     withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("tv.detail.top", anchor: .top) }
@@ -309,6 +311,16 @@ struct TVDetailView: View {
         TVWorkMarks(item: child, app: model, confirming: $confirming)
     }
 
+    /// Back from one of 相似作品: its card may lie far along the row, at the foot of the page.
+    private func returnToSimilar(_ proxy: ScrollViewProxy) {
+        guard let target = model.focusTarget, target.hasPrefix("tv.item.") else { return }
+        let id = String(target.dropFirst("tv.item.".count))
+        guard !((children ?? []) + model.episodeQueue).contains(where: { TVMedia.id($0) == id }),
+              model.similar[TVMedia.id(item)]?.contains(where: { TVMedia.id($0) == id }) == true else { return }
+        proxy.scrollTo("tv.detail.similar.section", anchor: .center)
+        TVCardReturn.go(to: target, card: id, proxy) { focused == nil } focus: { focused = $0 }
+    }
+
     private func similar(_ works: [JSONValue]) -> some View {
         informationSection("相似作品", identifier: "tv.detail.similar") {
             ScrollView(.horizontal) {
@@ -316,7 +328,7 @@ struct TVDetailView: View {
                     ForEach(works, id: \.selfID) { work in
                         let card = TVLibraryCards.card(work, sort: .name, wide: false) { model.wallImage($0, of: work, wide: false) }
                         Button { Task { await model.openSimilar(work) } } label: { TVAnimeCardLabel(card: card).frame(width: 220) }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(.borderless).id(card.id)
                             // Focus comes back to it as to any other card.
                             .focused($focused, equals: "tv.item." + card.id).accessibilityIdentifier("tv.item." + card.id)
                             .accessibilityLabel([card.title, card.line, card.status].filter { !$0.isEmpty }.joined(separator: "，"))
@@ -428,7 +440,7 @@ struct TVDetailView: View {
                 if type == "Season", let watched = watchedCount(children, complete: !hasMore) { watched }
             }
             .padding(.leading, 8)
-            if children.isEmpty, !model.busy, model.error == nil {
+            if children.isEmpty, read, !model.busy, model.error == nil {
                 Text("这里还没有可观看的剧集").font(.title3).foregroundStyle(.secondary).padding(20)
             }
             if type == "Series" { seasons(children) }

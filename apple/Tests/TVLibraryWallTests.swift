@@ -242,13 +242,209 @@ import XCTest
         XCTAssertEqual(shown(model), ["w002"])
         XCTAssertEqual(WallServer.asked().count, asked, "what is on the device is not asked for again")
     }
+
+    // MARK: A reading that was cut short
+
+    private func item(_ id: String, in model: TVAppModel) throws -> JSONValue { try XCTUnwrap(model.currentPage?.items.first { TVMedia.id($0) == id }) }
+    private func stopWaiting(_ held: Task<Void, Never>) async { WallServer.hold(nil); await held.value }
+
+    func testAWallLeftBeforeItWasReadIsReadOnTheReturn() async throws {
+        let model = try await model(), films = try XCTUnwrap(model.libraries.first { TVMedia.id($0) == "films" })
+        WallServer.hold("films")
+        let opening = Task { await model.open(films) }
+        try await eventually { WallServer.held() > 0 }
+        await model.openSearch()
+        await stopWaiting(opening)
+        XCTAssertEqual(model.currentPage?.kind, .search)
+        XCTAssertNil(model.pages.first?.readAt, "the answer came for a page no longer asked about")
+        model.goBack()
+        XCTAssertTrue(model.busy, "it does not stand empty before it is read")
+        try await eventually { self.shown(model).count == 80 && !model.busy }
+        // The same from the servers, which are no page.
+        model.goBack()
+        WallServer.hold("films")
+        let again = Task { await model.open(films) }
+        try await eventually { WallServer.held() > 0 }
+        model.openServerSettings()
+        await stopWaiting(again)
+        XCTAssertEqual(shown(model), [])
+        model.closeServerSettings()
+        try await eventually { self.shown(model).count == 80 && !model.busy }
+    }
+
+    func testAFilterWhoseAnswerWasLeftIsAskedForAgain() async throws {
+        let model = try await model()
+        try await open("films", in: model)
+        WallServer.hold("films")
+        let asking = Task { await model.toggleWallFilter("state.done") }
+        try await eventually { WallServer.held() > 0 }
+        model.point(at: "w012", on: try XCTUnwrap(model.currentPage?.id))
+        await model.open(try item("w012", in: model))
+        await stopWaiting(asking)
+        XCTAssertEqual(model.currentPage?.asking, true)
+        model.goBack()
+        try await eventually { model.currentPage?.asking == false }
+        XCTAssertEqual(model.currentWall?.countText, "10 / 130 部")
+        XCTAssertEqual(model.focusTarget, "tv.item.w012", "the work left is among them")
+    }
+
+    func testAFilmTakenBackLetsTheWallBeRead() async throws {
+        let model = try await model()
+        try await open("films", in: model)
+        WallServer.hold("films")
+        let asking = Task { await model.toggleWallFilter("state.done") }
+        try await eventually { WallServer.held() > 0 }
+        WallServer.hold("PlaybackInfo", also: true)
+        let film = try item("w004", in: model), starting = Task { await model.playWork(film) }
+        try await eventually { WallServer.held("PlaybackInfo") > 0 }
+        model.player.leave()
+        WallServer.hold(nil)
+        await asking.value; await starting.value
+        try await eventually { model.currentPage?.asking == false && !model.busy }
+        XCTAssertTrue(model.player.played.isEmpty)
+        XCTAssertEqual(model.currentWall?.total, 10)
+    }
+
+    /// A mark, or the report of the film before, makes the wall due while the next film is asked for: that one starts all the same.
+    func testTheWallsOwnReadingNeverTakesTheFilmAway() async throws {
+        let model = try await model()
+        try await open("films", in: model)
+        await model.toggleWallFilter("state.unseen")
+        let first = try item("w001", in: model), film = try item("w004", in: model)
+        WallServer.hold("PlaybackInfo")
+        let starting = Task { await model.playWork(film) }
+        try await eventually { WallServer.held() > 0 }
+        await model.mark(first, played: true)
+        XCTAssertEqual(model.currentPage?.stale, true, "it stays due")
+        await stopWaiting(starting)
+        XCTAssertEqual(model.player.played.map { TVMedia.id($0.item) }, ["w004"])
+        model.player.onStopped?(film, 100, 6000); model.player.onStopReported?(film, try XCTUnwrap(model.client))
+        try await eventually { !self.shown(model).contains("w001") && model.currentPage?.stale == false }
+    }
+
+    func testAViewerWhoWentOnIsNotTakenBack() async throws {
+        let model = try await model()
+        try await open("films", in: model)
+        await model.toggleWallFilter("state.unseen")
+        let page = try XCTUnwrap(model.currentPage).id
+        model.point(at: "w001", on: page)
+        WallServer.hold("films")
+        await model.mark(try item("w001", in: model), played: true)
+        try await eventually { model.busy }
+        model.point(at: "w040", on: page)
+        let before = model.focusTarget
+        WallServer.hold(nil)
+        try await eventually { !self.shown(model).contains("w001") }
+        XCTAssertEqual(model.focusTarget, before, "the focus stays where the viewer has gone")
+    }
+
+    func testAReadingAgainThatFailsKeepsTheWorksAndThePlace() async throws {
+        let model = try await model()
+        try await open("films", in: model)
+        await model.loadMoreAhead()
+        await model.toggleWallFilter("state.unseen"); await model.loadMoreAhead()
+        let page = try XCTUnwrap(model.currentPage).id, count = shown(model).count
+        model.point(at: "w100", on: page)
+        WallServer.fail(true)
+        let target = model.focusTarget
+        await model.mark(try item("w100", in: model), played: true)
+        try await eventually { model.error != nil }
+        XCTAssertEqual(shown(model).count, count)
+        XCTAssertEqual(model.focusTarget, target, "not on 重试")
+        WallServer.fail(false)
+        await model.retry()
+        XCTAssertNil(model.error)
+        XCTAssertEqual(shown(model).count, 119, "as many as were read, and not only the first of them")
+        XCTAssertEqual(model.focusTarget, "tv.item.w101")
+    }
+
+    func testASecondMarkOnItsWayIsNotSaidToBeDone() async throws {
+        let model = try await model()
+        try await open("films", in: model)
+        let film = try item("w001", in: model)
+        WallServer.hold("FavoriteItems")
+        let marking = Task { await model.mark(film, favorite: true) }
+        try await eventually { WallServer.held() > 0 }
+        await model.mark(film, played: true)
+        XCTAssertEqual(model.notice, "上一个操作还没有完成，请稍后再试")
+        await stopWaiting(marking)
+        XCTAssertEqual(model.notice, "已收藏")
+        XCTAssertNotEqual(try item("w001", in: model)["UserData"]["Played"].bool, true)
+    }
+
+    func testAFavouriteAtRandomIsOneOfThem() async throws {
+        WallServer.manyFavorites(true)
+        let model = try await model()
+        await model.open(EmbyHomeData.favorites)
+        XCTAssertEqual(shown(model).count, 80)
+        let asked = WallServer.asked().count
+        model.pick = { XCTAssertEqual($0, 120); return 110 }
+        await model.chooseWallPreset(LibraryPreset.random)
+        XCTAssertNil(model.error)
+        XCTAssertEqual(model.selectedItem.map(TVMedia.id), "w001", "the 111th of them, the latest first")
+        XCTAssertEqual(WallServer.asked().count, asked, "the favourites are on the device")
+    }
+
+    func testAnErrorStaysWithItsPageAndASearchLeadsBackToTheFilm() async throws {
+        let model = try await model()
+        WallServer.fail(true)
+        try await open("films", in: model)
+        XCTAssertNotNil(model.error)
+        await model.openSearch()
+        XCTAssertNil(model.error, "its 重试 would do nothing here")
+        WallServer.fail(false)
+        model.goBack()
+        try await eventually { self.shown(model).count == 80 }
+        await model.open(try item("w004", in: model))
+        await model.openSearch()
+        XCTAssertNil(model.selectedItem)
+        model.goBack()
+        XCTAssertEqual(model.selectedItem.map(TVMedia.id), "w004")
+        XCTAssertEqual(model.focusTarget, "tv.search")
+        model.goBack()
+        XCTAssertEqual(model.focusTarget, "tv.item.w004")
+        XCTAssertEqual(shown(model).count, 80)
+    }
+
+    func testASeriesLeftBeforeItsSeasonsCameIsReadOnTheReturn() async throws {
+        let model = try await model()
+        WallServer.hold("Seasons")
+        let opening = Task { await model.open(.object(["Id": .string("show"), "Name": .string("Show"), "Type": .string("Series"), "IsFolder": .bool(true)])) }
+        try await eventually { WallServer.held() > 0 }
+        XCTAssertNil(model.currentPage?.readAt)
+        await model.openSearch()
+        await stopWaiting(opening)
+        model.goBack()
+        XCTAssertTrue(model.busy)
+        try await eventually { self.shown(model) == ["season"] }
+        XCTAssertNotNil(model.currentPage?.readAt)
+        // A film's page that still showed what its card knew.
+        try await open("films", in: model)
+        let film = try item("w004", in: model)
+        XCTAssertEqual(TVMedia.resumeSeconds(film), 0)
+        WallServer.hold("w004")
+        let detail = Task { await model.open(film) }
+        try await eventually { WallServer.held() > 0 }
+        model.openServerSettings()
+        await stopWaiting(detail)
+        model.closeServerSettings()
+        try await eventually { model.selectedItem.map(TVMedia.resumeSeconds) == 90 }
+    }
 }
 
 /// A server with 130 films, three recordings in a folder and a music library.
 private final class WallServer: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var seen: [[String: String]] = [], failing = false, played: Set<Int> = [], favorites: Set<Int> = []
-    static func reset() { lock.withLock { seen = []; failing = false; played = Set(0..<130).filter { $0 % 13 == 12 }; favorites = [] } }
+    nonisolated(unsafe) private static var seen: [[String: String]] = [], failing = false, played: Set<Int> = [], favorites: Set<Int> = [], many = false
+    /// The requests whose path or library names one of these wait until they are let go.
+    nonisolated(unsafe) private static var holding: [String] = [], waiting: [WallServer] = []
+    static func reset() { lock.withLock { seen = []; failing = false; played = Set(0..<130).filter { $0 % 13 == 12 }; favorites = []; many = false; holding = []; waiting = [] } }
+    static func manyFavorites(_ on: Bool) { lock.withLock { many = on } }
+    static func held(_ name: String = "") -> Int { lock.withLock { waiting.filter { name.isEmpty || $0.request.url?.absoluteString.contains(name) == true }.count } }
+    static func hold(_ name: String?, also: Bool = false) {
+        let free: [WallServer] = lock.withLock { holding = (also ? holding : []) + (name.map { [$0] } ?? []); if name == nil { defer { waiting = [] }; return waiting }; return [] }
+        for request in free { request.reply() }
+    }
     /// The queries for works so far.
     static func asked() -> [[String: String]] { lock.withLock { seen.filter { $0["Limit"] != "0" } } }
     static func fail(_ on: Bool) { lock.withLock { failing = on } }
@@ -268,6 +464,11 @@ private final class WallServer: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
     override func startLoading() {
+        let address = request.url?.absoluteString ?? ""
+        let held = Self.lock.withLock { let held = Self.holding.contains { address.contains($0) }; if held { Self.waiting.append(self) }; return held }
+        if !held { reply() }
+    }
+    private func reply() {
         let url = request.url!, path = url.path, method = request.httpMethod ?? "GET"
         let query = Dictionary((URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") }) { $1 }
         guard let value = Self.lock.withLock({ Self.answer(method, path, query) }) else { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return }
@@ -289,7 +490,11 @@ private final class WallServer: URLProtocol, @unchecked Sendable {
         if path.hasSuffix("/Genres") { return page([.object(["Name": .string("剧情")]), .object(["Name": .string("动作")])]) }
         if path.hasSuffix("/Years") { return page((2000..<2020).map { .object(["Name": .string(String($0))]) }) }
         if path.hasSuffix("/Items") {
-            if query["IsFavorite"] == "true" { return page([work(1), work(2), work(3)]) }
+            if query["IsFavorite"] == "true" {
+                guard many else { return page([work(1), work(2), work(3)]) }
+                let start = Int(query["StartIndex"] ?? "0") ?? 0, limit = Int(query["Limit"] ?? "100") ?? 100
+                return query["IncludeItemTypes"]?.contains("Movie") == false ? page([]) : page((0..<120).dropFirst(start).prefix(limit).map { work($0) }, total: 120)
+            }
             seen.append(query)
             if failing { return nil }
             let start = Int(query["StartIndex"] ?? "0") ?? 0, limit = Int(query["Limit"] ?? "100") ?? 100
@@ -307,6 +512,7 @@ private final class WallServer: URLProtocol, @unchecked Sendable {
             if let term = query["SearchTerm"]?.lowercased() { numbers = numbers.filter { "work \($0)".hasPrefix(term) } }
             return page(numbers.dropFirst(start).prefix(limit).map { work($0) }, total: numbers.count)
         }
+        if path.hasSuffix("/Seasons") { return page([.object(["Id": .string("season"), "Name": .string("Season 1"), "Type": .string("Season"), "IndexNumber": .number(1), "IsFolder": .bool(true)])]) }
         if let number { return work(number, begun: number == 4) }
         return page([])
     }
