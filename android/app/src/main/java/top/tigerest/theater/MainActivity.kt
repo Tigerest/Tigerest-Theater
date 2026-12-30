@@ -309,7 +309,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
         .put("fullscreen",fullscreen).put("pane",bounds(currentPane)).put("safeContent",bounds(safeContent)).put("videoBounds",bounds(Pane(video.left,video.top,video.right,video.bottom))).put("controls",controls.diagnostics(video.left,video.top))
         .put("smallWindow",JSONObject().put("supported",smallWindowSupported).put("active",small).put("automatic",smallParams?.automatic == true).put("aspect",smallParams?.aspect?.let { "${it.width}:${it.height}" } ?: JSONObject.NULL).put("surface",bounds(Pane(surface.left,surface.top,surface.right,surface.bottom))).put("danmaku",overlay.isShown).put("hint",smallParams?.hint?.let { bounds(Pane(it.left,it.top,it.right,it.bottom)) } ?: JSONObject.NULL))
         .put("requestedOrientation",requestedOrientation).put("displayRotation",display?.rotation ?: 0).put("automaticRotation",Settings.System.getInt(contentResolver,Settings.System.ACCELEROMETER_ROTATION,1) != 0)
-    fun loading(active: Boolean) { if(active) { asked.cancelled(); startSign() }; pageLoading = active; if(::progress.isInitialized) progress.visibility = if(active && card.visibility != View.VISIBLE) View.VISIBLE else View.GONE }
+    fun loading(active: Boolean) { if(active) { asked.pageLost(); startSign() }; pageLoading = active; if(::progress.isInitialized) progress.visibility = if(active && card.visibility != View.VISIBLE) View.VISIBLE else View.GONE }
     private fun accent() = PlayerAccent.of(runCatching { model.settings.string("appearance","accent") }.getOrNull())
     private val showAwaited = Runnable {
         card.show("正在连接",awaited ?: return@Runnable,accent(),webHost::retry,webHost::chooseServer)
@@ -326,7 +326,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     /** The page has lost its process. A video goes on without it; then, or at once, there is a new one. */
     fun pageGone() {
         repeatedLoss = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && pageLosses.again(android.os.SystemClock.elapsedRealtime())
-        loading(false); asked.cancelled(); startSign()
+        loading(false); asked.pageLost(); startSign()
         if(videoPlaying && !playerShown) restorePlayerView()
         renewPage()
     }

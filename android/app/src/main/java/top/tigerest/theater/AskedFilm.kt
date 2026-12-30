@@ -29,6 +29,8 @@ class AskedFilm {
     fun stopped() { replaces = false }
     /** It does not come: an error, or the page itself called it off. */
     fun cancelled() { until = 0; declinedAt = NEVER; replaces = false }
+    /** The page is opened anew or is gone, and with it whatever it had asked for and the session it was in. */
+    fun pageLost() { cancelled(); session = false }
     /** The viewer went back. True when there was something to give up. */
     fun decline(now: Long): Boolean { if (!waiting(now)) return false; until = 0; declinedAt = now; replaces = false; return true }
     /** It is loaded. False: nobody waits for it any more. */

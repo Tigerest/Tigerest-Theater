@@ -25,6 +25,12 @@ class AskedFilmTest {
     @Test fun anotherFilmPressedAfterOneWasGivenUpIsWanted() {
         film.asked(0); film.decline(1000); film.asked(2000); assertTrue(film.waiting(2000)); film.sessionBegins(); film.asked(2500); assertTrue(film.loaded(2600))
     }
+    @Test fun aPageThatIsLostInMidFilmTakesItsSessionAlong() {
+        film.asked(0); film.sessionBegins(); film.loaded(100)
+        // The page died or was opened anew: it never says that the session is over.
+        film.pageLost(); film.asked(10_000); film.decline(11_000); assertFalse("the first film of the new page, given up", film.waiting(11_000))
+        film.asked(12_000); assertTrue("another one was pressed", film.waiting(12_000)); assertTrue(film.loaded(13_000))
+    }
     @Test fun givenUpIsForgottenAfterAWhile() {
         film.asked(0); film.decline(1000); assertTrue(film.loaded(1000 + AskedFilm.LIMIT_MS))
     }
