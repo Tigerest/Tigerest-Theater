@@ -11,6 +11,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import top.tigerest.tv.core.anime.AnimeCardFace
+import top.tigerest.tv.core.anime.AnimeCardInfo
 import top.tigerest.tv.core.anime.AnimeScheduleEntry
 import top.tigerest.tv.core.anime.AnimeWall
 import top.tigerest.tv.core.anime.AnimeWallCard
@@ -28,12 +30,15 @@ internal class InfoBar(private val ink: Ink) : View(ink.context) {
     private var asked: (() -> Unit)? = null; private var laid = 0
     init { background = round(Look.SURFACE, ink.px(8).toFloat()); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
 
-    fun show(card: AnimeWallCard?) { visibility = if (card == null) INVISIBLE else VISIBLE; if (card != null) compose { work(card, null) } }
+    /** Nothing has the focus. */
+    fun none() { visibility = INVISIBLE }
+    fun show(card: AnimeWallCard?) { if (card == null) none() else show(card.face, card.info) }
+    fun show(face: AnimeCardFace, info: AnimeCardInfo) { visibility = VISIBLE; compose { work(face, info, null) } }
     /** In the week's table: when it is broadcast and where this week's episode stands. */
     fun show(entry: AnimeScheduleEntry?) {
         visibility = if (entry == null) INVISIBLE else VISIBLE; if (entry == null) return
         val note = listOfNotNull(entry.time, entry.timeNote?.let { "（$it）" }, entry.episode, entry.state).joinToString(" · ").replace(" · （", "（")
-        compose { if (entry.card != null) work(entry.card, note) else { put(entry.title, SIDE, 9f, name, width - ink.px(SIDE * 2), Look.TEXT); put(note, SIDE, 31f, plain, width - ink.px(SIDE * 2), Look.accent); contentDescription = entry.title + "，" + note } }
+        compose { if (entry.card != null) work(entry.card.face, entry.card.info, note) else { put(entry.title, SIDE, 9f, name, width - ink.px(SIDE * 2), Look.TEXT); put(note, SIDE, 31f, plain, width - ink.px(SIDE * 2), Look.accent); contentDescription = entry.title + "，" + note } }
     }
     private fun compose(work: () -> Unit) { asked = work; laid = 0; invalidate(); if (width > 0) lay() }
     private fun lay() { laid = width; words.clear(); chips.clear(); overview = null; asked?.invoke() }
@@ -41,8 +46,8 @@ internal class InfoBar(private val ink: Ink) : View(ink.context) {
     private fun put(text: String, left: Number, top: Float, paint: TextPaint, room: Int, color: Int): Float { val x = ink.px(left).toFloat(); val fits = paint.fit(text, room); if (fits.isNotEmpty()) words += Word(fits, x, ink.px(top).toFloat(), paint, color); return x + paint.measureText(fits) }
     private fun after(text: String, x: Float, top: Float, paint: TextPaint, end: Float, color: Int): Float { val fits = paint.fit(text, (end - x).toInt()); if (fits.isNotEmpty()) words += Word(fits, x, ink.px(top).toFloat(), paint, color); return x + paint.measureText(fits) }
 
-    private fun work(card: AnimeWallCard, note: String?) {
-        val info = card.info; val face = card.face; val room = ink.px(LEFT); val end = ink.px(SIDE + LEFT).toFloat(); var top = 9f
+    private fun work(face: AnimeCardFace, info: AnimeCardInfo, note: String?) {
+        val room = ink.px(LEFT); val end = ink.px(SIDE + LEFT).toFloat(); var top = 9f
         put(face.title, SIDE, top, name, room, Look.TEXT); top += 19
         info.original?.let { put(it, SIDE, top, ink.note, room, Look.FAINT); top += 14 }
         var x = put(info.votes?.let { "★ " + it + (info.votesSource?.let { source -> " · $source" } ?: "") }.orEmpty(), SIDE, top, strong, room, if (face.scoreHigh) Look.accent else Look.TEXT)
@@ -121,11 +126,11 @@ internal class CardActions(private val screen: Screen, private val wall: AnimeWa
             if (screen.view.isShown) { if (episode != null) Pages.play(screen.host, PlayRequest(episode)) else open(card) }
         }
     }
-    /** What the info bar names is offered here: the focus cannot leave the cards for the bar. */
-    fun offer(card: AnimeWallCard) {
+    /** What the info bar names is offered here: the focus cannot leave the cards for the bar. [more]: what else the page can do with it. */
+    fun offer(card: AnimeWallCard, more: List<Pair<Option, () -> Unit>> = emptyList()) {
         val info = card.info; val chosen = wall.query.value.filters; val options = ArrayList<Pair<Option, () -> Unit>>()
         info.next?.let { options += Option(it) to { play(card) } }
-        options += Option("打开作品") to { open(card) }
+        options += Option("打开作品") to { open(card) }; options += more
         // An entry that is no filter (a genre the library has no group for) is only shown.
         for (group in info.links) for (link in group.links) if (link.id.isNotEmpty()) options += Option((if (link.id in chosen) "不再只看" else "只看") + group.title + "：" + link.title) to { wall.toggle(link.id) }
         screen.host.choose(card.title, options.map { it.first }) { options[it].second() }

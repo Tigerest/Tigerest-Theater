@@ -49,7 +49,7 @@ interface Host {
     fun choose(title: String, options: List<Option>, selected: Int = -1, onPick: (Int) -> Unit)
     fun confirm(title: String, text: String, yes: String, no: String = "取消", onYes: () -> Unit)
 }
-data class Option(val title: String, val note: String? = null, val enabled: Boolean = true)
+data class Option(val title: String, val note: String? = null, val enabled: Boolean = true, /** In force as well as the selected one: a list may hold two choices in one. */ val marked: Boolean = false)
 
 /** What the player is asked to play. */
 data class PlayRequest(

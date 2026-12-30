@@ -113,16 +113,18 @@ class MainActivity : ComponentActivity(), Host {
         dialogReturn?.takeIf { it.isAttachedToWindow }?.requestFocus(); dialogReturn = null
     }
     override fun choose(title: String, options: List<Option>, selected: Int, onPick: (Int) -> Unit) {
+        // The orders and the two directions of a wall are ten: closer together all of them are seen at once.
+        val gap = if (options.size > 8) 0 else 4
         val list = VerticalGridView(this).apply {
-            setPadding(dp(14), dp(6), dp(14), dp(14)); clipToPadding = false; setItemSpacing(dp(4)); setHasFixedSize(true)
+            setPadding(dp(14), dp(6), dp(14), dp(14)); clipToPadding = false; setItemSpacing(dp(gap)); setHasFixedSize(true)
             adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 override fun getItemCount() = options.size
                 override fun onCreateViewHolder(parent: ViewGroup, type: Int) = object : RecyclerView.ViewHolder(ChoiceRow(this@MainActivity)) {}
-                override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) = (holder.itemView as ChoiceRow).show(options[position], position == selected) { closeDialog(); onPick(position) }
+                override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) = (holder.itemView as ChoiceRow).show(options[position], position == selected || options[position].marked) { closeDialog(); onPick(position) }
             }
             selectedPosition = selected.coerceAtLeast(0)
         }
-        val height = minOf(options.size * (if (options.any { it.note != null }) 54 else 44) + 24, 380)
+        val height = minOf(options.sumOf { (if (it.note != null) 61 else 40) + gap } + 24, 424)
         showDialog(column {
             background = round(Look.SURFACE, dp(14).toFloat())
             addView(label(title, 17, bold = true).apply { setPadding(dp(24), dp(20), dp(24), dp(10)) }); addView(list, linear(MATCH, dp(height)))

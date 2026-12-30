@@ -18,7 +18,9 @@ import androidx.leanback.widget.VerticalGridView
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import top.tigerest.tv.Images
+import top.tigerest.tv.core.SortDirection
 import top.tigerest.tv.core.anime.AnimeArrangement
+import top.tigerest.tv.core.anime.AnimeFilterGroup
 import top.tigerest.tv.core.anime.AnimeOption
 import top.tigerest.tv.core.anime.AnimePoster
 import top.tigerest.tv.core.anime.AnimeWallCard
@@ -32,6 +34,8 @@ internal class Parts(context: Context) : FrameLayout(context) {
     var beyond: (Int) -> View? = { null }
     /** Where the focus goes when the page gets it as a whole. */
     var entry: () -> View? = { null }
+    /** The controls at the top. A button with the focus grows, so the bar itself reaches out to the edges: a view is cut off at its own. */
+    fun addBar(bar: LinearLayout) { val room = dp(6); bar.setPadding(dp(Look.EDGE_X), room, dp(Look.EDGE_X), room); addView(bar, frame(MATCH, dp(34) + 2 * room).apply { topMargin = dp(Look.EDGE_Y) - room }) }
     override fun focusSearch(focused: View?, direction: Int): View? = beyond(direction) ?: focused
     override fun onRequestFocusInDescendants(direction: Int, previous: Rect?): Boolean = entry()?.requestFocus() == true || super.onRequestFocusInDescendants(direction, previous)
 }
@@ -73,6 +77,12 @@ internal class PartRow(context: Context, high: Int) : HorizontalGridView(context
 /** A small button of these pages. */
 internal fun Context.pill(text: CharSequence, size: Number = 12.5, side: Number = 12, onClick: () -> Unit) = TvButton(this, text, onClick = onClick).apply { setTextSize(TypedValue.COMPLEX_UNIT_DIP, size.toFloat()); setPadding(dp(side), dp(6), dp(side), dp(6)); minimumWidth = 0 }
 
+/** The orders with 升序 and 降序 after them, each kind with its mark. [way]: the direction in force; an order with only one (null) shows none. */
+internal fun Host.chooseSort(orders: List<String>, selected: Int, way: String?, order: (Int) -> Unit, turn: (String) -> Unit) {
+    val ways = if (way == null) emptyList() else listOf(SortDirection.UP, SortDirection.DOWN)
+    choose("排序", orders.map { Option(it) } + ways.map { Option(SortDirection.title(it), marked = it == way) }, selected) { if (it < orders.size) order(it) else turn(ways[it - orders.size]) }
+}
+
 /** Tells a list what changed, entry by entry, so that the focus stays on the entry it is on. */
 internal fun <T : Any> RecyclerView.Adapter<*>.follow(old: List<T>, next: List<T>, key: (T) -> String) = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
     override fun getOldListSize() = old.size
@@ -105,7 +115,7 @@ internal sealed interface RailItem {
     data class Modes(val title: String, val modes: List<AnimeOption>) : RailItem { override val key get() = "modes" }
     data class Choice(val option: AnimeOption) : RailItem { override val key get() = option.id }
     companion object {
-        fun of(shown: AnimeArrangement, open: Set<String>): List<RailItem> = shown.groups.flatMap { group ->
+        fun of(groups: List<AnimeFilterGroup>, open: Set<String>): List<RailItem> = groups.flatMap { group ->
             val on = group.id in open; val head = listOf(Group(group.id, group.title, group.options.count { it.selected }, on))
             if (!on) head else head + (if (group.modes.isEmpty()) emptyList() else listOf(Modes(group.title, group.modes))) + group.options.map(::Choice)
         }
@@ -120,7 +130,7 @@ internal class RailCell(ink: Ink) : PlainCell(ink) {
         this.item = item
         when (item) {
             is RailItem.Group -> { count = if (item.picked > 0) "${item.picked}" else ""; words = ink.title.fit(item.title, width - ink.px(36) - ink.title.measureText(count).toInt()); contentDescription = item.title + if (item.open) "，展开" else "，收起" }
-            is RailItem.Choice -> { count = item.option.count?.toString().orEmpty(); words = ink.row.fit(item.option.title, width - ink.px(36) - ink.note.measureText(count).toInt()); contentDescription = item.option.title + (if (item.option.selected) "，已选" else "") + if (count.isEmpty()) "" else "，$count 部" }
+            is RailItem.Choice -> { count = item.option.count?.toString().orEmpty(); words = ink.row.fit(item.option.title, width - ink.px(36) - ink.note.measureText(count).toInt()); contentDescription = item.option.title + (if (item.option.selected) "，已选" else "") + if (count.isEmpty()) "" else "，$count" }
             is RailItem.Modes -> {}
         }
         invalidate()
@@ -176,7 +186,7 @@ internal class WallLine(val title: String?, val cards: List<AnimeWallCard>)
 internal class WallAdapter(
     private val ink: Ink, private val picture: Int, private val gap: Int, private val images: Images, private val column: Column, private val url: (AnimePoster?, Int) -> String?,
     /** The focus is on the card at this place. */ private val focused: (Int) -> Unit, private val open: (AnimeWallCard) -> Unit, private val more: (AnimeWallCard) -> Unit,
-) : RecyclerView.Adapter<WallAdapter.Holder>() {
+) : RecyclerView.Adapter<WallAdapter.Holder>(), WallCards {
     class Holder(view: View) : RecyclerView.ViewHolder(view) { var line: WallLine? = null }
     private var lines: List<WallLine> = emptyList(); private var layout = AnimeWallLayout.POSTERS; private var shown: AnimeArrangement? = null
     /** For every card the line it is in, and for every line the place of its first card. */
@@ -187,10 +197,12 @@ internal class WallAdapter(
     private val bound = HashSet<Holder>()
     init { setHasStableIds(true) }
 
-    /** The first line that takes the focus. */
-    val first get() = if (lines.firstOrNull()?.cards?.isEmpty() == true) 1 else 0
-    fun lineOf(card: Int) = lineOf[card]
-    fun columnOf(card: Int) = card - firstOf[lineOf[card]]
+    override val size get() = lineOf.size
+    override val first get() = if (lines.firstOrNull()?.cards?.isEmpty() == true) 1 else 0
+    override fun lineOf(card: Int) = lineOf[card]
+    override fun columnOf(card: Int) = card - firstOf[lineOf[card]]
+    override val leap get() = if (layout == AnimeWallLayout.LIST) 10 else COLUMNS * 4
+    override val ahead get() = PosterCell.height(ink, picture)
     /** Answers whether other cards stand in other places now. A card that only says something new is drawn again where it is. */
     fun submit(next: AnimeArrangement, layout: AnimeWallLayout): Boolean {
         val same = shown.let { it != null && this.layout == layout && it.sections.size == next.sections.size && it.sections.indices.all { at -> it.sections[at].title == next.sections[at].title } && it.cards.size == next.cards.size && it.cards.indices.all { at -> it.cards[at].id == next.cards[at].id } }
@@ -202,6 +214,7 @@ internal class WallAdapter(
         lines.forEachIndexed { at, line -> firstOf[at] = card; repeat(line.cards.size) { lineOf[card++] = at } }
         notifyDataSetChanged(); return true
     }
+    override fun onAttachedToRecyclerView(view: RecyclerView) = view.recycledViewPool.setMaxRecycledViews(WORK, 24)
     override fun getItemCount() = lines.size
     override fun getItemViewType(position: Int) = if (lines[position].cards.isEmpty()) (if (layout == AnimeWallLayout.LIST) NAMES else HEADING) else if (layout == AnimeWallLayout.LIST) WORK else POSTERS
     override fun getItemId(position: Int): Long { val line = lines[position]; val key = "${getItemViewType(position)} " + (line.cards.firstOrNull()?.id ?: line.title); return ids.getOrPut(key) { ids.size.toLong() } }
