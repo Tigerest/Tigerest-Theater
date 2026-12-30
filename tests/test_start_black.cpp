@@ -1,6 +1,7 @@
 #include <QtTest/QtTest>
 #include <QTemporaryDir>
 #include <QTcpServer>
+#include <QtEndian>
 #include <QTcpSocket>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -357,6 +358,87 @@ private slots:
     QVERIFY(mpv.load(file(), named("8")));
     QCOMPARE(mpv.player.m_mediaId, QStringLiteral("8"));
     QTRY_VERIFY_WITH_TIMEOUT(mpv.over(), 3000);
+  }
+
+  // Frame generation from the settings goes in while the film stands at its first picture, and that is in the black.
+  void frameGenerationComesInTheBlack()
+  {
+#ifdef Q_OS_WIN
+    QFile film(media);
+    QVERIFY(film.open(QIODevice::ReadOnly));
+    QByteArray content = film.readAll();
+    QTcpServer server;     // answers after half a second
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    connect(&server, &QTcpServer::newConnection, this, [&] {
+      QTcpSocket* socket = server.nextPendingConnection();
+      connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+      QTimer::singleShot(500, socket, [socket, content] {
+        socket->write("HTTP/1.1 200 OK\r\nContent-Type: video/x-yuv4mpeg\r\nContent-Length: " + QByteArray::number(content.size()) + "\r\nConnection: close\r\n\r\n" + content);
+      });
+    });
+    const QString url = QStringLiteral("http://127.0.0.1:%1/film.y4m").arg(server.serverPort());
+    Mpv mpv;
+    using Start = PlayerComponent::VfgStart;
+    int number = 0;
+    // As beginInterpolationItem() does where the filter's files are and its setting is on.
+    const auto begin = [&] {
+      if (!mpv.load(url, named(QByteArray::number(++number).constData())) ||
+          !QTest::qWaitFor([&] { return mpv.player.m_startSignLoaded; }, 400)) return false;
+      QTest::qWait(150);     // the hook before the file has gone by, the server is still silent
+      mpv.player.m_rifeStartup.begin(true, false, mpv.player.m_rifeClock.elapsed());
+      mpv.controller->setProperty("pause", true);
+      mpv.player.m_vfgStart = Start::Sent;
+      mpv.player.m_vfgStartSince = -1;
+      mpv.player.m_vfgStartPending = false;
+      mpv.player.m_proVfgMode = 1;
+      if (!QTest::qWaitFor([&] { return mpv.player.m_pictureOut; }, 4000)) return false;
+      QTest::qWait(400);
+      return mpv.player.m_startBlack && mpv.shown.black == 255 && mpv.player.m_startTitle == QStringLiteral("正在准备补帧") && mpv.controller->getProperty("pause").toBool();
+    };
+    const auto plays = [&] { return mpv.over() && !mpv.player.m_rifeStartup.waiting() && !mpv.controller->getProperty("pause").toBool(); };
+    // mpv has taken it in and shows the picture again.
+    QVERIFY(begin());
+    mpv.player.m_vfgStart = Start::Taken;
+    mpv.controller->command(QStringList{"seek", "0", "absolute+exact"});
+    QTRY_VERIFY_WITH_TIMEOUT(plays(), 1500);
+    // It does not run.
+    QVERIFY(begin());
+    mpv.player.vfgFailed(QStringLiteral("no"));
+    QTRY_VERIFY_WITH_TIMEOUT(plays(), 1500);
+    // The viewer does not wait for it.
+    QVERIFY(begin());
+    QVERIFY(mpv.player.leaveStart());
+    QVERIFY(mpv.over());
+    QTRY_VERIFY_WITH_TIMEOUT(!mpv.player.m_inPlayback, 3000);
+    // Nothing is heard of it.
+    QVERIFY(begin());
+    QTRY_VERIFY_WITH_TIMEOUT(plays(), 4500);
+    // Sound without a picture is not held for it: it plays long before the three seconds are over.
+    const auto number32 = [](quint32 value) { QByteArray out(4, 0); qToLittleEndian(value, out.data()); return out; };
+    const quint32 bytes = 8000 * 10;
+    content = "RIFF" + number32(36 + bytes) + "WAVEfmt " + number32(16) + QByteArray("\x01\x00\x01\x00", 4) + number32(8000) + number32(8000) +
+              QByteArray("\x01\x00\x08\x00", 4) + "data" + number32(bytes) + QByteArray(bytes, char(0x80));
+    QVERIFY(mpv.player.load(url, {{"autoplay", true}}, named(QByteArray::number(++number).constData()), 1, -1));
+    QVERIFY(QTest::qWaitFor([&] { return mpv.player.m_startSignLoaded; }, 400));
+    QTest::qWait(150);
+    mpv.player.m_rifeStartup.begin(true, false, mpv.player.m_rifeClock.elapsed());
+    mpv.controller->setProperty("pause", true);
+    mpv.player.m_vfgStart = Start::Awaited;
+    mpv.player.m_vfgStartSince = -1;
+    mpv.player.m_vfgStartPending = true;
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.player.m_nativeVideoReady, 4000);
+    // (The player pauses by itself where the sound goes to "null", as it does here.)
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.over() && !mpv.player.m_rifeStartup.waiting(), 1500);
+    QVERIFY(mpv.player.playsNoPicture());
+    // A song says so before it is opened, and mpv gives that back as a boolean.
+    QVERIFY(mpv.player.load(url, {{"autoplay", true}}, {{"type", "music"}}, 1, -1));
+    QTest::qWait(200);
+    QVERIFY(!mpv.player.m_nativeVideoReady && mpv.player.playsNoPicture());
+    mpv.controller->setProperty("vid", "auto");
+    QVERIFY(!mpv.player.playsNoPicture());
+#else
+    QSKIP("NVIDIA frame generation is for Windows");
+#endif
   }
 
   // With 动态效果 off everything takes a tenth of a second at most.

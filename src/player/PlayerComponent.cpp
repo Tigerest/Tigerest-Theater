@@ -1763,6 +1763,8 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       vfgFailed(QString::fromUtf8(mpv_error_string(event->error)));
       return;
     }
+    if (m_vfgStart == VfgStart::Sent && key == QStringLiteral("vfg"))
+      m_vfgStart = VfgStart::Taken;
 #endif
     if (event->error < 0 && !key.isEmpty())
       emit proSetFailed(key, QString::fromUtf8(mpv_error_string(event->error)));
@@ -1888,6 +1890,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       }
       // The next item starts it again where the setting asks for it.
       m_vfgStartPending = vfgSettingMode() >= 0;
+      m_vfgStart = VfgStart::None;
       m_pictureUnchecked = true;
       m_largePicture = false;
       m_vfgLag.reset();
@@ -1958,6 +1961,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       m_nativeVideoReady = false;
 #ifdef Q_OS_WIN
       m_vfgStartPending = false;
+      m_vfgStart = VfgStart::None;
 #endif
       // A seek cut short by the end of the item never restarts.
       setSeeking(false);
@@ -2696,6 +2700,23 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
 #else
       m_nativeVideoReady = m_inPlayback;
 #endif
+#ifdef Q_OS_WIN
+      // Sound without a picture has nothing to wait for.
+      if (m_rifeStartup.waiting() && playsNoPicture())
+      {
+        m_vfgStart = VfgStart::None;
+        finishInterpolationStartup();
+      }
+      if (m_vfgStart != VfgStart::None)
+      {
+        // mpv shows the picture it stands at once more when it takes a filter in.
+        if (m_vfgStart == VfgStart::Taken)
+          m_vfgStart = VfgStart::Awaited;
+        checkPictureSize();
+        startConfiguredVfg();
+        releaseVfgStart();
+      }
+#endif
       pictureOut();
 #if !defined(Q_OS_MAC) && !defined(Q_OS_WIN)
       tellStartNotices();   // elsewhere pollInterpolation() does, with what it finds of the picture
@@ -2817,7 +2838,7 @@ void PlayerComponent::updateInterpolationPreparationOverlay()
   if(!m_rifeAccess)return;
   const auto elapsed=m_rifeStartup.elapsed(m_rifeClock.elapsed());
   // The start of a film tells it on its black (showStartSign).
-  const bool visible=m_inPlayback&&m_rifeStartup.waiting()&&elapsed>=350&&!(m_startBlack&&m_startSign->running());
+  const bool visible=m_inPlayback&&m_rifeStartup.waiting()&&elapsed>=350&&m_vfgStart==VfgStart::None&&!(m_startBlack&&m_startSign->running());
   if(m_startBlack&&m_startSign->running())showStartSign();
   if(!visible&&!m_windowsPreparationOverlayVisible)return;
   const bool compiling=m_windowsRifePlayback&&m_windowsRifePlayback->preparingEngine();
@@ -2952,7 +2973,10 @@ void PlayerComponent::startConfiguredVfg()
   const int mode=vfgSettingMode();
   if(mode<0||m_proVfgMode>=0||m_largePicture||!(m_mpv->getProperty("container-fps").toDouble()>1))return;
   const QVariantMap result=proSetVfg(mode,vfgSettingFactor());
-  if(result.value(QStringLiteral("ok")).toBool())return;
+  if(result.value(QStringLiteral("ok")).toBool()){
+    if(m_vfgStart==VfgStart::Awaited)m_vfgStart=VfgStart::Sent;
+    return;
+  }
   const QString reason=result.value(QStringLiteral("error")).toString();
   qInfo()<<"Frame generation not started for this item:"<<reason;
   // A frame rate already near the target is no fault; the rest needs a word.
@@ -3019,12 +3043,27 @@ void PlayerComponent::watchFrameGeneration()
   m_vfgGaveUpAt=m_rifeClock.elapsed();
   m_mpv->commandAsync(QStringList{QStringLiteral("show-text"),QStringLiteral("显卡跟不上，已关闭补帧"),QStringLiteral("6000")});
 }
+// Frame generation goes into a film that stands at its first picture, as RIFE does (beginInterpolationItem): put into one
+// that runs, it stops the picture for half a second, and mpv drops pictures for two more to be with the sound again.
+void PlayerComponent::releaseVfgStart()
+{
+  if(m_vfgStart==VfgStart::None)return;
+  if(m_vfgStartPending||m_vfgStart!=VfgStart::Awaited){
+    if(!m_nativeVideoReady)return;
+    if(m_vfgStartSince<0)m_vfgStartSince=m_rifeClock.elapsed();
+    if(m_rifeClock.elapsed()-m_vfgStartSince<3000)return;
+    qWarning()<<"Frame generation did not answer within three seconds; the film begins";
+  }
+  m_vfgStart=VfgStart::None;
+  finishInterpolationStartup();
+}
 // mpv answers the wish for it at once; whether it runs shows only with the next picture.
 void PlayerComponent::vfgFailed(const QString& reason)
 {
   if(m_proVfgMode<0)return;
   qWarning().noquote()<<"Frame generation failed:"<<reason;
   proSetVfg(-1,0);
+  if(m_vfgStart!=VfgStart::None){m_vfgStart=VfgStart::Awaited;releaseVfgStart();}
   emit proSetFailed(QStringLiteral("vfg"),reason);
   if(!m_proMode)
     m_mpv->commandAsync(QStringList{QStringLiteral("show-text"),
@@ -3043,6 +3082,12 @@ void PlayerComponent::releaseInterpolationResumePrime()
 }
 #endif
 #if defined(Q_OS_MAC) || defined(Q_OS_WIN)
+// mpv gives "no" back as a boolean, not as the word it was set with.
+bool PlayerComponent::playsNoPicture() const
+{
+  const QVariant track=m_mpv->getProperty("vid");
+  return track.typeId()==QMetaType::Bool?!track.toBool():track.toString()=="no";
+}
 void PlayerComponent::beginInterpolationItem()
 {
   if(!m_rife)return;
@@ -3089,9 +3134,14 @@ void PlayerComponent::beginInterpolationItem()
       SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO,"nativeInterpolationTarget").toString());
   m_rife->beginItem(enabled&&!native,false);
 #endif
-  const bool prepare=m_rife->state()==rife::State::Preparing&&
-      m_mpv->getProperty("vid").toString()!="no";
+  bool prepare=m_rife->state()==rife::State::Preparing;
 #ifdef Q_OS_WIN
+  prepare=prepare||(generation&&m_vfgStartPending);
+#endif
+  prepare=prepare&&!playsNoPicture();
+#ifdef Q_OS_WIN
+  m_vfgStart=prepare&&generation?VfgStart::Awaited:VfgStart::None;
+  m_vfgStartSince=-1;
   m_rifeResumePrime.cancel();
 #endif
   m_rifeStartup.begin(prepare,m_mpv->getProperty("pause").toBool(),m_rifeClock.elapsed());
@@ -3117,6 +3167,7 @@ void PlayerComponent::pollInterpolation()
   watchDisplaySync();
   checkPictureSize();
   if(m_vfgStartPending)startConfiguredVfg();
+  releaseVfgStart();
   watchFrameGeneration();
 #endif
   if(m_nativeVideoReady)tellStartNotices();
@@ -3175,7 +3226,11 @@ void PlayerComponent::pollInterpolation()
 #ifdef Q_OS_WIN
   m_rifeStartup.setEnginePreparing(m_windowsRifePlayback&&m_windowsRifePlayback->preparingEngine(),m_rifeClock.elapsed());
 #endif
-  if(m_rifeStartup.waiting()&&m_rife->state()!=rife::State::Preparing) {
+  if(m_rifeStartup.waiting()&&m_rife->state()!=rife::State::Preparing
+#ifdef Q_OS_WIN
+      &&m_vfgStart==VfgStart::None
+#endif
+      ) {
     finishInterpolationStartup();
   }
 }
@@ -3537,10 +3592,13 @@ void PlayerComponent::showStartSign()
     title = QStringLiteral("正在准备补帧");
     detail.clear();
 #ifdef Q_OS_WIN
-    const auto words = rife::preparationWords(m_windowsRifePlayback && m_windowsRifePlayback->preparingEngine(),
-                                              m_rifeStartup.elapsed(m_rifeClock.elapsed()));
-    title = words.title;
-    detail = words.progress;
+    if (m_vfgStart == VfgStart::None)
+    {
+      const auto words = rife::preparationWords(m_windowsRifePlayback && m_windowsRifePlayback->preparingEngine(),
+                                                m_rifeStartup.elapsed(m_rifeClock.elapsed()));
+      title = words.title;
+      detail = words.progress;
+    }
 #endif
     if (!m_rifeStartup.waitingToPlay())
       detail += (detail.isEmpty() ? QString() : QStringLiteral(" · ")) + QStringLiteral("准备完成后保持暂停");

@@ -572,6 +572,7 @@ private:
   QElapsedTimer m_rifeClock;
   bool m_rifeSuppressedSvp=false;
   void beginInterpolationItem();
+  bool playsNoPicture() const;
   void pollInterpolation();
 #endif
 #ifdef Q_OS_MAC
@@ -912,6 +913,12 @@ private:
   QString m_vfgStatsPath;
   void startConfiguredVfg();
   bool m_vfgStartPending = false;
+  // The film stands at its first picture for it: until it is sent to mpv, until mpv has taken it in, and until the
+  // picture has come through it (Awaited again: nothing more to wait for).
+  enum class VfgStart { None, Awaited, Sent, Taken };
+  VfgStart m_vfgStart = VfgStart::None;
+  qint64 m_vfgStartSince = -1;
+  void releaseVfgStart();
   // Why frame generation cannot run (files, RIFE runtime, GPU), empty if it can.
   QString vfgUnavailable() const;
   QString vfgComputeCapability() const;
