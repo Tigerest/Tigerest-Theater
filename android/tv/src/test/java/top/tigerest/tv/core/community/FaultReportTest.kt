@@ -79,6 +79,30 @@ class FaultReportTest {
         fails = false; report.retryLog(); until { report.log == FaultReport.Log.SENT }
         assertEquals(1, asked("/reports").count { it.method == "POST" }); assertEquals(1, asked("diagnostics").map { it.json.text("clientRequestId") }.toSet().size); assertNull(report.problem)
     }
+    @Test fun `a second report after the first is one of its own`() = runTest {
+        val first = report(subject = FaultSubject(null)); first.about(film, general = true); first.choose(FaultKind.OTHER, "遥控器的按键没有反应"); first.write("每次")
+        assertSame(first, first.current { fail("It is still being written"); log() })
+        // On its way it is not changed any more: neither what the page says nor what goes out.
+        first.send(); first.choose(FaultKind.WRONG, "字幕乱码或缺字"); assertEquals(FaultKind.OTHER, first.kind)
+        val second = first.current { log("another moment\n") }; assertNotSame(first, second); assertTrue(second.general); assertEquals("film1", second.subject.item?.text("Id"))
+        second.choose(FaultKind.PLAYBACK, "画面卡顿、掉帧"); assertEquals("（和具体作品无关）\n画面卡顿、掉帧", second.description); assertTrue(second.ready)
+        until { first.log == FaultReport.Log.SENT }; assertEquals(FaultReport.Stage.WRITING, second.stage)
+        second.send(); until { second.log == FaultReport.Log.SENT }
+        val sent = asked("/reports").filter { it.method == "POST" }.map { it.json }
+        assertEquals(listOf("（和具体作品无关）\n遥控器的按键没有反应\n每次", "（和具体作品无关）\n画面卡顿、掉帧"), sent.map { it.text("description") }); assertEquals(2, sent.map { it.text("clientRequestId") }.toSet().size)
+        assertEquals("another moment\n", asked("diagnostics").last().json.text("logText"))
+    }
+    @Test fun `who has left the page hears what became of the report`() = runTest {
+        suspend fun outcomes(withLog: Boolean = true, answer: (Asked) -> MockResponse): List<String?> {
+            val report = report(answer = answer); val heard = mutableListOf<String?>(); report.attach(withLog); report.choose(FaultKind.PLAYBACK, "画面卡顿、掉帧"); assertNull(report.outcome)
+            report.changed = { report.outcome.let { if (heard.lastOrNull() != it || heard.isEmpty()) heard += it } }; report.send()
+            until { report.stage != FaultReport.Stage.SENDING && (report.problem != null || !withLog || report.log == FaultReport.Log.SENT) }; return heard
+        }
+        assertEquals(listOf(null, "报错已提交。"), outcomes { data(if ("diagnostics" in it.path) "{}" else made) })
+        assertEquals(listOf(null, "报错已提交。"), outcomes(withLog = false) { data(made) })
+        assertEquals(listOf(null, "报错已提交，但诊断日志没有附上。"), outcomes { if ("diagnostics" in it.path) refusal(503, "DIAGNOSTICS_STORAGE_UNAVAILABLE") else data(made) })
+        assertEquals(listOf(null, "刚才的报错没有提交成功，请从「上报问题」再报一次。"), outcomes { refusal(503, "NETWORK_UNAVAILABLE") })
+    }
     @Test fun `a log too large for the service is cut to its newer half`() = runTest {
         val report = report(log((0 until 2000).joinToString("") { "line $it\n" })) { if ("diagnostics" !in it.path) data(made) else if (it.json.getString("logText").length > 10_000) refusal(413, "DIAGNOSTICS_TOO_LARGE") else data("{}") }
         report.choose(FaultKind.OTHER, "遥控器的按键没有反应"); report.send(); until { report.log == FaultReport.Log.SENT }

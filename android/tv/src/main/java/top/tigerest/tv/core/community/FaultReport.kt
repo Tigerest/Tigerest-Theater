@@ -58,7 +58,18 @@ class FaultReport(private val community: CommunityClient, subject: FaultSubject,
     val description: String get() = listOf(if (general) GENERAL else "", text, more).filter { it.isNotBlank() }.joinToString("\n").trim()
     val ready get() = stage == Stage.WRITING && kind != null && subject.item != null && description.codePointCount(0, description.length) >= 3
 
-    fun choose(kind: FaultKind, text: String) { if (stage == Stage.SENT) return; this.kind = kind; this.text = text; problem = null; changed() }
+    /** What became of it, for a viewer who has left its page; null as long as that is open. */
+    val outcome: String? get() = when {
+        stage == Stage.WRITING -> problem?.let { "刚才的报错没有提交成功，请从「上报问题」再报一次。" }
+        stage == Stage.SENDING || log == Log.SENDING || withLog && log == Log.NONE -> null
+        problem != null -> "报错已提交，但诊断日志没有附上。"
+        else -> "报错已提交。"
+    }
+    /** The one to write now: this one until it goes out, then another about the same; what was sent goes its own way. */
+    fun current(snapshot: () -> Deferred<JSONObject?>): FaultReport =
+        if (stage == Stage.WRITING) this else FaultReport(community, subject, snapshot(), version, platform, scope).also { it.general = general }
+
+    fun choose(kind: FaultKind, text: String) { if (stage != Stage.WRITING) return; this.kind = kind; this.text = text; problem = null; changed() }
     fun write(words: String) { if (stage != Stage.WRITING) return; more = words.trim().take(MAX_WORDS); problem = null; changed() }
     fun attach(on: Boolean) { if (stage != Stage.WRITING) return; withLog = on && (gathering || logText != null); changed() }
     fun about(item: JSONObject, general: Boolean = false) { if (stage != Stage.WRITING) return; subject = FaultSubject(item); this.general = general; problem = null; changed() }

@@ -25,9 +25,24 @@ class ReportFlow(private val host: Host, private val panel: SidePanel, subject: 
     private val model = host.model
     private val community = Community.client(model)
     // Sent to its end, also when the viewer leaves the page the moment after.
-    private val report = community?.let { FaultReport(it, subject, model.scope.async(Dispatchers.Default) { DeviceFacts.snapshot(host.activity.applicationContext) }, BuildConfig.VERSION_NAME, BuildConfig.CLIENT_PLATFORM, model.scope).also { report -> report.changed = ::changed } }
-    private var step: Any? = null
-    private fun changed() { val now = report?.run { stage to log }; if (now != step) { step = now; panel.restart() } else panel.refresh() }
+    private var report = community?.let { FaultReport(it, subject, snapshot(), BuildConfig.VERSION_NAME, BuildConfig.CLIENT_PLATFORM, model.scope).also(::follow) }
+    /** The page that shows how far [report] is. */
+    private var checking: PanelPage? = null
+    private fun snapshot() = model.scope.async(Dispatchers.Default) { DeviceFacts.snapshot(host.activity.applicationContext) }
+    private fun follow(report: FaultReport) {
+        var step: Any? = null; var told: FaultReport.Stage? = null
+        report.changed = {
+            val now = report.stage to report.log; val turned = now != step; step = now
+            if (report === this.report && checking != null && panel.top === checking) { told = report.stage; if (turned) panel.restart() else panel.refresh() }
+            else {
+                panel.refresh()
+                // The viewer is somewhere else by now. That it was sent is said once, here or on its page.
+                if (turned && !(told == FaultReport.Stage.SENT && report.problem == null)) report.outcome?.let(host::notice)
+            }
+        }
+    }
+    /** What is chosen after a report went out is another one. */
+    private fun writing(): FaultReport? { report = report?.let { old -> old.current(::snapshot).also { if (it !== old) follow(it) } }; return report }
     /** null while it is asked. */
     private var possible: Boolean? = if (community == null) false else null
     private var problem: String? = null
@@ -73,27 +88,27 @@ class ReportFlow(private val host: Host, private val panel: SidePanel, subject: 
             if (list.isEmpty()) return@PanelPage listOf(Row("empty", "媒体库里还没有作品，暂时不能上报。", kind = Row.Kind.READ))
             buildList {
                 add(Row("which", "哪部作品出了问题？", kind = Row.Kind.HEAD))
-                add(Row("general", "和具体作品无关", "应用、遥控器、整个媒体库的问题") { report?.about(list.first(), general = true); panel.push(kinds()) })
+                add(Row("general", "和具体作品无关", "应用、遥控器、整个媒体库的问题") { writing()?.about(list.first(), general = true); panel.push(kinds()) })
                 add(Row("recent", "最近看过", kind = Row.Kind.HEAD))
-                list.forEach { item -> add(Row("w${item.itemId}", workName(item), item.words("SeriesName")?.let { label(item) }) { report?.about(item); panel.push(kinds()) }) }
+                list.forEach { item -> add(Row("w${item.itemId}", workName(item), item.words("SeriesName")?.let { label(item) }) { writing()?.about(item); panel.push(kinds()) }) }
                 add(Row("other", "别的作品：播放它，按下键打开菜单，再选「上报问题」。", kind = Row.Kind.TEXT))
             }
         }
     }
 
     private fun kinds() = PanelPage(TITLE) {
-        val report = report; obstacle()?.let { return@PanelPage it }
+        obstacle()?.let { return@PanelPage it }
         buildList {
             for (kind in FaultKind.entries) {
                 add(Row("h${kind.id}", kind.title, kind = Row.Kind.HEAD))
-                kind.texts.forEachIndexed { at, text -> add(Row("${kind.id}$at", text) { report?.choose(kind, text); panel.push(check()) }) }
+                kind.texts.forEachIndexed { at, text -> add(Row("${kind.id}$at", text) { writing()?.choose(kind, text); panel.push(check()) }) }
             }
-            add(Row("own", "都不是，自己写") { report?.choose(FaultKind.OTHER, ""); panel.push(check()); panel.push(words()) })
+            add(Row("own", "都不是，自己写") { writing()?.choose(FaultKind.OTHER, ""); panel.push(check()); panel.push(words()) })
         }
     }
 
     /** What will be sent, before it is; the same page says afterwards what became of it. */
-    private fun check() = PanelPage("确认内容", start = { when { report?.needsLogin == true -> "login"; report?.stage != FaultReport.Stage.SENT -> "send"; report.log == FaultReport.Log.FAILED -> "retry"; else -> "done" } }) {
+    private fun check() = PanelPage("确认内容", start = { val report = report; when { report?.needsLogin == true -> "login"; report?.stage != FaultReport.Stage.SENT -> "send"; report.log == FaultReport.Log.FAILED -> "retry"; else -> "done" } }) {
         val report = report ?: return@PanelPage emptyList()
         when (report.stage) {
             FaultReport.Stage.SENDING -> listOf(Row("busy", "正在提交…", kind = Row.Kind.BUSY))
@@ -113,7 +128,7 @@ class ReportFlow(private val host: Host, private val panel: SidePanel, subject: 
                 add(Row("send", if (report.problem == null) "发送" else "重新发送", if (report.ready) null else "请先写一句说明") { if (report.ready) report.send() else panel.push(words()) })
             }
         }
-    }
+    }.also { checking = it }
     private fun sent(report: FaultReport) = buildList {
         add(Row("sent", "报错已提交。", kind = Row.Kind.READ))
         when (report.log) {
