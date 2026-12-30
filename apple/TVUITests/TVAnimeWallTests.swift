@@ -264,9 +264,10 @@ final class TVAnimeWallTests: XCTestCase {
             return focused.exists && (Int(focused.identifier.suffix(3)) ?? 0) > 90
         }
         // The wall has come to rest: the whole card with the focus is to be seen.
-        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        RunLoop.current.run(until: Date().addingTimeInterval(1.8))
         keep("server-wall-deep", of: app)
         let deep = app.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.identifier
+        XCTAssertGreaterThanOrEqual(app.buttons[deep].frame.minY, app.buttons["tv.wall.preset.recent"].frame.maxY, "The head of the card is not cut")
         // A work opens and Back returns to its card.
         XCUIRemote.shared.press(.select)
         expect("The work opens") { !count.exists }
