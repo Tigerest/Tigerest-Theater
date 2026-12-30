@@ -29,7 +29,7 @@ struct RootView: View {
                 ContentUnavailableView {
                     Label("暂时无法打开媒体库", systemImage: "wifi.exclamationmark")
                 } description: {
-                    Text(failure).accessibilityIdentifier("connection.failure")
+                    Text(failure).lineLimit((model.rounds.active ? 2 : 1)...8).accessibilityIdentifier("connection.failure")
                     if model.rounds.active, let server = model.awaited { Text(server).lineLimit(1).truncationMode(.middle) }
                 } actions: {
                     Button("重试") { model.start() }.buttonStyle(.borderedProminent)
