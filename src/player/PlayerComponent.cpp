@@ -1099,6 +1099,7 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
 
   m_mediaFrameRate = metadata["frameRate"].toFloat(); // returns 0 on failure
   m_serverMediaInfo = metadata["media"].toMap();
+  readSubtitleFiles(m_serverMediaInfo.value(QStringLiteral("subtitleFiles")).toList());
 #ifdef Q_OS_WIN
   // Dolby Vision without an HDR10 base layer is still HDR once libplacebo applies it.
   const QString dynamicRange = metadata["dynamicRange"].toString();
@@ -1196,6 +1197,7 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
   setIdentityProperty(QStringLiteral("user-data/tigerest/local-playback"), localPlayback);
   setIdentityProperty(QStringLiteral("user-data/tigerest/intro-skip"), m_introSkip);
   setIdentityProperty(QStringLiteral("user-data/tigerest/seek-picture"), m_seekPicture);
+  setIdentityProperty(QStringLiteral("user-data/tigerest/subtitle-files"), m_subtitleFiles);
   bool identityReady = true;
   identityReady = setIdentityProperty(identityRoot + QStringLiteral("item-id"),
                                       playbackIdentity.itemId) && identityReady;
@@ -2379,6 +2381,21 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       {
         if (m_seekPreviews)
           m_seekPreviews->request(QByteArray(msg->args[1]));
+        break;
+      }
+      if (msg->num_args == 2 && strcmp(msg->args[0], "tigerest-subtitle-file") == 0)
+      {
+        bool valid = false;
+        const int index = QString::fromUtf8(msg->args[1]).toInt(&valid);
+        // A menu can outlive the item it was made for.
+        for (const QVariant& file : std::as_const(m_subtitleFiles))
+        {
+          if (!valid || file.toMap().value(QStringLiteral("index")).toInt() != index)
+            continue;
+          m_subtitleAsked = true;
+          emit subtitleStreamRequested(index);
+          break;
+        }
         break;
       }
       if (msg->num_args == 2 && strcmp(msg->args[0], "tigerest-playlist-item") == 0)
@@ -3592,6 +3609,46 @@ QVariantList PlayerComponent::findStreamsForURL(const QString &url)
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+// The query can hold the key of the account. Scripts and mpv's log get the address without it.
+static QString addressWithoutQuery(const QString& url)
+{
+  return QUrl(url).adjusted(QUrl::RemoveQuery | QUrl::RemoveFragment).toString(QUrl::FullyEncoded);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+void PlayerComponent::readSubtitleFiles(const QVariantList& given)
+{
+  m_subtitleFiles.clear();
+  m_subtitleAsked = false;
+  for (const QVariant& value : given)
+  {
+    const QVariantMap file = value.toMap();
+    bool valid = false;
+    const int index = file.value(QStringLiteral("index")).toInt(&valid);
+    const QString address = addressWithoutQuery(file.value(QStringLiteral("url")).toString());
+    if (!valid || index < 0 || address.isEmpty())
+      continue;
+    m_subtitleFiles.append(QVariantMap{{QStringLiteral("index"), index},
+                                       {QStringLiteral("title"), file.value(QStringLiteral("title")).toString()},
+                                       {QStringLiteral("lang"), file.value(QStringLiteral("language")).toString()},
+                                       {QStringLiteral("file"), address}});
+  }
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+QVariantMap PlayerComponent::subtitleFile(const QString& url) const
+{
+  const QString address = addressWithoutQuery(url);
+  for (const QVariant& value : m_subtitleFiles)
+  {
+    const QVariantMap file = value.toMap();
+    if (file.value(QStringLiteral("file")).toString() == address)
+      return file;
+  }
+  return {};
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
 void PlayerComponent::reselectStream(const QVariant &streamSelection, MediaType target)
 {
   if (!m_mpv) {
@@ -3673,6 +3730,10 @@ void PlayerComponent::reselectStream(const QVariant &streamSelection, MediaType 
       const uint64_t reply = StreamAddReply | (++m_streamAddSerial & 0xffffff);
       m_pendingStreamAdds.insert(reply, {target, streamSelection, streamID, streamName});
       QStringList args = (QStringList() << streamAddCommandName << streamName << "auto");
+      // The server's name for it. mpv would call every one of them "Stream.ass".
+      const QVariantMap file = target == MediaType::Subtitle ? subtitleFile(streamName) : QVariantMap();
+      if (!file.isEmpty())
+        args << file.value(QStringLiteral("title")).toString() << file.value(QStringLiteral("lang")).toString();
       if (m_mpv->commandAsync(args, int(reply)) >= 0)
         return;
       m_pendingStreamAdds.remove(reply);
@@ -3773,11 +3834,12 @@ void PlayerComponent::completeStreamAdd(uint64_t reply, int error)
   if (!add.stale && current == add.selection)
   {
     selectStream(add.target, add.streamID, add.streamName);
-    // The viewer was told this track would follow; say how that ended.
-    if (add.late)
+    // The viewer was told this track would follow, or chose it in a menu that
+    // closed at once; say how that ended.
+    if (add.late || add.asked)
     {
       const QString name = add.target == MediaType::Subtitle ? QStringLiteral("字幕") : QStringLiteral("音轨");
-      qInfo() << "Late external" << (add.target == MediaType::Subtitle ? "subtitle" : "audio")
+      qInfo() << (add.late ? "Late external" : "Chosen external") << (add.target == MediaType::Subtitle ? "subtitle" : "audio")
               << "stream" << (error < 0 ? "failed" : "loaded");
       m_mpv->commandAsync(QStringList{QStringLiteral("show-text"),
           error < 0 ? QStringLiteral("%1加载失败，可以在菜单里重新选择").arg(name) : QStringLiteral("%1已加载").arg(name),
@@ -3824,7 +3886,13 @@ void PlayerComponent::setSubtitleStream(const QVariant &subtitleStream)
 #ifdef Q_OS_WIN
   m_windowsCurrentLoad.subtitleStream=subtitleStream;
 #endif
+  const bool asked = std::exchange(m_subtitleAsked, false);
   reselectStream(m_currentSubtitleStream, MediaType::Subtitle);
+  if (!asked)
+    return;
+  for (auto& add : m_pendingStreamAdds)
+    if (!add.stale && add.target == MediaType::Subtitle && add.selection == m_currentSubtitleStream)
+      add.asked = true;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

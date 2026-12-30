@@ -51,7 +51,7 @@ function TigerestPages:init()
 		end
 		request_render()
 	end)
-	for _, name in ipairs({'sid', 'sub-delay', 'sub-visibility', 'aid', 'track-list', 'user-data/uosc_danmaku/style',
+	for _, name in ipairs({'sid', 'sub-delay', 'sub-visibility', 'aid', 'track-list', SUBTITLE_FILES, 'user-data/uosc_danmaku/style',
 		'user-data/uosc_danmaku/danmaku-switch-on', 'user-data/profile_menu/current', 'user-data/tigerest/danmaku/available'}) do
 		self:observe_mp_property(name, 'native', function() if stage.page == 'set' then request_render() end end)
 	end
@@ -732,6 +732,7 @@ local function tracks(kind, current, most)
 	for _, track in ipairs(mp.get_property_native('track-list', {})) do
 		if track.type == kind then all[#all + 1] = track end
 	end
+	if kind == 'sub' then itable_append(all, server_subtitles_left(all)) end
 	for _, track in ipairs(all) do
 		-- The chosen one always has a place
 		if #out < most and (#out < most - 1 or track.id == current or not itable_find(all, function(t) return t.id == current end)
@@ -820,6 +821,7 @@ function TigerestPages:draw_set(pen, vw, vh, upright)
 		subs[#subs + 1] = {'关', false}
 		column:choices('语言', subs, mp.get_property_bool('sub-visibility', true) and mp.get_property_native('sid') or false, function(v)
 			if v == 'more' then return mp.add_timeout(0.01, function() mp.command('script-binding uosc/subtitles') end) end
+			if choose_server_subtitle(v) then return end
 			if v then mp.set_property_bool('sub-visibility', true) end
 			mp.set_property_native('sid', v or 'no')
 		end)

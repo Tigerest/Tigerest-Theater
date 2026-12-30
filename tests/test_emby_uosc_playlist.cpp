@@ -109,6 +109,70 @@ private slots:
     controller->command(QStringList{"script-binding","uosc/items"});
     QTRY_COMPARE_WITH_TIMEOUT(controller->getProperty("user-data/uosc/menu/type").toString(),QString("open-file"),3000);
   }
+  // Issue 61: the subtitle menu of a video that starts without subtitles. mpv has opened
+  // none of the server's files by then, and the menu offered nothing to choose.
+  void subtitleMenuOffersTheServersFiles() {
+    const QString media = profile.filePath("subtitles.y4m");
+    {
+      QFile file(media); QVERIFY(file.open(QIODevice::WriteOnly));
+      file.write("YUV4MPEG2 W64 H36 F25:1 Ip A1:1 C420jpeg\n");
+      const QByteArray frame(64 * 36 * 3 / 2, char(0x80));
+      for (int i = 0; i < 1000; ++i) file.write(QByteArray("FRAME\n") + frame);
+    }
+    const auto subtitle = [&](int index) { return QUrl::fromLocalFile(profile.filePath(QStringLiteral("%1.srt").arg(index))).toString(QUrl::FullyEncoded); };
+    for (int index : {2, 3}) {
+      QFile file(QUrl(subtitle(index)).toLocalFile()); QVERIFY(file.open(QIODevice::WriteOnly));
+      file.write("1\n00:00:00,000 --> 00:01:00,000\nsubtitle\n\n");
+    }
+    // Leave this machine's display mode alone.
+    SettingsComponent::Get().setValue(SETTINGS_SECTION_VIDEO, "hdr.auto_switch", false);
+    SettingsComponent::Get().setValue(SETTINGS_SECTION_VIDEO, "refreshrate.auto_switch", false);
+    QVERIFY(InputComponent::Get().componentInitialize());
+    QObject owner; auto* controller=new MpvController(&owner); controller->init();
+    PlayerComponent player;
+    const auto cleanup=qScopeGuard([&]{ mpv_set_wakeup_callback(controller->mpv(),nullptr,nullptr); mpv_terminate_destroy(controller->mpv()); });
+    player.setMpvController(controller); player.setNativeVideoOutput(true); player.initializeMpv();
+    controller->setProperty("vo","null"); controller->setProperty("ao","null"); controller->setProperty("audio","no");
+    // Runs beside uosc's own code and publishes what the open menu holds. mpv names a script by its file.
+    QVERIFY(QDir(profile.path()).mkpath("menu"));
+    QFile loader(profile.filePath("menu/uosc.lua")); QVERIFY(loader.open(QIODevice::WriteOnly));
+    loader.write(QStringLiteral("dofile([=[" SOURCE_ROOT "/resources/mpv/plugins/uosc.lua]=])\n"
+      "mp.add_periodic_timer(0.05, function()\n"
+      "  local menu = Menu:is_open('sub')\n"
+      "  local rows = {}\n"
+      "  for _, item in ipairs(menu and menu.root.items or {}) do\n"
+      "    rows[#rows + 1] = (item.active and '*' or '') .. tostring(item.title) .. '|' .. tostring(item.hint) .. '|' .. tostring(item.value) .. '|' .. #(item.actions or {})\n"
+      "  end\n"
+      "  mp.set_property_native('user-data/tigerest-test/menu', rows)\n"
+      "end)\n").toUtf8());
+    loader.close();
+    controller->command(QStringList{"load-script",loader.fileName()});
+    connect(&player,&PlayerComponent::subtitleStreamRequested,this,[&](int index){ player.setSubtitleStream(QStringLiteral("#,")+subtitle(index)); });
+    QSignalSpy asked(&player,&PlayerComponent::subtitleStreamRequested);
+    const QVariantList files{QVariantMap{{"index",2},{"title",QStringLiteral("简体中文 (SRT)")},{"language","chi"},{"url",subtitle(2)}},
+                             QVariantMap{{"index",3},{"title","English"},{"language",""},{"url",subtitle(3)}}};
+    QVERIFY(player.load(QUrl::fromLocalFile(media).toString(),{{"autoplay",false}},{{"media",QVariantMap{{"subtitleFiles",files}}}},QVariant(),-1));
+    QTRY_VERIFY_WITH_TIMEOUT(controller->getProperty("time-pos").metaType()==QMetaType::fromType<double>(),5000);
+
+    const auto rows=[&]{ QStringList all; for(const auto& row:controller->getProperty("user-data/tigerest-test/menu").toList()) all<<row.toString(); return all.mid(1); };
+    const auto open=[&]{ controller->command(QStringList{"script-binding","uosc/subtitles"}); };
+    QTRY_VERIFY_WITH_TIMEOUT(controller->getProperty("user-data/tigerest-test/menu").metaType()==QMetaType::fromType<QVariantList>(),3000);
+    open();
+    const QStringList untouched{QStringLiteral("简体中文 (SRT)|chi, external|server:2|0"),"English|external|server:3|0"};
+    QTRY_COMPARE_WITH_TIMEOUT(rows(),untouched,3000);
+    // F5 and Delete are for tracks mpv has.
+    controller->command(QStringList{"keypress","DOWN"}); controller->command(QStringList{"keypress","DEL"}); controller->command(QStringList{"keypress","F5"});
+    QTest::qWait(150); QCOMPARE(rows(),untouched);
+    controller->command(QStringList{"keypress","UP"}); controller->command(QStringList{"keypress","ENTER"});
+    QTRY_COMPARE_WITH_TIMEOUT(asked.size(),1,3000);
+    QCOMPARE(asked[0][0].toInt(),2);
+    QTRY_VERIFY_WITH_TIMEOUT(controller->getProperty("current-tracks/sub/id").toInt()==1,3000);
+    QTRY_VERIFY_WITH_TIMEOUT(rows().isEmpty(),3000);
+    // Now it is one of mpv's: listed once, by the same name, with what mpv can do to it.
+    open();
+    QTRY_COMPARE_WITH_TIMEOUT(rows(),(QStringList{QStringLiteral("*简体中文 (SRT)|chi, subrip, external|1|3"),"English|external|server:3|0"}),3000);
+    QVERIFY(controller->getProperty("sub-visibility").toBool());
+  }
   // Issue 39: Emby's skip-intro button lives in its HTML OSD, which UOSC replaces.
   void introSkipOffersAButtonOrJumps() {
     // Forty seconds of 64x36 raw video; libavformat reads Y4M without a codec.

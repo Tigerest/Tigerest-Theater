@@ -399,6 +399,9 @@ Q_SIGNALS:
   // Raised by the bundled UOSC quality menu. JavaScript deliberately performs
   // the switch through Emby Web so position, track choices and session survive.
   void streamingBitrateRequested(qint64 bitrate);
+  // A subtitle file of the server's, by its number there, chosen in the player's
+  // own menu. The page's playback manager takes it, so the server remembers it.
+  void subtitleStreamRequested(int index);
   // A setting change paused or restored lines of the user's mpv.conf (for
   // example RIFE conflicts); the settings page shows the message.
   void mpvConfMessage(const QString& message);
@@ -746,9 +749,17 @@ private:
     bool stale = false;
     // Playback started without waiting for this add any longer.
     bool late = false;
+    // Chosen in the player's menu, which has closed by now.
+    bool asked = false;
   };
   QHash<uint64_t, PendingStreamAdd> m_pendingStreamAdds;
   uint32_t m_streamAddSerial = 0;
+  // Subtitles the server keeps in files of their own, as uosc is told of them:
+  // {index, title, lang, file}, the address without its query.
+  QVariantList m_subtitleFiles;
+  void readSubtitleFiles(const QVariantList& given);
+  QVariantMap subtitleFile(const QString& url) const;
+  bool m_subtitleAsked = false;
   // Continues the on_preloaded hook once the item's stream adds have answered.
   std::function<void()> m_preloadedResume;
   // How long on_preloaded waits for those answers. Emby extracts an embedded

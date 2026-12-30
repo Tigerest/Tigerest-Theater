@@ -1272,6 +1272,29 @@ async function main() {
         assert.strictEqual(sounds.at(-1), 1, 'mpv would fall silent for a track that is not there');
         await instance.stop(false);
     }
+    // The desktop player is told of the subtitles the server keeps in files of their own: mpv does not know them
+    // before one is chosen. Nothing was chosen at the start here, as when Emby remembers 「off」.
+    const beside = [{Index: 0, Type: 'Video'}, {Index: 1, Type: 'Audio'},
+        {Index: 2, Type: 'Subtitle', IsExternal: true, DeliveryMethod: 'External', DeliveryUrl: '/Videos/7/s/Subtitles/2/0/Stream.ass?api_key=K', DisplayTitle: 'Chinese (ASS)', Language: 'chi'},
+        {Index: 3, Type: 'Subtitle', IsExternal: true, DeliveryMethod: 'External', DeliveryUrl: 'http://files.example/a.srt'},
+        {Index: 4, Type: 'Subtitle', IsExternal: true, DeliveryMethod: 'Encode', DisplayTitle: 'burned in'},
+        {Index: 5, Type: 'Subtitle', DeliveryMethod: 'External', DeliveryUrl: '/Videos/7/s/Subtitles/5/0/Stream.ass', DisplayTitle: 'inside the video'}];
+    const chinese = {index: 2, title: 'Chinese (ASS)', language: 'chi', url: new URL('/Videos/7/s/Subtitles/2/0/Stream.ass?api_key=K', options.url).href},
+        other = {index: 3, title: '字幕', language: '', url: 'http://files.example/a.srt'},
+        inside = {index: 5, title: 'inside the video', language: '', url: new URL('/Videos/7/s/Subtitles/5/0/Stream.ass', options.url).href};
+    for (const [system, playMethod, expected] of [[{}, 'DirectStream', [chinese, other]], [{}, 'Transcode', [chinese, other, inside]],
+        [{isAndroid: true}, 'DirectStream'], [{isIPad: true}, 'DirectStream']]) {
+        context.window.api.system = system;
+        instance.destroy();
+        await instance.play({...options, playMethod, mediaSource: {DefaultSubtitleStreamIndex: null, MediaStreams: beside}});
+        assert.deepStrictEqual(loaded.at(-1)[2].media.subtitleFiles, expected, `${JSON.stringify(system)} ${playMethod}`);
+        assert.strictEqual(loaded.at(-1)[4], -1, 'what the server left off stays off');
+        subtitles.length = 0;
+        player.subtitleStreamRequested.emit(2);
+        assert.deepStrictEqual(subtitles, ['#,' + chinese.url], 'one of them is opened by its address');
+        await instance.stop(false);
+    }
+    context.window.api.system = {isAndroid: false};
     instance.destroy();
     assert.deepStrictEqual([player.audioStreamRequested.handlers.size, player.subtitleStreamRequested.handlers.size], [0, 0], 'a menu of the next player asks once');
 

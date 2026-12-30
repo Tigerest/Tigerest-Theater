@@ -947,6 +947,18 @@
                     // Which of them it begins with, by the same numbers; -1 is none. Of a converted stream mpv cannot tell.
                     streamdata.media.audioStreamIndex = this._audioTrackIndexToSetOnPlaying ?? -1;
                     streamdata.media.subtitleStreamIndex = this._subtitleTrackIndexToSetOnPlaying;
+                } else {
+                    // The desktop player lists what mpv has opened, and mpv opens a subtitle in a file of its own only
+                    // once it is chosen. So it is told of those too. A transcode has none of the video's own subtitles
+                    // in it: the server hands out the text ones as files as well.
+                    const files = streams.filter(stream => stream.Type === 'Subtitle' && stream.DeliveryMethod === 'External' && stream.DeliveryUrl &&
+                        (stream.IsExternal || options.playMethod === 'Transcode'));
+                    if (files.length) streamdata.media.subtitleFiles = files.map(stream => ({
+                        index: stream.Index,
+                        title: stream.DisplayTitle || stream.Title || stream.Language || '字幕',
+                        language: stream.Language || '',
+                        url: this.getExternalSubtitleUrl(stream.DeliveryUrl, stream)
+                    }));
                 }
 
                 // Handle audio

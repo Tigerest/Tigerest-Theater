@@ -54,6 +54,7 @@ public:
     });
     return m_server->serverPort();
   }
+  void close() { m_server->close(); }
 
 private:
   QTcpServer* m_server = nullptr;
@@ -191,6 +192,86 @@ private slots:
     QVERIFY(!externalTrack(mpv.controller, late).value("selected").toBool());
     QVERIFY(mpv.controller->getProperty("current-tracks/sub/id").metaType() ==
             QMetaType::fromType<ErrorReturn>());
+  }
+
+  // Issue 61: with subtitles off at the start, mpv has opened none of the
+  // server's files, so a menu made from its track list was empty. The player's
+  // menus are told of them, and a choice there goes to the page.
+  void theMenusKnowTheServersSubtitleFiles()
+  {
+    QThread serverThread;
+    auto* server = new SlowSubtitleServer;
+    server->moveToThread(&serverThread);
+    connect(&serverThread, &QThread::finished, server, &QObject::deleteLater);
+    serverThread.start();
+    const auto stopServer = qScopeGuard([&] { serverThread.quit(); serverThread.wait(); });
+    quint16 port = 0;
+    QMetaObject::invokeMethod(server, [&] { port = server->listen(50); }, Qt::BlockingQueuedConnection);
+    QVERIFY(port);
+    const auto address = [port](int index) {
+      return QStringLiteral("http://127.0.0.1:%1/Subtitles/%2/0/Stream.srt").arg(port).arg(index);
+    };
+    const QVariantList files{
+      QVariantMap{{"index", 2}, {"title", QStringLiteral("简体中文 (SRT)")}, {"language", "chi"}, {"url", address(2) + "?api_key=SECRET"}},
+      QVariantMap{{"index", 3}, {"title", "English"}, {"language", "eng"}, {"url", address(3)}},
+      QVariantMap{{"title", "no number"}, {"url", address(4)}}, QVariantMap{{"index", 5}, {"title", "no address"}}};
+
+    Mpv mpv;
+    // The page's part: the choice comes back as a stream of its playback manager.
+    QSignalSpy asked(&mpv.player, &PlayerComponent::subtitleStreamRequested);
+    connect(&mpv.player, &PlayerComponent::subtitleStreamRequested, this, [&](int index) {
+      mpv.player.setSubtitleStream(QStringLiteral("#,") + address(index) + "?api_key=SECRET");
+    });
+    const auto published = [&] { return mpv.controller->getProperty("user-data/tigerest/subtitle-files").toList(); };
+    QVERIFY(mpv.player.load(QUrl::fromLocalFile(media).toString(), {{"autoplay", true}},
+                            {{"media", QVariantMap{{"subtitleFiles", files}}}}, QVariant(), -1));
+    QCOMPARE(int(published().size()), 2);
+    QCOMPARE(published()[0].toMap(), (QVariantMap{{"index", qint64(2)}, {"title", QStringLiteral("简体中文 (SRT)")},
+                                                  {"lang", "chi"}, {"file", address(2)}}));
+    QTRY_VERIFY_WITH_TIMEOUT(mpv.controller->getProperty("time-pos").metaType() == QMetaType::fromType<double>(), 5000);
+    QCOMPARE(server->requests.loadRelaxed(), 0);
+
+    // Not in the list: a menu that outlived its item, and what is no number.
+    for (const char* wrong : {"7", "-1", "x", ""})
+      mpv.controller->command(QStringList{"script-message", "tigerest-subtitle-file", QString::fromLatin1(wrong)});
+    QStringList messages;
+    g_messages = &messages;
+    g_previousHandler = qInstallMessageHandler(captureMessage);
+    const auto restore = qScopeGuard([] { qInstallMessageHandler(g_previousHandler); g_messages = nullptr; });
+    const auto told = [&](const char* words) {
+      return std::any_of(messages.cbegin(), messages.cend(), [&](const QString& message) { return message.contains(QLatin1String(words)); });
+    };
+    mpv.controller->command(QStringList{"script-message", "tigerest-subtitle-file", "2"});
+    QTRY_VERIFY_WITH_TIMEOUT(!externalTrack(mpv.controller, address(2)).isEmpty(), 5000);
+    QTRY_VERIFY(externalTrack(mpv.controller, address(2)).value("selected").toBool());
+    QCOMPARE(asked.size(), 1);
+    QCOMPARE(asked[0][0].toInt(), 2);
+    // Under the server's name, where mpv would say "Stream.srt".
+    QCOMPARE(externalTrack(mpv.controller, address(2)).value("title").toString(), QStringLiteral("简体中文 (SRT)"));
+    QCOMPARE(externalTrack(mpv.controller, address(2)).value("lang").toString(), QStringLiteral("chi"));
+    QTRY_VERIFY(told("Chosen external subtitle stream loaded"));
+
+    // Off and on again needs neither the server nor a second copy.
+    const int requests = server->requests.loadRelaxed();
+    mpv.player.setSubtitleStream(-1);
+    QTRY_VERIFY(!externalTrack(mpv.controller, address(2)).value("selected").toBool());
+    mpv.controller->command(QStringList{"script-message", "tigerest-subtitle-file", "2"});
+    QTRY_VERIFY(externalTrack(mpv.controller, address(2)).value("selected").toBool());
+    QCOMPARE(server->requests.loadRelaxed(), requests);
+
+    // A server that does not answer: the menu is closed by now, so it is said.
+    QMetaObject::invokeMethod(server, [&] { server->close(); }, Qt::BlockingQueuedConnection);
+    mpv.controller->command(QStringList{"script-message", "tigerest-subtitle-file", "3"});
+    QTRY_VERIFY_WITH_TIMEOUT(told("Chosen external subtitle stream failed"), 10000);
+    QVERIFY(externalTrack(mpv.controller, address(3)).isEmpty());
+
+    // The next item has none; neither has a file of this computer.
+    QVERIFY(mpv.player.load(QUrl::fromLocalFile(media).toString(), {{"autoplay", true}}, {{"localPlayback", true}}, QVariant(), -1));
+    QVERIFY(published().isEmpty());
+    asked.clear();
+    mpv.controller->command(QStringList{"script-message", "tigerest-subtitle-file", "2"});
+    QTest::qWait(200);
+    QCOMPARE(asked.size(), 0);
   }
 
   // The hook is not held for ever. Report: Emby had not answered the subtitle
