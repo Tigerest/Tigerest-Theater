@@ -80,4 +80,4 @@ struct TVQualityPreset {
 @MainActor protocol DanmakuPlaybackState: AnyObject {}
 @MainActor final class TVDanmakuHost { private(set) var kept: [String: JSONValue] = [:]; func setSetting(_ section: String, _ key: String, _ value: JSONValue) throws { kept[section + "." + key] = value }; var mappingHeaders: [String: String] = [:]; init(session: EmbySession) {} }
 @MainActor final class DanmakuRepository: ObservableObject { private(set) var matched: JSONValue?; init(host: TVDanmakuHost) {}; func autoMatch(_ item: JSONValue, mediaURL: URL) { matched = item }; func clear() {}
- static func fixture() -> (DanmakuRepository, TVDanmakuHost) { let host = TVDanmakuHost(session: EmbySession(serverURL: "https://fixture.example", userID: "user", accessToken: "fixture", deviceID: "device")); return (DanmakuRepository(host: host), host) } }
+ static func fixture(_ item: JSONValue) -> (DanmakuRepository, TVDanmakuHost) { let host = TVDanmakuHost(session: EmbySession(serverURL: "https://fixture.example", userID: "user", accessToken: "fixture", deviceID: "device")); return (DanmakuRepository(host: host), host) } }
