@@ -34,8 +34,8 @@ class WaitSign {
         if (before != null && before.first && before != what) took[before] = (took[before] ?: 0) + now - stepSince
         if (what?.first == true && before?.first != true) took.clear()
         if (what == null) return null
-        // The steps of opening a film are one wait; whatever comes later is a new one.
-        if (before == null || what.first && !before.first) since = now
+        // The steps of opening a film are one wait; whatever comes before or after them is another one.
+        if (before == null || what.first != before.first) since = now
         if (before != what) stepSince = now
         val waited = now - since
         if (!what.first && waited < MOMENT_MS) return null

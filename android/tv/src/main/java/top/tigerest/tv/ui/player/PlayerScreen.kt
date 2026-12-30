@@ -153,7 +153,8 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
     override fun background(on: Boolean) { asleep = on; if (on) { gesture.cancel(); curtain.cut(); driver.away() } else resume() }
     override fun closed() {
         gone = true; driver.leave(); if (!ready) return
-        silence(); danmaku.clear(); display.follow(0.0)
+        // A report on its way is not answered on a page nobody sees: what became of it is said where the viewer is now.
+        panel.drop(); silence(); danmaku.clear(); display.follow(0.0)
         root.removeCallbacks(seekCheck); root.removeCallbacks(hideNotice); context.window.setSoftInputMode(softInput)
     }
     private fun listen() {
@@ -329,7 +330,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
     private fun hideBar() { barOn = false; layout() }
 
     override fun key(event: KeyEvent): Boolean {
-        if (!ready || below) return true
+        if (!ready || below) return event.keyCode !in LOUDNESS
         val code = event.keyCode
         if (event.action == KeyEvent.ACTION_UP) { gesture.release(now()); return eaten.remove(code) }
         if (event.action != KeyEvent.ACTION_DOWN) return false
@@ -407,5 +408,5 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
     }
     private fun jump(to: Double) { driver.seek(to); touched(); line() }
 
-    private companion object { const val LAST_PICTURE_MS = 100L; const val TICK_MS = 500L; const val BAR_MS = 4000L; const val PANEL = 384 }
+    private companion object { val LOUDNESS = setOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE); const val LAST_PICTURE_MS = 100L; const val TICK_MS = 500L; const val BAR_MS = 4000L; const val PANEL = 384 }
 }

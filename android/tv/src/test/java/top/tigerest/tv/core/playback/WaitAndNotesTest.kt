@@ -36,6 +36,12 @@ class WaitSignTest {
         assertEquals("正在缓冲… 35%", sign.look(400, What.DATA, percent = 35)!!.text); assertEquals("正在缓冲…", sign.look(500, What.DATA, percent = 100)!!.text); assertEquals("正在缓冲…", sign.look(500, What.DATA)!!.text)
         assertNull(sign.look(600, null)); assertNull(sign.look(700, What.JUMP)); assertEquals("正在跳转…", sign.look(1200, What.JUMP)!!.text)
     }
+    @Test fun `data that stop with the first picture have their moment too`() {
+        sign.look(0, What.FILE); sign.look(5000, What.PICTURE)
+        assertNull("the opening was another wait", sign.look(6000, What.DATA)); assertNull(sign.look(6399, What.DATA)); assertEquals(WaitSign.Words("正在缓冲…", null), sign.look(6400, What.DATA))
+        // From there on it is one wait again, and the next film another.
+        assertNotNull(sign.look(6500, What.JUMP)); assertNull(sign.look(6600, What.SERVER)!!.note)
+    }
 }
 
 class PlaybackNotesTest {
