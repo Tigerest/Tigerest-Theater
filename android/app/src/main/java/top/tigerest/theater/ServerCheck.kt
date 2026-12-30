@@ -91,7 +91,9 @@ object ServerCheck {
     }
     /** Whether the server says anything within [milliseconds], be it an error or a certificate: then it is there, and whoever wanted something of it asks again. */
     suspend fun answers(address: String,milliseconds: Long): Boolean = suspendCancellableCoroutine { waiting ->
-        val client = fresh.newBuilder().connectTimeout(minOf(Schedule.CONNECT_MS,milliseconds),TimeUnit.MILLISECONDS).callTimeout(milliseconds,TimeUnit.MILLISECONDS).build()
+        // A server behind a tunnel that has to wake up takes seconds to accept. With time to spare it gets them, but for what a second address needs.
+        val connect = minOf(milliseconds,maxOf(Schedule.CONNECT_MS,milliseconds-Schedule.CONNECT_MS))
+        val client = fresh.newBuilder().connectTimeout(connect,TimeUnit.MILLISECONDS).callTimeout(milliseconds,TimeUnit.MILLISECONDS).build()
         val call = client.newCall(Request.Builder().url(ServerAddress.base(address)+WHO).build())
         waiting.invokeOnCancellation { call.cancel() }
         call.enqueue(object: Callback {
