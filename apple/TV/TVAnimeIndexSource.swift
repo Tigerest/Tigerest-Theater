@@ -20,6 +20,8 @@ import Foundation
     private var index: AnimeIndex?
     private var titles: TitleIndex?
     private var answer: AnimeSchedule?
+    /// Why the library was last not read, or not to its end.
+    private var error = ""
     private var following: Task<Void, Never>?
     private var reading: Task<Void, Never>?
     private var turning: Task<Void, Never>?
@@ -78,7 +80,7 @@ import Foundation
                 if answer?.quarter != index.clock.quarter { answer = nil }
                 Task { await prepareSchedule() }
             }
-            self.index = index
+            self.index = index; self.error = error
             titles = Self.titles(of: index, tables)
             load = .ready
         } else if !error.isEmpty, self.index == nil {
@@ -102,7 +104,10 @@ import Foundation
         return TitleIndex(items: items, tables: tables)
     }
 
-    var note: String? { index.map { $0.complete ? nil : "正在读取集数" } ?? nil }
+    var note: String? {
+        guard let index, !index.complete else { return nil }
+        return error.isEmpty ? "正在读取集数" : "集数没有读全，回到这里时会再读"
+    }
     var scheduleTitle: String? { kind == .series ? (index?.enriched == true ? "新番时间表" : "更新时间表") : nil }
     var searchHint: String { index?.enriched == true ? "片名、拼音、别名" : "片名、拼音" }
     let searchSort: String? = "match"
