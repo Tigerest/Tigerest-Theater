@@ -42,6 +42,8 @@ private final class TVCommentsResponses: @unchecked Sendable {
     var failFirstSeries = false
     var emptyOld = false, failFirstOld = false
     var order = "Aired"
+    /// The comment has more replies, and the account a password of its own.
+    var threads = false
     /// What the server knows of an item whose card came without its identity.
     var items: [String: JSONValue] = [:]
     static let trustedID = "62526c3bf747439c99327ddec5fed4a8"
@@ -62,6 +64,10 @@ private final class TVCommentsResponses: @unchecked Sendable {
             return (200, try JSONValue(any: ["data": ["accessToken": "fixture-access", "refreshToken": "fixture-refresh", "tokenType": "Bearer",
                 "expiresAt": "2099-01-01T00:00:00Z", "refreshExpiresAt": "2099-02-01T00:00:00Z", "author": ["id": "fixture", "name": "Fixture"]]]))
         }
+        if path.hasSuffix("/auth/logout") { return (200, try JSONValue(any: ["data": [:]])) }
+        if path.contains("/replies") { return (200, try JSONValue(any: ["data": ["items": [["id": "reply", "body": "Fixture reply", "state": "visible"]], "nextCursor": NSNull()]])) }
+        if threads, path.hasSuffix("/me") { return (200, try JSONValue(any: ["data": ["author": ["id": "fixture", "name": "Fixture"], "account": ["authKind": "password"]]])) }
+        if threads, path.contains("/v2/"), path.hasSuffix("/topics/topic/comments") { return (200, try JSONValue(any: ["data": ["items": [["id": "first", "body": "Fixture comment", "state": "visible", "repliesNextCursor": "more"]], "nextCursor": "next"]])) }
         if path.hasSuffix("/me") { return (200, try JSONValue(any: ["data": ["author": ["id": "fixture", "name": "Fixture"]]])) }
         if path.hasSuffix("/topics/resolve") { return (200, try JSONValue(any: ["data": ["id": "topic", "title": "Fixture topic"]])) }
         if path.hasSuffix("/topics/topic/comments") {
@@ -123,6 +129,24 @@ private final class TVCommentsResponses: @unchecked Sendable {
         #expect(!other.oldOffered)
         other.refresh(); try await settled(other); try await Task.sleep(for: .milliseconds(100))
         #expect(empty.count("/community/v1/topics/topic/comments") == 2)
+    }
+
+    /// Reading more replies leaves the line as it was, and an account with a password of its own can be left.
+    @Test func moreRepliesLeaveTheLineAndTheAccountCanBeLeft() async throws {
+        let fixture = TVCommentsResponses(); fixture.threads = true
+        let (model, transport) = try model(fixture)
+        defer { model.close(); transport.invalidateAndCancel() }
+        model.start(); try await settled(model)
+        let line = model.status
+        #expect(line.contains("身份发言") && model.canLogOut)
+        model.moreReplies(try #require(model.comments.first)); #expect(model.busy)
+        model.more()
+        try await settled(model)
+        #expect(model.comments.count == 1, "What is asked for meanwhile does not break off what is being read")
+        #expect(model.comments.first?["replies"].array?.count == 1 && model.status == line)
+        model.draft = "半句话"; model.logOut(); try await settled(model)
+        #expect(fixture.count("/community/v2/auth/logout") == 1)
+        #expect(model.loginRequired && model.comments.isEmpty && model.draft.isEmpty && !model.canLogOut && model.status == "已退出评论账号。")
     }
 
     @Test func anOldDiscussionThatDidNotAnswerIsAskedAgain() async throws {
