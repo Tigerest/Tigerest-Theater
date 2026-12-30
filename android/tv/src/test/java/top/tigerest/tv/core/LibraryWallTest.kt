@@ -156,4 +156,9 @@ class LibraryWallTest {
         wall.update(old.with("UserData" to json("Played" to true, "IsFavorite" to true))); assertEquals("2026-05-01 入库", wall.works.value!![0]?.face(false)?.line); assertEquals("看完", wall.works.value!![0]?.status)
         wall.toggle("state.unseen"); settle(); wall.toggle("state.unseen"); settle(); assertEquals("old", wall.works.value!![0]?.id)
     }
+    @Test fun `a search that was read to its end counts what it shows`() = runTest {
+        // The titles kept on the device name one that the server leaves out by now: it was watched under 没看过.
+        val server = library(20); val wall = wall(object : LibrarySource by server { override suspend fun read(query: LibraryQuery, years: List<Int>, start: Int, limit: Int) = server.read(query, years, start, limit).let { it.copy(total = it.total!! + if (query.search.isEmpty()) 0 else 1) } }).wall
+        settle(); wall.search("回放"); settle(3000); assertTrue(wall.works.value!!.whole); assertEquals("找到 20 项", wall.countText())
+    }
 }

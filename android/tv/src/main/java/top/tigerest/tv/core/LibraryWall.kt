@@ -253,7 +253,7 @@ class LibraryWall(
     /** 「36 / 1456 项」 once anything is chosen, 「1456 项」 before; of a search what was found so far. */
     fun countText(): String {
         val works = answers.value ?: return ""; val count = works.total ?: works.size; val all = offered.value?.total
-        return if (works.query.search.isNotEmpty()) "找到 ${maxOf(count, works.size)} ${source.unit}" + if (works.whole) "" else "以上" else if (works.query.filters.isEmpty() || all == null || all < count) "$count ${source.unit}" else "$count / $all ${source.unit}"
+        return if (works.query.search.isNotEmpty()) if (works.whole) "找到 ${works.size} ${source.unit}" else "找到 ${maxOf(count, works.size)} ${source.unit}以上" else if (works.query.filters.isEmpty() || all == null || all < count) "$count ${source.unit}" else "$count / $all ${source.unit}"
     }
 
     private companion object {
