@@ -1971,7 +1971,9 @@ window.TigerestSearchData = {
                     if (at >= 0) { this.at = at; this.focus = model.shown[at].card.id; }
                     return {};
                 }
-                case 'retry': model.shelf.retry(); return {};
+                // Too large for the bridge: reading it again would change nothing. The directory browser may be
+                // gone by now, with many pages opened from it, and this button is the way back into it.
+                case 'retry': if (this.refused) this.directory(); else model.shelf.retry(); return {};
                 case 'back': return this.back() ? {handled: true} : this.hooks.call('back', {}, signal);
                 case 'host': return this.hooks.call('ui', {open: String(args.button || '')}, signal);
             }

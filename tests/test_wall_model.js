@@ -189,6 +189,11 @@ test('the direction of an order: turned round, its own again with another order,
     assert.deepEqual([kept().sort, kept().direction], ['premiere', 'asc']);
     assert.deepEqual(said(sort({direction: 'desc'})), ['premiere', 'desc']);
     assert.equal(kept().direction, '', 'its own direction is kept as none');
+    // Another order begins in its own direction, whichever the one before was turned to.
+    sort({direction: 'asc'});
+    assert.deepEqual([said(sort({value: 'added'})), kept().direction], [['added', 'desc'], '']);
+    sort({direction: 'asc'});
+    assert.deepEqual(said(sort({value: 'collects', turn: true})), ['collects', 'desc'], 'on a head of the list as well');
     // A press on a head of the list: the order's own way first, then round, and round again.
     assert.deepEqual([sort({value: 'name', turn: true}), sort({value: 'name', turn: true}), sort({value: 'name', turn: true})].map(said), [['name', 'asc'], ['name', 'desc'], ['name', 'asc']]);
     sort({value: 'name', turn: true});
@@ -211,6 +216,15 @@ test('the direction of an order: turned round, its own again with another order,
     // What the storage says is only taken when it is a direction, and not the order's own.
     for (const [direction, expected] of [['desc', ['score', 'desc']], ['up', ['score', 'desc']], [undefined, ['score', 'desc']]])
         assert.deepEqual(said(of(page(shows, {storage: {'tigerest-wall-prefs': JSON.stringify({'sample|viewer|11': {sort: 'score', direction, view: 'poster', tagMode: 'one'}})}}).open(), 'view')[0]), expected);
+});
+
+test('without data from Bangumi an order that needs them gives way to the first one, in its own direction', () => {
+    const kept = {sort: 'collects', direction: 'asc', view: 'poster', tagMode: 'one'}, storage = {'tigerest-wall-prefs': JSON.stringify({'sample|viewer|11': kept})};
+    const {controls} = of(page(shows, {storage}).open({stage: 'plain'}), 'view')[0];
+    assert.deepEqual([controls.sort, controls.direction, controls.sorts.map(([order]) => order)], ['recent', 'desc', ['recent', 'premiere', 'score', 'played', 'added', 'name']]);
+    assert.deepEqual(JSON.parse(storage['tigerest-wall-prefs'])['sample|viewer|11'], kept, 'what was chosen waits for them');
+    const later = of(page(shows, {storage}).open(), 'view')[0].controls;
+    assert.deepEqual([later.sort, later.direction], ['collects', 'asc']);
 });
 
 test('a shortcut brings its own order and direction, and gives back the library\'s', () => {
@@ -445,9 +459,14 @@ test('a library the bridge does not take is said to be too large, and opens as a
     one.wall.hooks.send = (name, data) => name === 'works' ? false : send(name, data);
     const state = messages => of(messages, 'status').at(-1)?.state;
     assert.equal(state(one.open()), 'failed');
-    one.wall.draw('data');
+    const directory = {id: '11', title: '番剧', kind: 'folder', type: 'tvshows', replace: true};
+    one.world.shelf.rebuild();
     assert.equal(state(one.take()), 'failed', 'and newer data do not take that back');
-    assert.deepEqual(browsed, [{id: '11', title: '番剧', kind: 'folder', type: 'tvshows', replace: true}], 'once for a visit: trying again would change nothing');
+    assert.deepEqual(browsed, [directory], 'once for a visit: whoever went on from there stays where he is');
+    // Back at the wall itself, when the directory browser was given up meanwhile: its button leads there again.
+    one.world.calls.length = 0;
+    one.call('retry', {});
+    assert.deepEqual([browsed, plain(one.world.calls.filter(([name]) => name === 'retry'))], [[directory, directory], []], 'and the library is not read once more for nothing');
     one.wall.hooks.send = send;
     one.call('ready', {}); one.wall.draw('data');
     assert.equal(state(one.take()), 'cards');
