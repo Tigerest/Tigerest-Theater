@@ -296,6 +296,10 @@ struct TVHomeView: View {
 
     private func subtitle(_ card: EmbyHomeCard) -> String {
         var values = [card.watchState.description, card.item["ProductionYear"].number.map { String(Int($0)) }].compactMap { $0 }
+        if let item = card.resumeItem, TVMedia.resumeSeconds(item) > 0 {
+            let length = (item["RunTimeTicks"].number ?? 0) / 10_000_000
+            values.append("看到 " + [TVMedia.episodeLabel(item), TVMedia.time(TVMedia.resumeSeconds(item)) + (length > 0 ? " / " + TVMedia.time(length) : "")].compactMap { $0 }.joined(separator: " · "))
+        }
         if let episode = card.latestEpisode {
             let name = [TVMedia.episodeLabel(episode) ?? "", EmbyHomeData.episodeTitle(episode)].filter { !$0.isEmpty }.joined(separator: " ")
             values += [card.newEpisode == episode ? "新一集未看" : "最新入库", name].filter { !$0.isEmpty }
