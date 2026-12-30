@@ -152,7 +152,7 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         val shown = player.isVideo() && player.state.loading
         loadingIndicator.visibility = if(shown) View.VISIBLE else View.GONE
         if(shown) {
-            val label = if(player.state.opening) "正在加载视频…" else if(player.state.held) "正在加载字幕…" else "正在缓冲…"
+            val label = if(player.state.opening) "正在加载视频…" else "正在缓冲…"
             loadingLabel.text = label; loadingIndicator.contentDescription = label
         }
     }

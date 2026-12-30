@@ -197,6 +197,22 @@ class PlaybackRulesTest {
         assertEquals(-1, Tracks.argument(null as SubtitleTrack?)); assertEquals(2, Tracks.argument(subtitles[1])); assertEquals("#,http://127.0.0.1/a.srt", Tracks.argument(subtitles[2]))
         assertEquals(1, Tracks.argument(null as AudioTrack?)); assertEquals(2, Tracks.argument(audio[1]))
     }
+    /** mpv's list of a file with [own] subtitles, whose streams come after a picture and two sounds, and with files fetched beside it. */
+    private fun file(own: Int, vararg fetched: String, selected: Int = 0, firstStream: Int = 3) = JSONArray(listOf("""{"id":1,"type":"video","ff-index":0}""", """{"id":1,"type":"audio","ff-index":1}""", """{"id":2,"type":"audio","ff-index":2,"selected":true}""")
+        .plus((1..own).map { """{"id":$it,"type":"sub","ff-index":${firstStream + it - 1},"selected":${it == selected}}""" })
+        .plus(fetched.mapIndexed { index, url -> """{"id":${own + index + 1},"type":"sub","ff-index":0,"external":true,"external-filename":"$url","selected":${own + index + 1 == selected}}""" }).joinToString(",", "[", "]"))
+    @Test fun `a subtitle in the file is found by its place in the file`() {
+        val nine = (0 until 9).map { SubtitleTrack(it + 3, it + 1, null, "字幕 $it", "chi", "subrip", false, false, false) }
+        assertEquals((1..9).toList(), nine.map { Tracks.place(file(9), it, 9) })
+        assertEquals("files fetched beside it are not counted", 9, Tracks.place(file(9, "http://127.0.0.1/a.srt"), nine[8], 9))
+        assertEquals("the server numbers its streams otherwise: the place decides", 2, Tracks.place(file(9, firstStream = 7), nine[1], 9))
+        assertEquals("the server names one the player does not count: the stream decides", 3, Tracks.place(file(3, firstStream = 9), nine[8], 9)); assertNull(Tracks.place(file(3, firstStream = 40), nine[8], 9))
+        assertNull("a separate file", Tracks.place(file(2), subtitles[2], 2)); assertNull("no subtitles at all", Tracks.place(file(0), nine[0], 9))
+    }
+    @Test fun `what is on the screen, by the player's list`() {
+        assertEquals(-1, Tracks.shown(file(2), subtitles)); assertEquals(4, Tracks.shown(file(2, selected = 2), subtitles))
+        assertEquals(5, Tracks.shown(file(2, "http://127.0.0.1/a.srt", selected = 3), subtitles)); assertEquals("not one of the server's", -1, Tracks.shown(file(2, "http://127.0.0.1/b.srt", selected = 3), subtitles))
+    }
     @Test fun `the server's choice, unless the viewer made one`() {
         assertEquals(3, Tracks.subtitle(playback(3, 1), null)!!.index); assertNull(Tracks.subtitle(playback(-1, 1), null)); assertNull(Tracks.subtitle(playback(null, 1), null))
         assertNull("off stays off", Tracks.subtitle(playback(3, 1), SubtitleWish.of(null)))

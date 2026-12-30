@@ -8,18 +8,19 @@ package top.tigerest.theater
  * selection, a new item or a stop leaves it unused.
  */
 class ExternalSubtitles {
-    class Request(val id: Long, val generation: Long, val url: String) {
-        /** The video started without it, and the viewer was told it would follow. */
-        var late = false
+    class Request(val id: Long, val generation: Long, val url: String, private val since: Long) {
+        /** The viewer was told that it is on its way. */
+        var told = false
+        fun waited(now: Long) = "${"%.1f".format(java.util.Locale.ROOT, (now - since).coerceAtLeast(0) / 1000.0)} s"
     }
     private var serial = 0L
     var current: Request? = null; private set
 
     /** A selection of [url] for the item [generation]; null when that file is already being fetched for it. */
-    fun request(generation: Long, url: String): Request? {
+    fun request(generation: Long, url: String, now: Long = 0): Request? {
         val pending = current
         if (pending != null && pending.generation == generation && pending.url == url) return null
-        return Request(++serial, generation, url).also { current = it }
+        return Request(++serial, generation, url, now).also { current = it }
     }
     /** Any other selection, a new item or the end of one. */
     fun supersede() { current = null }
@@ -30,10 +31,4 @@ class ExternalSubtitles {
         return true
     }
     fun pending(generation: Long) = current?.generation == generation
-    /** The item [generation] starts without its file: true when one was still pending, which is now late. */
-    fun startedWithout(generation: Long): Boolean {
-        val pending = current?.takeIf { it.generation == generation } ?: return false
-        pending.late = true
-        return true
-    }
 }

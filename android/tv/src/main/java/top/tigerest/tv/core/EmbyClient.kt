@@ -182,7 +182,9 @@ class EmbyClient(val session: Session, private val http: OkHttpClient = shared) 
             val index = stream.whole("Index")?.takeIf { it >= 0 && seen.add(it) } ?: continue
             val codec = stream.text("Codec")?.lowercase()
             var url: String? = null
-            if (external || stream.text("DeliveryMethod") == "External") {
+            // The original file is played, and what is in it is shown from there, whatever DeliveryMethod says: to hand out
+            // a text of its own the server reads the whole file first, which takes minutes for a big one.
+            if (external) {
                 val delivery = stream.words("DeliveryUrl")
                 // An address that cannot be used drops this track only: never hand the player a path on the server.
                 if (delivery != null) url = runCatching { EmbyRules.mediaUrl(delivery, base, tokenName, session.token) }.getOrNull() ?: continue
@@ -190,7 +192,7 @@ class EmbyClient(val session: Session, private val http: OkHttpClient = shared) 
                     val isText = stream.flag("IsTextSubtitleStream") == true || codec in TEXT_SUBTITLES
                     val id = source.text("Id")
                     if (isText && EmbyRules.isId(id)) url = address("Videos/$itemId/$id/Subtitles/$index/Stream.srt", mapOf(tokenName to session.token))
-                    if (external && url == null) continue
+                    if (url == null) continue
                 }
             }
             tracks += SubtitleTrack(index, if (external) null else embedded, url, title(stream) ?: "字幕 $index", stream.words("Language"), codec, stream.flag("IsDefault") == true, stream.flag("IsForced") == true, external)

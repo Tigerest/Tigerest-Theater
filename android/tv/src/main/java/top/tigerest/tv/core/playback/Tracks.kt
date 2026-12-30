@@ -21,6 +21,24 @@ object Tracks {
     fun note(track: SubtitleTrack) = listOfNotNull(if (track.isExternal) "外挂字幕" else "内嵌字幕", language(track.language), "默认".takeIf { track.isDefault }, "强制".takeIf { track.isForced }).joinToString(" · ")
     fun note(track: AudioTrack) = listOfNotNull(language(track.language), track.codec?.uppercase(), track.channels?.takeIf { it in 1..64 }?.let { "$it 声道" }, "默认".takeIf { track.isDefault }).joinToString(" · ")
 
+    /**
+     * mpv's number of a subtitle inside the file, by the file's own [list] of tracks; null when it has no such one. Both
+     * count in the order of the file, so it is the [SubtitleTrack.embedded]th - as long as both found the same [number] of
+     * them. Where they did not, the number of the stream decides, which both have from the file.
+     */
+    fun place(list: JSONArray, track: SubtitleTrack, number: Int): Int? {
+        val nth = track.embedded ?: return null
+        val own = list.objects().filter { it.words("type") == "sub" && it.flag("external") != true && (it.whole("id") ?: 0) > 0 }.sortedBy { it.whole("id") }
+        if (own.size != number) own.firstOrNull { it.whole("ff-index") == track.index }?.let { return it.whole("id") }
+        return own.getOrNull(nth - 1)?.whole("id")
+    }
+    /** The server's number of the subtitle mpv shows at this moment, -1 for none. */
+    fun shown(list: JSONArray, tracks: List<SubtitleTrack>): Int {
+        val now = list.objects().firstOrNull { it.words("type") == "sub" && it.flag("selected") == true } ?: return -1
+        val number = tracks.count { it.embedded != null }
+        return (if (now.flag("external") == true) tracks.firstOrNull { it.url != null && it.url == now.words("external-filename") } else tracks.firstOrNull { place(list, it, number) == now.whole("id") })?.index ?: -1
+    }
+
     /** The subtitles to begin with: what the viewer chose in the episode before goes over the server's word. */
     fun subtitle(playback: Playback, wish: SubtitleWish?): SubtitleTrack? {
         if (wish != null) { if (wish.off) return null; wish.find(playback.subtitles)?.let { return it } }

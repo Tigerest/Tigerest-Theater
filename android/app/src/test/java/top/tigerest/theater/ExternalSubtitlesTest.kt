@@ -23,12 +23,11 @@ class ExternalSubtitlesTest {
         assertNotSame(old, next); assertFalse("a new item", subtitles.complete(old)); assertTrue(subtitles.complete(next))
     }
 
-    @Test fun onlyTheWaitingItemsFileBecomesLate() {
+    @Test fun aSlowFileKeepsItsRequestAndItsTime() {
         val subtitles = ExternalSubtitles()
-        assertFalse(subtitles.startedWithout(1))
-        val request = subtitles.request(2, "one")!!
-        assertFalse(subtitles.startedWithout(1)); assertFalse(request.late)
-        assertTrue(subtitles.startedWithout(2)); assertTrue(request.late)
+        val request = subtitles.request(2, "one", 1000)!!
+        assertFalse(request.told); request.told = true
+        assertTrue("told once", subtitles.current!!.told); assertEquals("12.5 s", request.waited(13500)); assertEquals("0.0 s", request.waited(0))
         assertTrue("still selects when it arrives", subtitles.complete(request))
     }
 }

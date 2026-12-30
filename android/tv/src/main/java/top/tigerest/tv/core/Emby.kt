@@ -47,7 +47,7 @@ data class SubtitleTrack(
     val index: Int,
     /** Which of the file's own subtitle streams it is, from 1; null for a separate file. */
     val embedded: Int?,
-    /** Where to fetch it, when it is not in the file or the server hands it out separately. */
+    /** Where to fetch a separate file; null for what is in the film's own file. */
     val url: String?,
     val title: String, val language: String?, val codec: String?, val isDefault: Boolean, val isForced: Boolean, val isExternal: Boolean,
 )

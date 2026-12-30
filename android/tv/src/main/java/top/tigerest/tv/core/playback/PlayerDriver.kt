@@ -15,6 +15,7 @@ interface Engine {
     fun pause(on: Boolean)
     fun seek(seconds: Double)
     fun speed(rate: Double)
+    /** Shows it at once, a separate file as soon as it is here; one that is not to be had leaves [stream] at -1. */
     fun subtitle(track: SubtitleTrack?)
     fun audio(track: AudioTrack)
     /** The opening's marker, see EmbyClient.introSkip. */
@@ -205,7 +206,10 @@ class PlayerDriver(
             "playing", "paused" -> {
                 film.paused = name == "paused"
                 if (!film.open) {
-                    film.open = true; film.clock.opened(now()); watchdog.restart(now()); film.reports.begin(moment(film))
+                    film.open = true; film.clock.opened(now()); watchdog.restart(now())
+                    // It was asked for by its place in the server's list; the file's own is known only now.
+                    film.asked?.takeIf { it.embedded != null }?.let(engine::subtitle)
+                    film.reports.begin(moment(film))
                     film.wanted?.let { film.wanted = null; seek(it) }
                 } else film.reports.changed(moment(film))
                 changed()
@@ -229,7 +233,8 @@ class PlayerDriver(
                 film.reports.tick(moment(film))
                 // Before the jump to the old place has happened the clock is at 0: an opening there must not be skipped.
                 if (film.clock.settled) film.marker?.let { film.marker = null; engine.intro(it) }
-                film.asked?.let { if (it.url != null && engine.stream(true) == -1) { film.asked = null; subtitleWish = null; say("这个字幕没能载入，可以选择其他字幕") } }
+                // The player itself says so of a separate file.
+                film.asked?.let { if (engine.stream(true) == -1) { film.asked = null; subtitleWish = null; if (it.url == null) say("视频文件里没有找到这个字幕，可以选择其他字幕") } }
             }
             when (watchdog.look(film.clock.place, time, film.paused, !film.open)) {
                 Watchdog.Fault.NEVER_OPENED -> { end("never opened"); fail("视频一直没有打开，请检查网络和服务器后重试。", film.playback.startSeconds, film.sourceId) }

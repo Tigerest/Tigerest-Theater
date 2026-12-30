@@ -32,11 +32,13 @@ class PlayerDriverTest {
         override fun pause(on: Boolean) { log += if (on) "pause" else "play"; if (!quiet) driver.signal(if (on) "paused" else "playing") }
         override fun seek(seconds: Double) { log += "seek ${seconds.toInt()}"; position = seconds }
         override fun speed(rate: Double) { this.rate = rate; log += "speed $rate" }
-        override fun subtitle(track: SubtitleTrack?) { sub = track?.index ?: -1 }
+        override fun subtitle(track: SubtitleTrack?) { sub = track?.index ?: -1; chosen += sub!! }
         override fun audio(track: AudioTrack) { sound = track.index }
         override fun intro(marker: JSONObject) { log += "intro" }
         override fun stream(subtitle: Boolean) = if (subtitle) sub else sound
         fun lostSubtitle() { sub = -1 }
+        /** What was asked of the player after the file was open. */
+        val chosen = mutableListOf<Int>()
 
         override suspend fun playback(item: JSONObject, resume: Boolean, sourceId: String?): Playback {
             log += "ask ${item.itemId}"; if (slow > 0) delay(slow); refuse?.let { throw ServerException(it) }
@@ -167,8 +169,16 @@ class PlayerDriverTest {
         driver.step(1); pass(0); assertEquals(5, stream(true)); assertEquals(2, stream(false)); assertEquals(1.5, rate, 0.0)
         driver.subtitle(null); driver.step(1); pass(0); assertEquals(-1, stream(true))
     }
-    @Test fun `a separate subtitle that does not come is said once`() = run {
-        driver.open(episode(1)); pass(0); opened(); driver.subtitle(driver.film!!.playback.subtitles[1]); driver.tick(); assertTrue(said.isEmpty()); lostSubtitle(); driver.tick(); driver.tick(); assertEquals(1, said.size)
+    @Test fun `a subtitle the file does not have is said once`() = run {
+        driver.open(episode(1)); pass(0); opened(); driver.tick(); assertTrue(said.isEmpty()); lostSubtitle(); driver.tick(); driver.tick(); assertEquals(1, said.size)
+    }
+    @Test fun `of a separate file the player speaks, and the next episode does not ask for it again`() = run {
+        driver.open(episode(1)); pass(0); opened(); driver.subtitle(driver.film!!.playback.subtitles[1]); driver.tick(); lostSubtitle(); driver.tick(); assertTrue(said.isEmpty())
+        driver.step(1); pass(0); assertEquals("the server's word", 3, stream(true))
+    }
+    @Test fun `a subtitle in the file is looked for again once the file is open`() = run {
+        driver.open(episode(1)); pass(0); assertTrue(chosen.isEmpty()); opened(); assertEquals(listOf(3), chosen)
+        driver.subtitle(driver.film!!.playback.subtitles[1]); driver.step(1); pass(0); chosen.clear(); opened(); assertTrue("a separate file is asked for once", chosen.isEmpty())
     }
     @Test fun `a film has no neighbours`() = run { driver.open(JSONObject().put("Id", "m1").put("Type", "Movie")); pass(0); opened(); assertNull(driver.neighbour(1)); assertFalse(driver.step(1)); assertFalse(driver.shelf.loading) }
 }

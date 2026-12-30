@@ -96,6 +96,15 @@ class EmbyClientTest {
             assertEquals(listOf("日语 AAC", "chi"), play.audio.map { it.title }); assertEquals(3, play.defaultSubtitle)
         }
     }
+    @Test fun `a subtitle in the original file is taken from the file, whatever the server offers`() = runTest {
+        // As a server answers for a big film: every text in it would be extracted, and handed out on its own.
+        fun stream(index: Int, more: String) = """{"Type":"Subtitle","Index":$index,"Codec":"subrip","IsTextSubtitleStream":true,"SupportsExternalStream":true,"DeliveryMethod":"External","DeliveryUrl":"/Videos/7/m1/Subtitles/$index/0/Stream.srt","Language":"chi"$more}"""
+        server("""{"PlaySessionId":"p1","MediaSources":[{"Id":"m1","SupportsDirectPlay":false,"SupportsDirectStream":true,"DirectStreamUrl":"/videos/7/stream.mkv?MediaSourceId=m1","MediaStreams":[{"Type":"Video","Index":0},{"Type":"Audio","Index":1},
+            ${(2..10).joinToString(",") { stream(it, if (it % 2 == 0) ",\"IsExternal\":false" else "") }},${stream(11, ",\"IsExternal\":true")}]}]}""").use { server ->
+            val tracks = EmbyClient(Session(server.url("/").toString(), "u", "tok", "d")).playback(JSONObject("""{"Id":"7","Type":"Movie"}"""), resume = false).subtitles
+            assertEquals((1..9).toList() + null, tracks.map { it.embedded }); assertTrue(tracks.take(9).all { it.url == null && !it.isExternal }); assertTrue(tracks.last().url!!.endsWith("/Videos/7/m1/Subtitles/11/0/Stream.srt?api_key=tok"))
+        }
+    }
     @Test fun `the home page puts what is being watched first`() = runTest {
         fun series(id: String, played: Boolean = false) = """{"Id":"$id","Type":"Series","Name":"$id","UserData":{"Played":$played}}"""
         fun episode(id: String, series: String, added: String, watched: String? = null, played: Boolean = false) = """{"Id":"$id","Type":"Episode","Name":"$id","SeriesId":"$series","SeriesName":"$series","DateCreated":"$added","UserData":{"Played":$played,"PlaybackPositionTicks":${if (watched != null && !played) 5 else 0}${if (watched == null) "" else ",\"LastPlayedDate\":\"$watched\""}}}"""

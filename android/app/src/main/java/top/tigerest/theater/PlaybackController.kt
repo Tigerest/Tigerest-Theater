@@ -74,13 +74,10 @@ class PlaybackController(private val context: Context, private val settings: Set
     private var seeking = false
     // Most jumps have their picture sooner; "loading" is for the others.
     private val slowSeek = Runnable { state.seeking(state.generation,true) }
-    // External subtitles mpv fetches on a worker thread. A video that starts with one
-    // waits for it, at most HOLD_MS, paused by this hold rather than by the viewer;
-    // `play` is how the item starts once the hold ends.
+    // External subtitles mpv fetches on a worker thread. Nothing waits for one: the video
+    // plays without it, and the viewer hears that it is on its way, takes long or did not come.
     private val externalSubtitles = ExternalSubtitles()
-    private class Hold(val generation: Long, var play: Boolean)
-    private var hold: Hold? = null
-    private val holdTimeout = Runnable { startWithoutSubtitle() }
+    private val subtitleWait = Runnable { externalSubtitles.current?.let(::subtitleTakesTime) }
     // Fetches inside mpv; mpv must outlive them (see destroy).
     private val fetchLock = ReentrantLock()
     private val fetchDone = fetchLock.newCondition()
@@ -91,6 +88,8 @@ class PlaybackController(private val context: Context, private val settings: Set
     var message: (String) -> Unit = {}
     /** Text over the video for a time in ms: the page's showMessage and the player's own notices; also shown on HDR output. */
     var notice: (String, Long) -> Unit = { _, _ -> }
+    /** A chosen subtitle file is on the screen, or did not come. */
+    var subtitleChanged: () -> Unit = {}
     /** The "跳过片头" button is offered, or no longer. */
     var introSkipChanged: (Boolean) -> Unit = {}
     var subtitleText: (String) -> Unit = {}
@@ -175,15 +174,9 @@ class PlaybackController(private val context: Context, private val settings: Set
         main.removeCallbacks(resizeOutput); main.postDelayed(resizeOutput,180)
     }
     fun positionSeconds(): Double = if (destroyed) 0.0 else MPVLib.getPropertyDouble("time-pos") ?: state.positionMs / 1000.0
-    /** Paused by the viewer or the system; a video waiting for its subtitle is paused as it will start. */
-    fun isPaused(): Boolean = destroyed || hold?.let { !it.play } ?: (MPVLib.getPropertyBoolean("pause") != false)
-    /** Every pause and resume: during a subtitle hold it only sets how the video starts. */
-    private fun setPaused(paused: Boolean) {
-        val held = hold
-        if(held == null) { MPVLib.setPropertyBoolean("pause",paused); return }
-        held.play = !paused
-        state.update(held.generation,state.positionMs/1000.0,paused,state.speed); updateMediaSession()
-    }
+    /** Paused by the viewer or the system. */
+    fun isPaused(): Boolean = destroyed || MPVLib.getPropertyBoolean("pause") != false
+    private fun setPaused(paused: Boolean) { MPVLib.setPropertyBoolean("pause",paused) }
     @Synchronized fun beginTemporarySpeed(): Double? {
         if (destroyed || !state.active || state.loading || isPaused()) return null
         val rate = temporarySpeed.begin(MPVLib.getPropertyDouble("speed") ?: state.speed) ?: return null
@@ -240,13 +233,25 @@ class PlaybackController(private val context: Context, private val settings: Set
         if (type == "sid") selectSubtitle(value)
         else MPVLib.setPropertyString(type,PlaybackContract.track(value.toString()))
     }
+    /** The chosen subtitle is a file that is still being fetched: nothing is on the screen meanwhile. */
+    val subtitleLoading get() = externalSubtitles.pending(state.generation)
     private fun selectSubtitle(value: Any) {
         val url = PlaybackContract.externalSubtitle(value)
-        if (url == null) { externalSubtitles.supersede(); MPVLib.setPropertyString("sid",PlaybackContract.track(value.toString())); return }
+        if (url == null) { dropSubtitleFetch(); showSubtitle(PlaybackContract.track(value.toString())); return }
         // A file this item already has is selected at once.
-        PlaybackContract.externalSubtitleTrack(tracks(),url)?.let { track -> externalSubtitles.supersede(); MPVLib.setPropertyString("sid",track.toString()); return }
-        fetchSubtitle(externalSubtitles.request(state.generation,url) ?: return)
+        PlaybackContract.externalSubtitleTrack(tracks(),url)?.let { track -> dropSubtitleFetch(); showSubtitle(track.toString()); return }
+        val request = externalSubtitles.request(state.generation,url,SystemClock.elapsedRealtime()) ?: return
+        // Whoever chooses another subtitle does not want the one on the screen any more, however long the file takes.
+        showSubtitle("no")
+        main.removeCallbacks(subtitleWait); main.postDelayed(subtitleWait,SUBTITLE_SAID_MS)
+        fetchSubtitle(request)
     }
+    private fun showSubtitle(track: String) {
+        MPVLib.setPropertyString("sid",track)
+        // mpv reports the text while the video moves only: on a paused HDR picture the old line would stay.
+        if (hdrOutput) subtitleText(MPVLib.getPropertyString("sub-text").orEmpty())
+    }
+    private fun dropSubtitleFetch() { externalSubtitles.supersede(); main.removeCallbacks(subtitleWait) }
     // Emby can take a minute to extract a subtitle from a large file. mpv fetches it on
     // this thread, the UI keeps running, and the reply selects the track. sub-add ends
     // with its item, so a stop or the next item aborts the fetch.
@@ -262,31 +267,20 @@ class PlaybackController(private val context: Context, private val settings: Set
     private fun subtitleFetched(request: ExternalSubtitles.Request) {
         if (destroyed || !externalSubtitles.complete(request) || !state.active || request.generation != state.generation) return
         val track = PlaybackContract.externalSubtitleTrack(tracks(),request.url)
-        MPVLib.setPropertyString("sid",track?.toString() ?: "no")
+        showSubtitle(track?.toString() ?: "no")
+        main.removeCallbacks(subtitleWait)
         if (track == null) chooseStream("sub",-1)
-        DiagnosticsLog.app.record(if (track == null) "warning" else "info","External subtitle ${if (track == null) "failed" else "loaded"}${if (request.late) " after playback started" else ""}")
-        // The viewer was told it would follow; say how that ended.
-        if (request.late) notice(if (track == null) "字幕加载失败，可以在菜单里重新选择" else "字幕已加载",4000)
-        if (hold?.generation == request.generation) releaseHold()
+        DiagnosticsLog.app.record(if (track == null) "warning" else "info","External subtitle ${if (track == null) "failed" else "loaded"} after ${request.waited(SystemClock.elapsedRealtime())}")
+        // A failure is always said; that it is there only to a viewer who was told to wait.
+        if (track == null) notice("字幕没能载入，可以在菜单里重新选择",5000) else if (request.told) notice("字幕已载入",2000)
+        subtitleChanged()
     }
-    // The desktop starts a file whose subtitle is still on its way after 10 s, too.
-    private fun startWithoutSubtitle() {
-        val held = hold ?: return
-        if (destroyed || !state.active || held.generation != state.generation) return
-        if (externalSubtitles.startedWithout(held.generation)) {
-            DiagnosticsLog.app.record("info","External subtitle still loading after 10 s; starting playback without it")
-            notice("服务器还在准备字幕，先开始播放，准备好后自动加载",6000)
-        }
-        releaseHold()
-    }
-    private fun releaseHold() {
-        val held = hold ?: return
-        hold = null; main.removeCallbacks(holdTimeout)
-        if (destroyed || !state.active || held.generation != state.generation) return
-        state.hold(held.generation,false)
-        MPVLib.setPropertyBoolean("pause",!held.play)
-        // Before its file is loaded, the item starts as any other (FILE_LOADED).
-        if (loadedGeneration == held.generation) { announceStart(held.generation); emit("positionUpdate",state.positionMs) }
+    // The next seconds of a file that is not here yet, in words. Most are here sooner than the first of them.
+    private fun subtitleTakesTime(request: ExternalSubtitles.Request) {
+        if (destroyed || !state.active || request.generation != state.generation) return
+        if (!request.told) { request.told = true; notice("正在载入字幕…",SUBTITLE_SLOW_MS); main.postDelayed(subtitleWait,SUBTITLE_SLOW_MS); return }
+        DiagnosticsLog.app.record("info","External subtitle still loading after ${request.waited(SystemClock.elapsedRealtime())}")
+        notice("服务器还在准备这个字幕，准备好后自动显示",6000)
     }
     // The state an item starts in, for the page.
     private fun announceStart(generation: Long) {
@@ -294,9 +288,9 @@ class PlaybackController(private val context: Context, private val settings: Set
         state.update(generation,positionSeconds(),paused,MPVLib.getPropertyDouble("speed") ?: 1.0)
         emit(if (paused) "paused" else "playing"); emit("videoPlaybackActive",!paused); updateMediaSession()
     }
-    /** What belongs to one item: its pending subtitle and hold, its intro marker. */
+    /** What belongs to one item: its pending subtitle, its intro marker. */
     private fun resetItem() {
-        externalSubtitles.supersede(); hold = null; main.removeCallbacks(holdTimeout)
+        dropSubtitleFetch()
         introSkip.clear(); main.removeCallbacks(introSeekTimeout); main.post { introSkipChanged(false) }
     }
     private fun setSeeking(value: Boolean) {
@@ -351,10 +345,8 @@ class PlaybackController(private val context: Context, private val settings: Set
                 val headers = metadata.optJSONObject("headers") ?: JSONObject()
                 val fields = headers.keys().asSequence().map { key -> require(key == "User-Agent" || key == "Referer") { "不支持的媒体请求头" }; val value = headers.getString(key); require(!value.contains('\n') && !value.contains('\r')); "$key: $value" }.toList()
                 MPVLib.setPropertyString("http-header-fields",fields.joinToString(","))
-                // A video that starts with an external subtitle waits for it (FILE_LOADED), paused meanwhile.
                 val wanted = options.optBoolean("autoplay",true); val autoplay = wanted && takeSound()
-                if(video && PlaybackContract.externalSubtitle(subtitle) != null) hold = Hold(generation,autoplay)
-                MPVLib.setPropertyBoolean("pause",hold != null || !autoplay); MPVLib.setPropertyDouble("speed",settings.number("video","default_playback_speed"))
+                MPVLib.setPropertyBoolean("pause",!autoplay); MPVLib.setPropertyDouble("speed",settings.number("video","default_playback_speed"))
                 sound.settled(); mediaSession.isActive = true
                 main.post { if(!destroyed && state.active && generation == state.generation) { visible(video); itemChanged(metadata.optJSONObject("metadata") ?: JSONObject()) } }
                 // Music may be a page's own theme song: nobody asked for that one.
@@ -382,8 +374,8 @@ class PlaybackController(private val context: Context, private val settings: Set
             "volume" -> return (MPVLib.getPropertyDouble("volume") ?: 100.0).toInt()
             "muted" -> return MPVLib.getPropertyBoolean("mute") ?: false
             "getPosition" -> return (positionSeconds()*1000).toLong()
-            // -1 until the file is open and does not wait for its external subtitle any more.
-            "getFilmPosition" -> return if(hold == null) loadedPosition()?.let { (it*1000).toLong() } ?: -1L else -1L
+            // -1 until the file is open.
+            "getFilmPosition" -> return loadedPosition()?.let { (it*1000).toLong() } ?: -1L
             "getDuration" -> return durationMs
             "getAudioStreams" -> return metadata.optJSONObject("media")?.optJSONArray("audioStreams") ?: JSONArray()
             "getSubtitleStreams" -> return metadata.optJSONObject("media")?.optJSONArray("subtitleStreams") ?: JSONArray()
@@ -394,11 +386,7 @@ class PlaybackController(private val context: Context, private val settings: Set
             "setSubtitleStream" -> {
                 // Before its file is loaded, the item's selection is applied at FILE_LOADED.
                 subtitle = args.get(0)
-                val loaded = state.active && loadedGeneration == state.generation
-                if(loaded) selectSubtitle(subtitle)
-                // A video waiting for a subtitle the viewer no longer wants starts now.
-                val held = hold
-                if(held != null && (if(loaded) !externalSubtitles.pending(held.generation) else PlaybackContract.externalSubtitle(subtitle) == null)) releaseHold()
+                if(state.active && loadedGeneration == state.generation) selectSubtitle(subtitle)
             }
             "setIntroSkip" -> {
                 // An invalid marker clears the previous one, as on the desktop; it never fails the page.
@@ -424,7 +412,7 @@ class PlaybackController(private val context: Context, private val settings: Set
             "mpvDiagnostics" -> return JSONObject().put("version",MPVLib.getPropertyString("mpv-version")).put("renderBackend","Android Surface / OpenGL ES").put("configMode","embedded").put("configuredProfile","fast / Android MediaCodec").put("currentVo",MPVLib.getPropertyString("vo")).put("hwdec",MPVLib.getPropertyString("hwdec-current")).put("audioTrack",MPVLib.getPropertyInt("aid") ?: -1).put("subtitleTrack",MPVLib.getPropertyInt("sid") ?: -1).put("subtitleDelay",MPVLib.getPropertyDouble("sub-delay") ?: 0.0).put("tracks",tracks()).put("sourceWidth",MPVLib.getPropertyInt("video-params/w") ?: 0).put("sourceHeight",MPVLib.getPropertyInt("video-params/h") ?: 0)
                 .put("surfaceSize",MPVLib.getPropertyString("android-surface-size")).put("osdDimensions",MPVLib.getPropertyString("osd-dimensions"))
                 .put("subtitleBold",MPVLib.getPropertyString("sub-bold")).put("subtitlePosition",MPVLib.getPropertyString("sub-pos")).put("subtitleAlignY",MPVLib.getPropertyString("sub-align-y"))
-                .put("subtitleHeld",state.held).put("seeking",seeking)
+                .put("subtitleLoading",subtitleLoading).put("seeking",seeking)
                 .put("introSkip",introSkip.intro?.let { JSONObject().put("start",it.start).put("end",it.end).put("auto",it.auto) } ?: JSONObject.NULL).put("introSkipOffered",introSkip.offered)
             "notifyMetadata" -> { val item = args.optJSONObject(0) ?: JSONObject(); mediaSession.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,item.optString("Name",item.optString("title"))).build()) }
             "notifyStreamingBitrateResult" -> main.post { message(if(args.optBoolean(1)) "画质已切换" else args.optString(2,"品质切换失败")) }
@@ -511,13 +499,7 @@ class PlaybackController(private val context: Context, private val settings: Set
             MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> if(generation == state.generation && state.active) {
                 loadedGeneration = generation
                 if(startMs > 0) MPVLib.command(arrayOf("seek",(startMs/1000).toString(),"absolute+exact")); setTrack("aid",audio); setTrack("sid",subtitle)
-                val held = hold
-                if(held != null && held.generation == generation && externalSubtitles.pending(generation)) {
-                    // As the desktop's on_preloaded hold: the page hears of the start when it ends.
-                    DiagnosticsLog.app.record("info","Player waits up to 10 s for its external subtitle")
-                    state.hold(generation,true); state.update(generation,positionSeconds(),!held.play,MPVLib.getPropertyDouble("speed") ?: 1.0); updateMediaSession()
-                    main.removeCallbacks(holdTimeout); main.postDelayed(holdTimeout,HOLD_MS)
-                } else if(held != null) releaseHold() else announceStart(generation)
+                announceStart(generation)
             }
             MPVLib.MpvEvent.MPV_EVENT_END_FILE -> { setSeeking(false); if(generation == state.generation && state.active) {
                 val eof = MPVLib.getPropertyBoolean("eof-reached") == true
@@ -530,8 +512,7 @@ class PlaybackController(private val context: Context, private val settings: Set
         when(property) {
             "time-pos" -> {
                 state.update(state.generation,value,isPaused(),MPVLib.getPropertyDouble("speed") ?: 1.0)
-                // A video waiting for its subtitle has not started for the page (see releaseHold).
-                if(hold == null) emit("positionUpdate",state.positionMs)
+                emit("positionUpdate",state.positionMs)
                 reportToSession(); if(video && !rangeReported) reportDynamicRange()
                 if(loadedGeneration == generation) introDecision { introSkip.decide(value) }
             }
@@ -544,8 +525,7 @@ class PlaybackController(private val context: Context, private val settings: Set
     override fun eventProperty(property: String, value: Boolean) { val generation = eventGeneration; main.post {
         if(destroyed || !state.active || generation != state.generation) return@post
         if(property == "eof-reached" && value) { finish(generation,"end of file (eof-reached)"); return@post }
-        // The hold's own pause is not the viewer's.
-        if(property == "pause" && hold?.generation != generation) {
+        if(property == "pause") {
             state.update(state.generation,positionSeconds(),value,state.speed); updateMediaSession()
             // The page takes "playing" for the start of a film: before the file is open that comes with FILE_LOADED.
             if(loadedGeneration == generation) { emit(if(value) "paused" else "playing"); emit("videoPlaybackActive",!value) }
@@ -599,8 +579,8 @@ class PlaybackController(private val context: Context, private val settings: Set
             MPVLib.command(arrayOf("stop"))
             fetchLock.withLock { var left = TimeUnit.SECONDS.toNanos(2); while(fetching > 0 && left > 0) left = fetchDone.awaitNanos(left) }
         }
-        main.removeCallbacks(resizeOutput); main.removeCallbacks(holdTimeout); main.removeCallbacks(introSeekTimeout); main.removeCallbacks(slowSeek)
+        main.removeCallbacks(resizeOutput); main.removeCallbacks(subtitleWait); main.removeCallbacks(introSeekTimeout); main.removeCallbacks(slowSeek)
         context.unregisterReceiver(noisyReceiver); MPVLib.removeObserver(this); MPVLib.removeLogObserver(this); MPVLib.destroy(); mediaSession.release(); audioManager.abandonAudioFocusRequest(focus)
     }
-    private companion object { const val HOLD_MS = 10000L; const val SLOW_SEEK_MS = 400L; const val NO_SOUND = "声音正在被其他应用使用（例如通话），暂时不能播放" }
+    private companion object { const val SUBTITLE_SAID_MS = 700L; const val SUBTITLE_SLOW_MS = 6000L; const val SLOW_SEEK_MS = 400L; const val NO_SOUND = "声音正在被其他应用使用（例如通话），暂时不能播放" }
 }

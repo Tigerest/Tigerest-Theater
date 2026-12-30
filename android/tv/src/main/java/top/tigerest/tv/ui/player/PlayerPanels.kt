@@ -51,10 +51,10 @@ class PlayerPanels(
 
     private fun subtitles() = PanelPage("字幕") {
         val film = film ?: return@PanelPage waiting
-        val now = engine.stream(true) ?: -1; val tracks = film.playback.subtitles; val file = if (tracks.isEmpty()) Tracks.ofFile(engine.tracks(), "sub") else emptyList()
+        val tracks = film.playback.subtitles; val loading = if (engine.subtitleLoading) engine.stream(true) else null; val shown = if (tracks.isEmpty() || loading != null) -1 else engine.subtitleShown; val file = if (tracks.isEmpty()) Tracks.ofFile(engine.tracks(), "sub") else emptyList()
         buildList {
-            if (tracks.isNotEmpty() || file.isNotEmpty()) add(Row("off", "关闭字幕", mark = if (tracks.isEmpty()) file.none { it.selected } else now < 0) { if (tracks.isEmpty()) engine.fileTrack("sub", 0) else driver.subtitle(null); panel.refresh() })
-            tracks.forEach { track -> add(Row("s${track.index}", track.title, Tracks.note(track), mark = track.index == now) { driver.subtitle(track); panel.refresh() }) }
+            if (tracks.isNotEmpty() || file.isNotEmpty()) add(Row("off", "关闭字幕", mark = if (tracks.isEmpty()) file.none { it.selected } else shown < 0 && loading == null) { if (tracks.isEmpty()) engine.fileTrack("sub", 0) else driver.subtitle(null); panel.refresh() })
+            tracks.forEach { track -> add(Row("s${track.index}", track.title, if (track.index == loading) "正在载入字幕…" else Tracks.note(track), mark = track.index == shown) { driver.subtitle(track); panel.refresh() }) }
             file.forEach { track -> add(Row("f${track.id}", track.title, track.note.ifEmpty { null }, mark = track.selected) { engine.fileTrack("sub", track.id); panel.refresh() }) }
             if (isEmpty()) add(Row("none", "此视频未发现可用字幕。", kind = Row.Kind.TEXT))
             add(Row("adjust", "调整", kind = Row.Kind.HEAD))

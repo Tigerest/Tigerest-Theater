@@ -16,11 +16,12 @@ class MpvEngine(private val player: PlaybackController, private val settings: Se
     private var delaysOf = ""
     /** What the player said when a film's data ended before the film. */
     var message = ""
+    private var subtitles: List<SubtitleTrack> = emptyList()
 
     private fun ask(method: String, vararg values: Any?) = player.dispatch(method, JSONArray().also { list -> values.forEach { list.put(it ?: JSONObject.NULL) } }, "tv")
 
     override fun load(playback: Playback, startSeconds: Double, play: Boolean, subtitle: SubtitleTrack?, audio: AudioTrack?) {
-        message = ""
+        message = ""; subtitles = playback.subtitles
         if (playback.item.itemId != delaysOf) { delaysOf = playback.item.itemId; subtitleDelay = 0; audioDelay = settings.number("video", "audio_delay.normal").toInt() }
         applySettings(); ask("setSubtitleDelay", subtitleDelay)
         ask("load", playback.url, JSONObject().put("startMilliseconds", startSeconds * 1000).put("autoplay", play),
@@ -40,7 +41,15 @@ class MpvEngine(private val player: PlaybackController, private val settings: Se
     override fun pause(on: Boolean) { ask(if (on) "pause" else "play") }
     override fun seek(seconds: Double) { ask("seekTo", seconds * 1000) }
     override fun speed(rate: Double) { ask("setPlaybackRate", rate * 1000) }
-    override fun subtitle(track: SubtitleTrack?) { player.chooseStream("sub", track?.index ?: -1); ask("setSubtitleStream", Tracks.argument(track)) }
+    override fun subtitle(track: SubtitleTrack?) {
+        // The file's own list decides where a subtitle of the file is; one it does not have ends as none.
+        val place = if (track?.embedded == null) Tracks.argument(track) else Tracks.place(tracks(), track, subtitles.count { it.embedded != null }) ?: -1
+        player.chooseStream("sub", if (place == -1) -1 else track!!.index); ask("setSubtitleStream", place)
+    }
+    /** What is on the screen, by the player's own word: the server's number, -1 for none. */
+    val subtitleShown: Int get() = Tracks.shown(tracks(), subtitles)
+    /** The chosen one is a separate file that is still on its way. */
+    val subtitleLoading: Boolean get() = player.subtitleLoading
     override fun audio(track: AudioTrack) { player.chooseStream("audio", track.index); ask("setAudioStream", Tracks.argument(track)) }
     /** A track of a file whose streams the server did not name: by mpv's number, 0 is none. */
     fun fileTrack(type: String, id: Int) { ask(if (type == "sub") "setSubtitleStream" else "setAudioStream", if (id > 0) id else -1) }

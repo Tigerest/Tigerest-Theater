@@ -114,7 +114,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
             if (name == "seekingChanged") comments.redraw()
             if (name == "positionUpdate" && cover.visibility == View.VISIBLE) waiting()
         }
-        player.message = { engine.message = it; if (!player.endedEarly) say(it, 5000) }; player.notice = ::say; player.introSkipChanged = { layout() }
+        player.message = { engine.message = it; if (!player.endedEarly) say(it, 5000) }; player.notice = ::say; player.subtitleChanged = { panel.refresh() }; player.introSkipChanged = { layout() }
         player.subtitleText = { lines.text = it }; player.dynamicRange = { panels.range = it }; player.displayHdr = { display.isHdr && driver.film?.let { TenBit.inHardware(it.playback.videoCodec) } == true }
         player.videoLayout = { aspect, embedded -> surface.aspect = if (embedded) aspect else 0.0; lines.aspect = aspect }
         // The repository works on a thread of its own.
@@ -127,7 +127,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
         }
     }
     private fun silence() {
-        player.signal = { _, _ -> }; player.message = {}; player.notice = { _, _ -> }; player.introSkipChanged = {}; player.subtitleText = {}; player.dynamicRange = {}; player.displayHdr = { false }; player.videoLayout = { _, _ -> }
+        player.signal = { _, _ -> }; player.message = {}; player.notice = { _, _ -> }; player.subtitleChanged = {}; player.introSkipChanged = {}; player.subtitleText = {}; player.dynamicRange = {}; player.displayHdr = { false }; player.videoLayout = { _, _ -> }
         danmaku.changed = {}; danmaku.status = {}; settings.changed = settingsChanged
     }
 
