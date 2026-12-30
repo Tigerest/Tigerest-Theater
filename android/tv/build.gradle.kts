@@ -31,7 +31,7 @@ val sharedPictures = tasks.register<Sync>("syncSharedPictures") {
 val sharedAssets = tasks.register<Sync>("syncSharedAssets") {
     from(rootProject.file("../resources/settings/settings_description.json")) { into("shared") }
     from(rootProject.file("../native/librarySearchData.js")) { into("shared") }
-    from(rootProject.file("../native/home-art")) { include("*.png", "*.jpg", "*.webp"); into("shared/home-art") }
+    from(rootProject.file("../native/home-art")) { include("*.png", "*.jpg", "*.webp", "wait/*.png"); into("shared/home-art") }
     from(phone.dir("assets/licenses")) { exclude("Qt*", "OpenSSL*", "NOTICE.txt"); into("licenses") }
     into(layout.buildDirectory.dir("shared/assets"))
 }
