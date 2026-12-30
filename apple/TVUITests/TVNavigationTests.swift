@@ -502,7 +502,7 @@ final class TVNavigationTests: XCTestCase {
         XCTAssertFalse(offer.exists)
     }
 
-    /// The list of a found work opens at the episode that plays, however far down it is.
+    /// The episode that plays stands first among those of a found work, with the focus, however far down the list has it.
     func testTheDanmakuOfALongSeasonAreChosenAtTheEpisodeThatPlays() throws {
         let app = launchFixture(media: true, danmaku: true, more: ["--tv-fixture-long-season"])
         try select("tv.library.fixture.series", in: app)
@@ -515,7 +515,7 @@ final class TVNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.down)
         try select("tv.player.danmaku", in: app)
         func row(_ id: String) -> XCUIElement { app.cells.containing(.button, identifier: id).firstMatch }
-        let search = row("tv.danmaku.search"), work = row("tv.danmaku.work.0"), episode = row("tv.danmaku.episode.\(number - 1)")
+        let search = row("tv.danmaku.search"), work = row("tv.danmaku.work.0"), episode = row("tv.danmaku.playing")
         XCTAssertTrue(search.waitForExistence(timeout: 5), app.debugDescription)
         for _ in 0..<10 where !search.hasFocus { XCUIRemote.shared.press(.down); Thread.sleep(forTimeInterval: 0.3) }
         XCUIRemote.shared.press(.select)
@@ -523,7 +523,12 @@ final class TVNavigationTests: XCTestCase {
         for _ in 0..<4 where !work.hasFocus { XCUIRemote.shared.press(.down); Thread.sleep(forTimeInterval: 0.3) }
         XCUIRemote.shared.press(.select)
         expect("The row of the playing episode has the focus") { episode.exists && episode.hasFocus }
+        Thread.sleep(forTimeInterval: 1.5)
         capture("弹幕选集停在正在播放的一集")
+        XCTAssertTrue(episode.hasFocus, "And keeps it")
+        XCTAssertTrue(app.buttons["tv.danmaku.playing"].label.contains("第\(number)话"), app.buttons["tv.danmaku.playing"].label)
+        XCUIRemote.shared.press(.down)
+        expect("All of them follow") { row("tv.danmaku.episode.0").hasFocus }
     }
 
     func testTheLookOfDanmakuChangesOverTheRunningFilm() throws {

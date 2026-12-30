@@ -18,7 +18,9 @@ struct TVDanmakuControls: View {
     @State private var share = false
     @State private var operation: Task<Void, Never>?
     @State private var operationID = UUID()
-    @FocusState private var episodeFocus: Int?
+    /// Which of the episodes is the one that plays.
+    @State private var playing: Int?
+    @FocusState private var onPlaying: Bool
 
     var body: some View {
         NavigationStack {
@@ -50,7 +52,8 @@ struct TVDanmakuControls: View {
                                 let result = try await repository.episodes(for: candidate)
                                 try Task.checkCancellation(); episodes = result
                                 if result.isEmpty { message = "此作品暂无可选择的集数。" }
-                                if let at = repository.playing(in: result) { stand(on: at, in: rows) }
+                                playing = repository.playing(in: result)
+                                if playing != nil { standOnPlaying(in: rows) }
                             }
                         } label: {
                             VStack(alignment: .leading, spacing: 6) {
@@ -68,12 +71,17 @@ struct TVDanmakuControls: View {
                             Text("仅开启此项后，所选集数才会提交到共享服务；需要当前服务器账号具有权限。")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
+                        // The one that plays stands first: the way to the 200th row of a list is long, and a list does not keep its place on it.
+                        if let playing, episodes.indices.contains(playing) {
+                            Button { choose(episodes[playing]) } label: {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(name(episodes[playing]))
+                                    Text("正在播放的是这一集").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }.disabled(busy).focused($onPlaying).id("playing").accessibilityIdentifier("tv.danmaku.playing")
+                        }
                         ForEach(Array(episodes.enumerated()), id: \.offset) { index, episode in
-                            Button(episode["episodeTitle"].string ?? DanmakuMatch.scalar(episode["episodeId"])) {
-                                let selectedWork = work, shouldShare = share
-                                run { try await repository.select(episode, work: selectedWork, share: shouldShare) }
-                            }.disabled(busy).focused($episodeFocus, equals: index).id("episode.\(index)")
-                                .accessibilityIdentifier("tv.danmaku.episode.\(index)")
+                            Button(name(episode)) { choose(episode) }.disabled(busy).accessibilityIdentifier("tv.danmaku.episode.\(index)")
                         }
                     }
                 }
@@ -127,12 +135,18 @@ struct TVDanmakuControls: View {
             if result.isEmpty { message = "未找到对应作品，请尝试其他名称。" }
         }
     }
-    /// The list opens at the episode that plays. Its row takes the focus only once it is made and nothing is being read any more.
-    private func stand(on index: Int, in rows: ScrollViewProxy) {
+    private func name(_ episode: JSONValue) -> String { episode["episodeTitle"].string ?? DanmakuMatch.scalar(episode["episodeId"]) }
+    private func choose(_ episode: JSONValue) {
+        let selectedWork = work, shouldShare = share
+        run { try await repository.select(episode, work: selectedWork, share: shouldShare) }
+    }
+    /// Its row takes the focus only once it is made and nothing is being read any more.
+    private func standOnPlaying(in rows: ScrollViewProxy) {
         Task { @MainActor in
-            for _ in 0..<12 where episodeFocus != index {
-                try? await Task.sleep(for: .milliseconds(120))
-                rows.scrollTo("episode.\(index)", anchor: .center); episodeFocus = index
+            for _ in 0..<8 {
+                try? await Task.sleep(for: .milliseconds(150))
+                if onPlaying { return }
+                rows.scrollTo("playing", anchor: .center); onPlaying = true
             }
         }
     }
