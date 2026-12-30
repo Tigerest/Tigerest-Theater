@@ -9,7 +9,7 @@ function context(){
 const element=()=>({textContent:'',hidden:false,replaceChildren(){this.cleared=true;},setAttribute(){}});
 function pluginState(c){
  const p=Object.create(c._communityPlugin.prototype),state={item:{Id:'movie',Type:'Movie'},channel:'public',scope:'work',version:0,drafts:new Map(),pages:new Map(),avatars:new Map(),urls:new Set(),rootIds:new Set(['old']),input:{value:'draft'},reply:null,dialog:element(),list:element(),pagination:element(),status:element(),topicLabel:element(),tabs:[],me:{author:{id:'a'}},topic:{id:'public-topic'},loadedKey:'public:work'};
- p.state=state;p.session=()=>emby;p.valid=s=>s===state;p.privateClient=new c.TigerestCommunityClient();p.publicClient=new c.TigerestCommunityPublicClient({setSession(){},fingerprint:'emby'});p.client=p.publicClient;p.client.setContext(emby,'movie');p.updateComposer=()=>{};p.adminButton=()=>{};
+ p.state=state;p.session=()=>emby;p.valid=s=>s===state;p.privateClient=new c.TigerestCommunityClient();p.publicClient=new c.TigerestCommunityPublicClient({setSession(){},fingerprint:'emby'});p.client=p.publicClient;p.client.setContext(emby,'movie');p.updateComposer=()=>{};p.adminButton=()=>{};p.showTabs=()=>{};
  return {p,state};
 }
 test('same-item private message selects private transport before resolving focus',()=>{

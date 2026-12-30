@@ -1026,8 +1026,8 @@
             const id = last.itemId;
             let target = null;
             const read = () => {
-                // An episode's panel can also be turned to the comments of its work.
-                const own = !panel.querySelector('[data-scope="episode"][aria-pressed="false"]'), status = panel.querySelector('.tc-status');
+                // An episode's panel can also be turned to the comments of its work, and to the ones of before.
+                const own = !panel.querySelector('[data-scope="episode"][aria-pressed="false"], .tc-channels:not([hidden]) [data-channel="public"][aria-pressed="false"]'), status = panel.querySelector('.tc-status');
                 const total = own ? panel.querySelector('.tc-pagination:not([hidden]) [aria-live]')?.textContent.match(/共\s*(\d+)\s*条/)?.[1] : null;
                 const now = panel.querySelector('.tc-highlight') || (/^目标(?:评论|回复)已不可用/.test(status?.textContent || '') ? status : null), wanted = !!now && now !== target && !panel.closest('#tigerest-community-drawer');
                 target = now;

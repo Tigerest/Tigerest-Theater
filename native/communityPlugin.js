@@ -31,6 +31,7 @@
         #tigerest-community .tc-pagination[hidden]{display:none}
         #tigerest-community .tc-button{font:inherit;color:inherit;background:rgba(127,145,170,.15);border:1px solid rgba(127,145,170,.35);border-radius:8px;padding:8px 14px;cursor:pointer}
         #tigerest-community .tc-button:hover{background:rgba(77,155,235,.3)}#tigerest-community .tc-button:focus-visible,#tigerest-community textarea:focus-visible,#tigerest-community select:focus-visible{outline:2px solid #65b8ff;outline-offset:3px}
+        #tigerest-community .tc-channels{display:flex;gap:10px;flex-wrap:wrap}#tigerest-community .tc-channels[hidden],#tigerest-community .tc-channels [hidden]{display:none}
         #tigerest-community .tc-button[aria-pressed=true]{background:#24649d;color:white;border-color:#65b8ff}
         #tigerest-community button:disabled{opacity:.45;cursor:default}
         #tigerest-community textarea{box-sizing:border-box;width:100%;min-height:96px;resize:vertical;background:rgba(127,145,170,.08);color:inherit;border:1px solid rgba(127,145,170,.45);border-radius:10px;padding:12px;font:inherit}
@@ -190,7 +191,7 @@
             panel.className = 'verticalSection';
             panel.setAttribute('aria-label', '评论区');
             const state = {panel, view, item, sessionKey:JSON.stringify(session), scope:item.Type==='Episode'?'episode':'work',
-                avatars:new Map(), urls:new Set(), rootIds:new Set(), pages:new Map(), drafts:new Map(),channel:this.client.public?'public':'private',channelResolved:!this.account||!!focus,version:0, reply:null, busy:false};
+                avatars:new Map(), urls:new Set(), rootIds:new Set(), pages:new Map(), drafts:new Map(),channel:this.client.public?'public':'private',channelResolved:!this.account||!!focus,chosen:false,oldScopes:new Set(),version:0, reply:null, busy:false};
             this.state = state;
             this.createAvatarView(state);
             if(focus){
@@ -206,12 +207,29 @@
             if(this.account){
                 toolbar.appendChild(button('评论账号',()=>this.account.show()));
             }
+            // The public comments and the dedicated ones from before them; see showTabs.
+            state.channels=node('span',null,'tc-channels');state.channels.hidden=true;state.channels.setAttribute('role','group');state.channels.setAttribute('aria-label','评论种类');
+            for(const [channel,label] of [['public','公共评论'],['private','旧的专属评论']]){
+                const tab=button(label,()=>{
+                    if(!this.valid(state)||state.busy||state.channel===channel)return;
+                    const scope=channel==='public'?this.publicScope(state):state.oldScopes.has(state.scope)?state.scope:[...state.oldScopes][0];
+                    if(!scope)return;
+                    state.chosen=true;
+                    this.selectContext(state,channel,scope);
+                    this.updateComposer(state);this.load(state);
+                });
+                tab.dataset.channel=channel;state.channels.appendChild(tab);
+            }
+            toolbar.appendChild(state.channels);
             state.tabs = [];
             const scopes = item.Type==='Episode' ? [['episode','本集评论'],['work','作品评论']] : [['work','作品评论']];
             for (const [scope, label] of scopes) {
                 const tab = button(label, () => {
                     if (!this.valid(state) || state.busy || state.scope===scope) return;
-                    this.selectContext(state,state.channel,scope);
+                    // Where the old comments are open although the public ones could be, they are what is being read.
+                    const reading=state.channel==='private'&&this.publicIn(state,state.scope);
+                    state.chosen=true;
+                    this.selectContext(state,reading||!state.channelResolved?state.channel:this.contextFor(state,scope)[0],scope);
                     this.updateComposer(state);this.load(state);
                 });
                 tab.dataset.scope=scope;toolbar.appendChild(tab);state.tabs.push(tab);
@@ -230,7 +248,7 @@
                 this.avatarStatus(state);
             });this.avatarStatus(state);
             state.dialog = node('div');content.appendChild(state.dialog);
-            state.readOnlyNote=node('p','专属评论已停止发言。这部作品缺少可靠的 TMDB 信息，暂时无法在公共评论中讨论。','tc-muted');state.readOnlyNote.hidden=true;content.appendChild(state.readOnlyNote);
+            state.readOnlyNote=node('p','','tc-muted');state.readOnlyNote.hidden=true;content.appendChild(state.readOnlyNote);
             state.termsBox=node('div',null,'tc-dialog');state.termsBox.setAttribute('role','group');state.termsBox.setAttribute('aria-label','使用条款');state.termsBox.hidden=true;
             state.termsBox.append(node('p','发言前请阅读并同意使用条款：对不当内容和辱骂行为零容忍，违规内容会被删除，违规账号会被禁言或封禁。你可以举报评论或屏蔽用户，举报会在 24 小时内处理。'),
                 button('阅读使用条款',()=>{const terms=this.account?.session.terms();if(terms)openUrl(terms.url);}),button('同意并继续',()=>this.acceptTerms(state)));
@@ -331,8 +349,40 @@
             const draft=kept.drafts.get(state.channel+':'+state.scope);
             state.drafts=kept.drafts;state.pages=kept.pages;
             state.input.value=draft?.text||'';state.reply=draft?.reply||null;this.client.pendingSend=draft?.pendingSend||null;
+            state.chosen=kept.chosen;
             if(state.scope!==kept.scope){this.selectContext(state,state.channel,kept.scope);this.load(state);}
             this.updateComposer(state);
+        }
+        // Whether the public comments are open to this work, or to this episode.
+        publicIn(state,scope){
+            if(!this.publicClient)return false;
+            try{window.TigerestCommunityPublicClient.mediaIdentity(state.item,state.series,scope);return true;}catch(_){return false;}
+        }
+        // Where one can write: here, else on the comments of the whole work. An episode that is counted another
+        // way than TMDB counts has no public comments of its own, while its work has.
+        publicScope(state){return [state.scope,'work'].find(scope=>this.publicIn(state,scope))||null;}
+        // The comments shown at first are ones where one can write. Every new comment is public (v2), and trusted
+        // Emby users join by exchange. Without a TMDB identity they still see the dedicated discussion of before,
+        // read-only, since v1 no longer accepts posts; others are told why there is none.
+        contextFor(state,scope){
+            if(this.publicIn(state,scope))return ['public',scope];
+            if(!state.chosen&&this.publicIn(state,'work'))return ['public','work'];
+            return [Client.supported(this.session())?'private':'public',scope];
+        }
+        // The old comments get a tab once they are known to hold one. Asking for each work would be a request
+        // more for every page, so that is where a message led to them, or where an episode has nothing else.
+        showTabs(state){
+            const open=this.publicScope(state),old=state.channel==='private';
+            const known=old||state.oldScopes.size>0;
+            for(const tab of state.tabs)tab.setAttribute('aria-pressed',String(tab.dataset.scope===state.scope));
+            for(const tab of state.channels.children){
+                tab.setAttribute('aria-pressed',String(tab.dataset.channel===state.channel));
+                if(tab.dataset.channel==='private')tab.hidden=!known;
+            }
+            // What was just pressed does not vanish under the focus.
+            state.channels.hidden=!(open&&known)&&!state.channels.contains(document.activeElement);
+            state.readOnlyNote.textContent=open?'旧的专属评论只能查看。想发言请到「公共评论」。'
+                :!this.publicClient||state.seriesUnknown?'旧的专属评论只能查看。':'这部作品缺少可靠的 TMDB 信息，暂时不能发表评论。';
         }
         selectContext(state,channel,scope){
             if(channel===state.channel&&scope===state.scope)return;
@@ -428,24 +478,24 @@
             if(state.loadedKey!==pageKey)this.clearContent(state);
             state.loading=true;
             state.status.textContent='正在加载评论…';
-            for(const tab of state.tabs) tab.setAttribute('aria-pressed',String(tab.dataset.scope===state.scope));
+            this.showTabs(state);
             this.updateComposer(state);
             try {
                 if(this.account){
                     await this.account.session.discover();if(!this.valid(state)||version!==state.version)return;
-                    if(['Episode','Season'].includes(state.item.Type)&&!state.series&&state.item.SeriesId&&(state.channel==='public'||!state.channelResolved)){
-                        const result=await this.connectionManager.currentApiClient().getItems(this.session().userId,{Ids:state.item.SeriesId,Fields:window.TigerestServer?.fields?.('ProviderIds,DisplayOrder')??'ProviderIds,DisplayOrder',Limit:1});
-                        state.series=result.Items?.find(item=>String(item.Id)===String(state.item.SeriesId));
+                    if(['Episode','Season'].includes(state.item.Type)&&!state.series&&state.item.SeriesId){
+                        let result=null;
+                        try{result=await this.connectionManager.currentApiClient().getItems(this.session().userId,{Ids:state.item.SeriesId,Fields:window.TigerestServer?.fields?.('ProviderIds,DisplayOrder')??'ProviderIds,DisplayOrder',Limit:1});}
+                        // The old comments can be read without it; only where one can write stays open.
+                        catch(error){if(state.channel==='public'||!state.channelResolved)throw error;}
                         if(!this.valid(state)||version!==state.version)return;
+                        state.seriesUnknown=!result;
+                        state.series=result?.Items?.find(item=>String(item.Id)===String(state.item.SeriesId));
+                        this.showTabs(state);
                     }
                     if(!state.channelResolved){
-                        // Every new comment goes to v2; trusted Emby users join it by exchange.
-                        // A trusted item without a reliable TMDB identity still shows its old
-                        // dedicated discussion, read-only, since v1 no longer accepts posts.
-                        let channel='public';
-                        if(Client.supported(this.session())){try{window.TigerestCommunityPublicClient.mediaIdentity(state.item,state.series,state.scope);}catch(_){channel='private';}}
-                        this.selectContext(state,channel,state.scope);
-                        state.channelResolved=true;
+                        this.selectContext(state,...this.contextFor(state,state.scope));
+                        state.channelResolved=true;this.showTabs(state);
                         pageKey=state.channel+':'+state.scope;
                         if(state.loadedKey!==pageKey)this.clearContent(state);
                     }
@@ -476,16 +526,20 @@
                 state.me=me;state.topic=topic;state.page=page;state.pages.set(pageKey,page);state.loadedKey=pageKey;
                 const terms=state.channel==='public'?this.account?.session.terms():null;
                 state.termsRequired=!!terms&&me.termsAcceptedVersion!==terms.version;
-                state.topicLabel.textContent=(state.scope==='episode'?'当前发言对象：本集 · ':'当前发言对象：作品 · ')+(topic.title||state.item.Name||'');
+                if(state.channel==='private'&&data.items?.length)state.oldScopes.add(state.scope);
+                this.showTabs(state);
+                state.topicLabel.textContent=(state.channel==='private'?'':'当前发言对象：')+(state.scope==='episode'?'本集 · ':'作品 · ')+(topic.title||state.item.Name||'');
                 this.adminButton(state);
                 this.renderRoots(state,data);
                 // A completed report or block keeps its confirmation through the reload.
-                state.status.textContent=state.notice||(me.muted?'你已被禁言，可浏览评论和删除自己的评论。':('以 '+me.author.name+' 的身份发言'));state.notice=null;
+                state.status.textContent=state.notice||this.standing(state);state.notice=null;
                 if(anchor&&!missing){await this.focusComment(state,version,focus,data);if(!this.valid(state)||version!==state.version)return;}
                 if(missing||(focus?.commentId&&!anchor))state.status.textContent='目标评论已不可用，已显示当前讨论。';
             } catch(error) {if(version===state.version)this.showError(state,error);}
             finally {if(this.valid(state)&&version===state.version){state.loading=false;this.updateComposer(state);}}
         }
+        // How the viewer stands here. Where nobody can write any more the note says so.
+        standing(state){return state.me.muted?'你已被禁言，可浏览评论和删除自己的评论。':state.channel==='private'?'':'以 '+state.me.author.name+' 的身份发言';}
         updateComposer(state) {
             const length=Array.from(state.input.value.trim()).length;
             state.counter.textContent=length+' / 2000';
@@ -515,6 +569,7 @@
         applyFocus(state,focus) {
             const scope=focus.scope==='episode'&&state.item.Type==='Episode'?'episode':'work';
             this.selectContext(state,focus.channel||state.channel,scope);
+            if(focus.channel)state.channelResolved=true;
             state.reply=null;state.dialog.replaceChildren();state.scope=scope;state.focus=focus;
         }
         async resumeFocus(state) {
@@ -615,7 +670,7 @@
                     state.rootIds.add(comment.id);
                     state.list.appendChild(this.card(state,comment));
                 }
-                if(!state.rootIds.size)state.list.appendChild(node('p','暂无评论，来聊聊这部作品吧。','tc-empty tc-muted'));
+                if(!state.rootIds.size)state.list.appendChild(node('p',state.channel==='private'?'暂无评论。':'暂无评论，来聊聊这部作品吧。','tc-empty tc-muted'));
             };
             // The same page again: with a comment more or less the others make room, a new reply rises in its place.
             const cards=()=>[...state.list.querySelectorAll('[data-comment-id]')],known=new Set(cards().map(card=>card.dataset.commentId));
@@ -642,7 +697,7 @@
                 if(!this.valid(state)||version!==state.version)return;
                 page.index=index;page.entries[index]=entry;page.entries.length=index+1;
                 this.renderRoots(state,data,true);
-                state.status.textContent=state.me.muted?'你已被禁言，可浏览评论和删除自己的评论。':'以 '+state.me.author.name+' 的身份发言';
+                state.status.textContent=this.standing(state);
                 state.list.scrollIntoView({block:'start',behavior:'smooth'});
             }catch(error){if(version===state.version)this.showError(state,error);}
             finally {if(this.valid(state)&&version===state.version){state.loading=false;this.updateComposer(state);}}
