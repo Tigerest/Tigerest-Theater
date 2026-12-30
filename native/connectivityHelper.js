@@ -31,7 +31,7 @@ window.jmpCheckServerConnectivity = (() => {
                 reject(new Error('Connection cancelled'));
             });
 
-            // trouble: why asking again later may help. The phone only says whether nobody answered; the iPad says nothing.
+            // trouble: why asking again later may help. The phone says 'no-answer' or 'offline'; the iPad says nothing.
             let handler = (resultUrl, success, resolvedUrl, errorMessage, trouble) => {
                 if (resultUrl === url && !controller.signal.aborted) {
                     window.api.system.serverConnectivityResult.disconnect(handler);

@@ -16,7 +16,7 @@ val sharedKotlin = listOf("is/xyz/mpv/MPVLib.kt") + listOf(
     "DanmakuRepository", "DanmakuRequestGeneration", "DanmakuTimeline", "DanmakuUser", "DiagnosticsLog", "EpisodeQueue",
     "ExternalSubtitles", "IntroSkip", "MpvSurface", "PlaybackContract", "PlaybackController", "PlaybackState", "PlayerAccent",
     "PrivateDanmakuConfiguration", "Repeats", "ScreenAwake", "ServerAddress", "ServerCheck", "SessionClock", "SettingsPolicy", "SettingsStore",
-    "SharedDanmakuMapping", "SmallWindow", "SoundFocus", "StartCurtain", "SubtitleOverlay", "TemporaryPlaybackSpeed", "VideoSurfaceGate", "WaitWords",
+    "SharedDanmakuMapping", "SmallWindow", "SoundFocus", "StartCurtain", "SubtitleOverlay", "TemporaryPlaybackSpeed", "VideoSurfaceGate", "WaitFigure", "WaitWords",
 ).map { "top/tigerest/theater/$it.kt" }
 val phone = rootProject.layout.projectDirectory.dir("app/src/main")
 val sharedSources = tasks.register<Sync>("syncSharedKotlin") {
@@ -25,13 +25,13 @@ val sharedSources = tasks.register<Sync>("syncSharedKotlin") {
     doLast { sharedKotlin.forEach { check(destinationDir.resolve(it).isFile) { "Shared file is gone: $it" } } }
 }
 val sharedPictures = tasks.register<Sync>("syncSharedPictures") {
-    from(phone.dir("res")) { include("drawable/start_*.xml") }
+    from(phone.dir("res")) { include("drawable/start_*.xml", "raw/wait_*.webp") }
     into(layout.buildDirectory.dir("shared/res"))
 }
 val sharedAssets = tasks.register<Sync>("syncSharedAssets") {
     from(rootProject.file("../resources/settings/settings_description.json")) { into("shared") }
     from(rootProject.file("../native/librarySearchData.js")) { into("shared") }
-    from(rootProject.file("../native/home-art")) { include("*.png", "*.jpg", "*.webp", "wait/*.png"); into("shared/home-art") }
+    from(rootProject.file("../native/home-art")) { include("*.png", "*.jpg", "*.webp"); into("shared/home-art") }
     from(phone.dir("assets/licenses")) { exclude("Qt*", "OpenSSL*", "NOTICE.txt"); into("licenses") }
     into(layout.buildDirectory.dir("shared/assets"))
 }

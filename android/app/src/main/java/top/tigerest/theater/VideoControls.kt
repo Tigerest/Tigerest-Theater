@@ -271,7 +271,8 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         showUnlock()
         applySafeInsets(safeInsets)
     }
-    fun hasNextEpisode() = episodeQueue().nextId != null
+    fun hasNextEpisode() = nextEpisode() != null
+    fun nextEpisode() = episodeQueue().nextId
     fun skip(delta: Long) { val duration = player.dispatch("getDuration",JSONArray()) as Long; player.dispatch("seekTo",JSONArray().put((player.state.positionMs+delta).coerceIn(0,duration.coerceAtLeast(0)))) }
     // The player's menus, newest last: the small window would show one that is open.
     private val menus = mutableListOf<AlertDialog>()

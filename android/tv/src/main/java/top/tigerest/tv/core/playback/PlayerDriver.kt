@@ -89,6 +89,8 @@ class PlayerDriver(
     val shelf = Shelf()
     private val offer = NextOffer()
     var offered = NextOffer.NOTHING; private set
+    /** What is there or on its way is the episode after the last one. */
+    var follows = false; private set
     /** One line for the viewer, once. */
     var say: (String) -> Unit = {}
     private val watchdog = Watchdog()
@@ -101,8 +103,8 @@ class PlayerDriver(
     // Which film
 
     /** Ends what plays and opens [next]: from [start] in seconds, or from where it was left (null). */
-    fun open(next: JSONObject, start: Double? = null, play: Boolean = true, sourceId: String? = null) {
-        end("next")
+    fun open(next: JSONObject, start: Double? = null, play: Boolean = true, sourceId: String? = null, follows: Boolean = false) {
+        end("next"); this.follows = follows
         item = withPlace(next); offer.reset(); offered = NextOffer.NOTHING
         stage = Stage.Opening(start, play, sourceId)
         shelf.prepare(item)
@@ -173,8 +175,8 @@ class PlayerDriver(
     fun neighbour(offset: Int): JSONObject? = Season.neighbour(shelf.row(item), item.itemId, offset)?.let(::withPlace)
     /** Another episode by the viewer's hand: from where it was left. */
     fun choose(episode: JSONObject) { if (episode.itemId != item.itemId) open(episode) else if (stage is Stage.Failed) retry() }
-    fun step(offset: Int): Boolean { val next = neighbour(offset) ?: return false; open(next); return true }
-    fun takeOffer() { val next = neighbour(1) ?: return; open(next, 0.0.takeIf { withPlace(next).played }) }
+    fun step(offset: Int): Boolean { val next = neighbour(offset) ?: return false; open(next, follows = offset == 1); return true }
+    fun takeOffer() { val next = neighbour(1) ?: return; open(next, 0.0.takeIf { withPlace(next).played }, follows = true) }
     fun refuseOffer() { offer.dismiss(); offered = NextOffer.NOTHING; if (stage == Stage.Over) finishVisit() else changed() }
     private fun finishVisit() { leave(); changed() }
 

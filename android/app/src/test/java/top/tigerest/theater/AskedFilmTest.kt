@@ -12,7 +12,7 @@ class AskedFilmTest {
         assertTrue(film.loaded(6300)); assertFalse(film.waiting(6300))
     }
     @Test fun oneThatNeverComesIsNotWaitedForForEver() {
-        film.asked(0); assertTrue(film.waiting(AskedFilm.LIMIT_MS - 1)); assertFalse(film.waiting(AskedFilm.LIMIT_MS))
+        film.asked(0); assertTrue(film.waiting(AskedFilm.LIMIT_MS - 1)); assertFalse(film.waiting(AskedFilm.LIMIT_MS)); assertEquals("the same limit on every client", 75_000, AskedFilm.LIMIT_MS)
         film.asked(100_000); film.cancelled(); assertFalse(film.waiting(100_000)); assertTrue("a page may load without asking", film.loaded(100_001))
     }
     @Test fun aFilmGivenUpDoesNotOpenWhenTheServerAnswersAtLast() {
@@ -42,8 +42,29 @@ class AskedFilmTest {
         film.next(2000, AskedFilm.NEXT_MS); film.asked(2500); assertTrue(film.waiting(9000))
     }
     @Test fun anEpisodeChosenInMidFilmTakesItsPlaceUntilThatHasStopped() {
-        film.next(0, AskedFilm.CHOSEN_MS, replaces = true); assertTrue(film.replaces); film.stopped(); assertFalse(film.replaces); assertTrue(film.waiting(100))
+        film.next(0, AskedFilm.CHOSEN_MS, replaces = true); assertTrue(film.replaces); film.stopped(50); assertFalse(film.replaces); assertTrue(film.waiting(100))
         film.next(5000, AskedFilm.CHOSEN_MS, replaces = true); film.decline(5100); assertFalse(film.replaces)
+    }
+    @Test fun aServerThatNeverAnswersIsToldOfOnceAndItsFilmDoesNotOpenAnyMore() {
+        val limit = AskedFilm.LIMIT_MS
+        film.asked(0); assertFalse(film.unanswered(limit - 1)); assertTrue(film.unanswered(limit)); assertFalse("once", film.unanswered(limit + 1)); assertFalse(film.waiting(limit + 1))
+        // The answer comes after all: a session, the player's own word, the load.
+        film.sessionBegins(); film.asked(limit + 500); assertFalse(film.waiting(limit + 500)); assertFalse(film.loaded(limit + 600)); film.sessionEnds()
+        film.asked(200_000); assertTrue("another press", film.waiting(200_000)); assertTrue(film.loaded(200_100)); assertFalse("it came", film.unanswered(900_000))
+        film.asked(1_000_000); film.decline(1_001_000); assertFalse("the viewer left", film.unanswered(1_100_000))
+        film.asked(2_000_000); film.cancelled(); assertFalse("the page called it off", film.unanswered(2_100_000))
+    }
+    @Test fun aNextEpisodeThatDoesNotFollowIsNoSilentServer() {
+        film.next(0, AskedFilm.NEXT_MS); assertFalse(film.unanswered(5000))
+        // Asked for beside a film that went on: when that ends much later, nothing is told.
+        film.asked(10_000); film.stopped(500_000); assertFalse(film.unanswered(500_000))
+        film.asked(600_000); film.stopped(600_100); assertTrue("still waited for", film.waiting(600_100)); assertTrue(film.unanswered(600_000 + AskedFilm.LIMIT_MS))
+    }
+    @Test fun onlyTheEpisodeAfterTheLastOneFollows() {
+        assertFalse(film.follows); film.asked(0); assertFalse(film.follows); film.asked(10, follows = true); assertTrue(film.follows); film.loaded(20)
+        film.asked(1000); assertFalse("a film from the page", film.follows)
+        film.next(5000, AskedFilm.NEXT_MS); assertTrue(film.follows); film.asked(5500); assertTrue("the page does not know better", film.follows); film.loaded(5600)
+        film.next(9000, AskedFilm.CHOSEN_MS, replaces = true, follows = false); assertFalse("any episode of the list", film.follows)
     }
 }
 

@@ -116,7 +116,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
         notice = context.label(size = 14, lines = 4).apply { background = round(0xF0262D3A.toInt(), dp(12).toFloat()); setPadding(dp(18), dp(10), dp(18), dp(10)); visible(false) }
         skip = TvButton(context, "跳过片头", primary = true) { player.skipIntro(); touched() }.apply { visible(false) }
         card = NextCard(context) { driver.takeOffer() }.apply { visible(false) }
-        bar = PlayerBar(context, ::control).apply { visible(false) }
+        bar = PlayerBar(context, ::control).apply { visible(false); addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ -> if (isShown) curtain.below(bottom - top) } }
         panel = SidePanel(context) { touched(); if (driver.stage == PlayerDriver.Stage.Closed) render() else { layout(); if (message.visibility == View.VISIBLE) message.focusReport() } }
         message = MessageBox(context)
         panels = PlayerPanels(panel, driver, engine, server, settings, danmaku, display, scope, ::say, ::report)
@@ -228,7 +228,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
             bar.word(Control.PLAY, if (driver.paused) "播放" else "暂停"); bar.word(Control.SPEED, engine.rate.let { if (kotlin.math.abs(it - 1) < .01) "倍速" else PlayerPanels.speedText(it) }); line()
         }
         val fresh = barShown && bar.visibility != View.VISIBLE
-        bar.visible(barShown)
+        bar.visible(barShown); if (!barShown) curtain.below(0) else if (!fresh) curtain.below(bar.height)
         val offer = driver.offered.kind == NextOffer.Kind.NEAR_END && !panel.open && !talking
         if (offer) driver.neighbour(1)?.let { next ->
             card.show(label(next), driver.offered.seconds)
@@ -284,7 +284,7 @@ class PlayerScreen(host: Host, private val request: PlayRequest) : Screen(host) 
         show(words.takeIf { !opening })
         val dark = curtain.waiting
         if (opening) {
-            curtain.dark(film?.let { player.loadSpeed() }, words?.note)
+            curtain.dark(film?.let { player.loadSpeed() }, words?.note, driver.follows)
             // The player lets go of the last picture at once: there is little left of it to fade.
             if (!dark && pictured) curtain.hurry(LAST_PICTURE_MS)
             pictured = false

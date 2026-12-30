@@ -199,7 +199,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
             model.player.smallWindowChanged = { updateSmallWindow(); updateScreenAwake() }
             model.player.visible = { shown ->
                 rotationHandler.removeCallbacks(closeSmallWindow)
-                if(!videoPlaying) { asked.stopped(); if(!small && model.player.finished && controls.hasNextEpisode() && !asked.waiting(now())) asked.next(now(),AskedFilm.NEXT_MS) }
+                if(!videoPlaying) { asked.stopped(now()); if(!small && model.player.finished && controls.hasNextEpisode() && !asked.waiting(now())) asked.next(now(),AskedFilm.NEXT_MS) }
                 // Between two episodes the screen stays dark.
                 val next = !shown && !videoPlaying && !small && asked.waiting(now())
                 // A small window stays black until the next episode; the page behind it is no use at that size.
@@ -287,7 +287,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
     }
     private var pageToldOfInput = -60000L
     fun input(action: String) { bridge.emit("input","hostInput",JSONArray().put(JSONArray().put(action))) }
-    fun selectPlaylistItem(id: String) { asked.next(now(),AskedFilm.CHOSEN_MS,replaces = true); startSign(); bridge.emit("input","playlistItemRequested",JSONArray().put(id)) }
+    fun selectPlaylistItem(id: String) { asked.next(now(),AskedFilm.CHOSEN_MS,replaces = true,follows = id == controls.nextEpisode()); startSign(); bridge.emit("input","playlistItemRequested",JSONArray().put(id)) }
     fun bitrate(value: Long) { bridge.emit("player","streamingBitrateRequested",JSONArray().put(value)) }
     /**
      * A sound track of the server's list: its number there, and mpv's for it in the file. The page switches it, so
@@ -384,9 +384,9 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
 
     /** What stands on the black, for the diagnostics. */
     fun startWords() = if(starting) sign.words() else ""
-    /** The page's word: a film comes, or does not come after all. */
-    fun expectPlayback(coming: Boolean) {
-        if(coming) { if(!videoPlaying) pictured = ""; asked.asked(now()) } else asked.cancelled()
+    /** The page's word: a film comes, or does not come after all. [follows]: it is the episode after the last one. */
+    fun expectPlayback(coming: Boolean,follows: Boolean) {
+        if(coming) { if(!videoPlaying) pictured = ""; asked.asked(now(),follows) } else asked.cancelled()
         startSign()
     }
     /** The page loads a film. False when the viewer has gone back meanwhile. */
@@ -397,6 +397,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
         rotationHandler.removeCallbacks(lookAgain)
         val time = now(); val state = model.player.state; val film = videoPlaying; val id = if(film) model.player.currentItem().optString("Id") else ""
         if(film && !state.opening) pictured = id
+        if(!film && asked.unanswered(time)) notify(WaitWords.UNANSWERED)
         val coming = asked.waiting(time) && (!film || asked.replaces)
         val opening = film && playerShown && state.opening && (id.isEmpty() || id != pictured)
         val wait = coming || opening || small && playerShown && !film
@@ -404,7 +405,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
         else if(wait) {
             val note = startNotes.note(time,if(coming || !film) StartWords.Step.SERVER else if(model.player.fileOpen) StartWords.Step.PICTURE else StartWords.Step.FILE,model.player::dry)
             if(!curtain.waiting) { pageSize = root.width to root.height; controls.darken(); if(!small) windowBars(false) }
-            curtain.dark(if(opening && !coming) model.player.loadSpeed() else null,if(small) null else note)
+            curtain.dark(if(opening && !coming) model.player.loadSpeed() else null,if(small) null else note,asked.follows)
             rotationHandler.postDelayed(lookAgain,LOOK_MS)
         }
         // The film is loaded this moment, and the player is about to be shown.

@@ -38,10 +38,15 @@ class WaitWordsTest {
         for (text in texts(table) - table.getString("about")) {
             assertTrue(text, text.count { it == '~' } <= 1); assertFalse(text, "主人" in text || '～' in text); assertTrue("no emoji: $text", text.none { it.isSurrogate() })
         }
-        assertEquals("a picture for each", 6, WaitWords.OPENING.size)
+        assertTrue("the desktop says the same", "'${WaitWords.UNANSWERED}'" in File("../../native/mpvVideoPlayer.js").readText())
+        assertEquals("a picture for each", WaitWords.OPENING.size, WaitFigure.OPENING.toSet().size); assertTrue("she who runs", WaitFigure.NEXT in WaitFigure.OPENING)
+    }
+    @Test fun theFigureLeavesRoomForTheWords() {
+        fun high(dp: Int) = WaitFigure.height(dp * 2, 2f) / 2
+        assertEquals("television", 162, high(540)); assertEquals("a phone on its side", 140, high(411)); assertEquals("a phone upright", 270, high(900)); assertEquals("half a screen", 115, high(320)); assertEquals("a small window", 72, high(200)); assertEquals("too small to be seen", 0, high(140))
     }
     @Test fun everyStartHasTheNextLineAndTheFirstIsAnyOfThem() {
-        val turn = InTurn(6, 4); assertEquals(listOf(4, 5, 0, 1, 2, 3, 4), List(7) { turn.next() })
+        val turn = InTurn(6, 4); assertEquals(listOf(4, 5, 0, 1, 2, 3, 4), List(7) { assertEquals(turn.coming, turn.coming); turn.next() })
         assertTrue((1..200).map { InTurn(6).next() }.toSet() == (0..5).toSet())
     }
 }

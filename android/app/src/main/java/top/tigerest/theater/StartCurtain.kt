@@ -16,11 +16,13 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** What stands on the black: a small ring of dots, a line of 妹抖酱's, how fast the film comes, and what is waited for when it takes long. */
+/** What stands on the black: 妹抖酱 with a line of hers, how fast the film comes, and what is waited for when it takes long. Where she has no room or her picture cannot be read there is a small ring of dots. */
 @SuppressLint("ViewConstructor")
 class StartSign(context: Context, private val line: TextView, private val speed: TextView, private val note: TextView, size: Int, gap: Int) : LinearLayout(context) {
-    /** Which of [WaitWords.OPENING] this start has; the picture that belongs to it goes by the same number. */
-    var opening = 0; private set
+    private val figure = WaitFigure(context)
+    /** Her picture could not be read. */
+    private var alone = false
+    private val ofDots = size
     private val ring = context.getDrawable(R.drawable.start_dots) as AnimatedVectorDrawable
     // One that was never started: a started one is back at its first moment, which is dark, when it stands still.
     private val stillRing = context.getDrawable(R.drawable.start_dots)!!
@@ -30,7 +32,7 @@ class StartSign(context: Context, private val line: TextView, private val speed:
     var there = false; private set
     init {
         orientation = VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-        addView(dots, LayoutParams(size, size)); addView(words, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        addView(figure, LayoutParams(0, 0)); addView(dots, LayoutParams(size, size)); addView(words, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         for (view in listOf(line, speed, note)) {
             view.gravity = Gravity.CENTER; view.breakStrategy = Layout.BREAK_STRATEGY_BALANCED
             words.addView(view, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = if (view === speed) gap / 2 else gap })
@@ -39,10 +41,26 @@ class StartSign(context: Context, private val line: TextView, private val speed:
         // Its place is kept from the start. Another number every second is nothing to be read out.
         speed.visibility = INVISIBLE; speed.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         note.visibility = GONE; note.accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
+        figure.prepare(WaitFigure.OPENING[turn.coming])
+    }
+    /** As high as the screen or the window allows, and the dots only where she is not. */
+    override fun onMeasure(width: Int, height: Int) {
+        val high = if (alone) 0 else WaitFigure.height(MeasureSpec.getSize(height), resources.displayMetrics.density)
+        figure.layoutParams.let { it.width = high; it.height = high }
+        dots.layoutParams.let { val round = if (high > 0) 0 else ofDots; it.width = round; it.height = round }
+        super.onMeasure(width, height)
     }
     override fun hasOverlappingRendering() = false
-    /** All that is there already stays where it is when the note comes below it. */
-    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) { super.onLayout(changed, left, top, right, bottom); translationY = if (note.visibility == GONE) 0f else (words.height - speed.bottom) / 2f }
+    private var taken = 0; private var rising: ValueAnimator? = null
+    /** All that is there already stays where it is when the note comes below it, and moves up for what else is there below. */
+    private fun place() = (if (note.visibility == GONE) 0f else (words.height - speed.bottom) / 2f) - minOf(taken / 2f, maxOf(top, 0).toFloat())
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) { super.onLayout(changed, left, top, right, bottom); rising?.cancel(); translationY = place() }
+    /** So much at the lower end is taken by the controls. */
+    fun below(height: Int) {
+        if (taken == height) return
+        taken = height; rising?.cancel()
+        if (!there) translationY = place() else rising = ValueAnimator.ofFloat(translationY, place()).apply { duration = WORDS_MS; addUpdateListener { translationY = it.animatedValue as Float }; start() }
+    }
     fun colour(accent: Int) { ring.setTint(accent); stillRing.setTint(accent) }
     /** Laid out again only when the words are others. */
     fun say(rate: String?, more: String?) {
@@ -54,17 +72,18 @@ class StartSign(context: Context, private val line: TextView, private val speed:
         val shown = if (more.isNullOrEmpty()) GONE else VISIBLE; if (note.visibility != shown) note.visibility = shown
     }
     fun words() = listOf(line, speed, note).filter { it.visibility == VISIBLE && it.text.isNotEmpty() }.joinToString("\n") { it.text }
-    /** Comes with the black and the next line, the dots by themselves; without [moves] they stand still. */
-    fun appear(moves: Boolean) {
-        opening = turn.next(); line.text = WaitWords.OPENING[opening]
+    /** Comes with the black and the next line, or with that of an episode that follows another ([next]); without [moves] all of it stands still. */
+    fun appear(moves: Boolean, next: Boolean) {
+        val opening = if (next) -1 else turn.next(); line.text = if (next) WaitWords.NEXT else WaitWords.OPENING[opening]
         there = true; animate().cancel(); alpha = 1f; visibility = VISIBLE; ring.reset(); words.animate().cancel()
         dots.background = if (moves) ring else stillRing
+        figure.appear(if (next) WaitFigure.NEXT else WaitFigure.OPENING[opening], moves) { if (alone == it) { alone = !it; requestLayout() } }
         if (!moves) { words.alpha = 1f; return }
         ring.start(); words.alpha = .4f; words.animate().alpha(1f).setDuration(WORDS_MS).setInterpolator(EVEN).start()
     }
     fun leave(ms: Long) {
         there = false; animate().cancel()
-        val gone = { alpha = 0f; visibility = INVISIBLE; ring.stop(); words.animate().cancel() }
+        val gone = { alpha = 0f; visibility = INVISIBLE; ring.stop(); words.animate().cancel(); figure.stop(); figure.prepare(WaitFigure.OPENING[turn.coming]) }
         if (ms <= 0 || visibility != VISIBLE) gone() else animate().alpha(0f).setDuration(ms).setInterpolator(EVEN).withEndAction(gone).start()
     }
     /** The words are there at once and clear sooner than the black: the thread that shows them may have to wait for the player after that. */
@@ -97,7 +116,7 @@ class StartCurtain(context: Context, private val sign: StartSign? = null) : Fram
     var covered: () -> Unit = {}
     /** The last of the black is gone. */
     var cleared: () -> Unit = {}
-    private var telling = false
+    private var telling = false; private var follows = false
     private fun now() = SystemClock.elapsedRealtime()
 
     init {
@@ -117,8 +136,14 @@ class StartCurtain(context: Context, private val sign: StartSign? = null) : Fram
         return if (!on) 0f else when (moving) { null -> black.alpha; falling -> passed; else -> 1 - passed }
     }
 
-    /** A film is waited for; how fast it comes, when that is known, and what there is to say of a wait that takes long. */
-    fun dark(speed: String?, more: String? = null) { sign?.say(speed, more); if (!waiting) { telling = true; act(state::asked) } }
+    /** A film is waited for; how fast it comes, when that is known, and what there is to say of a wait that takes long. [next]: it is the episode after the one that was there. */
+    fun dark(speed: String?, more: String? = null, next: Boolean = false) {
+        sign?.say(speed, more); val before = follows; follows = next
+        // Another one was chosen before the first had a picture: its line and its picture take the place of the others.
+        if (!waiting) { telling = true; act(state::asked) } else if (next != before) sign?.appear(ValueAnimator.areAnimatorsEnabled(), next)
+    }
+    /** The controls take so much of the lower end while they are shown. */
+    fun below(height: Int) { sign?.below(height) }
     fun hurry(ms: Long) = act { state.hurry(it, ms) }
     fun picture() = act(state::picture)
     fun over() = act(state::over)
@@ -132,7 +157,7 @@ class StartCurtain(context: Context, private val sign: StartSign? = null) : Fram
         main.removeCallbacks(guard); black.animate().cancel(); visibility = VISIBLE
         if (!waiting || full) tell()
         if (moving != null) { black.alpha = reached; stopAlone() }
-        if (move.sign == 0f) sign?.leave(move.signMs) else if (sign?.there == false) sign.appear(move.signMs > 0)
+        if (move.sign == 0f) sign?.leave(move.signMs) else if (sign?.there == false) sign.appear(move.signMs > 0, follows)
         if (move.ms <= 0) { black.alpha = move.black; after() }
         else if (reached == 0f && move.black == 1f && move.ms == BlackStart.DARKEN_MS) moveAlone(falling, move.ms)
         else if (reached == 1f && move.black == 0f && move.ms == BlackStart.REVEAL_MS) moveAlone(rising, move.ms)

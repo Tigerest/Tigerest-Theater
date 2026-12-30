@@ -13,7 +13,7 @@ tv, url = Tv(sys.argv[1]), sys.argv[2].rstrip('/')
 def server(**state): urllib.request.build_opener(urllib.request.ProxyHandler({})).open(url + '/_set?' + '&'.join(f'{k}={v}' for k, v in state.items()), timeout=10).read()
 # The words all clients share: a line for every start, and below it what is waited for.
 texts = json.loads((pathlib.Path(__file__).resolve().parents[2] / 'tests/fixtures/wait-words.json').read_text('utf-8'))
-def sign(words=None): return [w for w in words or tv.words() if w in texts['opening']]
+def sign(words=None): return [w for w in words or tv.words() if w in texts['opening'] or w == texts['moving']['next']]
 def waits(key): return texts['soon'][key] + '\n' + texts['leave'].replace('{leave}', texts['leaveWays']['television'])
 def until(test, what, seconds=12):
     end = time.time() + seconds
@@ -33,9 +33,9 @@ def refused():
     server(fail='PlaybackInfo'); tv.keys('OK'); until(lambda words: '无法继续播放' in words, 'the failure is told'); assert not sign(); tv.keys('BACK')
 def next_before_the_picture():
     """The film is open and has no picture yet; the next one begins in the black of this one."""
-    server(stall=300000); tv.keys('OK', '6s'); line = texts['opening'].index(sign()[0]); server(slow=5); tv.keys('NEXT', '1s')
-    # It is another start, with the next line, and that one stays.
-    for _ in range(3): words = tv.words(); assert sign(words) == [texts['opening'][(line + 1) % len(texts['opening'])]], (line, words); time.sleep(1)
+    server(stall=300000); tv.keys('OK', '6s'); assert sign() in [[line] for line in texts['opening']]; server(slow=5); tv.keys('NEXT', '1s')
+    # It is another start, with the line of an episode that follows another, and that one stays.
+    for _ in range(3): words = tv.words(); assert sign(words) == [texts['moving']['next']], words; time.sleep(1)
     server(slow=0, stall=0); until(lambda words: not sign(words) and '暂停' not in words, 'the picture of the next one'); tv.keys('BACK')
 
 if __name__ == '__main__':

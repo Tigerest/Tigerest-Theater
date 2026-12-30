@@ -187,5 +187,10 @@ class PlayerDriverTest {
         driver.open(episode(1)); pass(0); assertTrue(chosen.isEmpty()); opened(); assertEquals(listOf(3), chosen)
         driver.subtitle(driver.film!!.playback.subtitles[1]); driver.step(1); pass(0); chosen.clear(); opened(); assertTrue("a separate file is asked for once", chosen.isEmpty())
     }
+    @Test fun `only the episode after the last one follows`() = run {
+        driver.open(episode(1)); pass(0); opened(); assertFalse(driver.follows)
+        driver.step(1); assertTrue("at once, for the black says it", driver.follows); pass(0); opened(); assertTrue(driver.follows)
+        driver.step(-1); assertFalse(driver.follows); pass(0); opened(); driver.open(episode(3)); assertFalse("chosen in the list", driver.follows)
+    }
     @Test fun `a film has no neighbours`() = run { driver.open(JSONObject().put("Id", "m1").put("Type", "Movie")); pass(0); opened(); assertNull(driver.neighbour(1)); assertFalse(driver.step(1)); assertFalse(driver.shelf.loading) }
 }

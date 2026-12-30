@@ -55,7 +55,7 @@ class BridgeDispatcher(private val activity: MainActivity, private val settings:
     }
     private fun call(component: String, method: String, args: JSONArray, fromAssets: Boolean): Any? = when(component) {
         "player" -> when {
-            method == "expectPlayback" -> { activity.expectPlayback(args.getBoolean(0)); true }
+            method == "expectPlayback" -> { activity.expectPlayback(args.getBoolean(0),args.optBoolean(1)); true }
             // Whoever has gone back while the server was asked does not want the film any more. The page hears of it as of any stop.
             // A video behind a page is not that film.
             method == "load" && PlaybackContract.isVideo(args.optJSONObject(2)?.optString("type","video") ?: "video") && args.optJSONObject(2)?.optBoolean("background") != true && !activity.filmLoads() ->

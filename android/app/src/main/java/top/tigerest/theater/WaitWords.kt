@@ -42,10 +42,12 @@ object WaitWords {
     const val JUMP = "妹抖酱正在翻这一段，保证不剧透~"
     const val DATA = "影片送得有点慢，妹抖酱在后面悄悄推~"
 
+    /** It takes the place of the opening line when an episode follows another. */
+    const val NEXT = "下一集马上端来，妹抖酱早有准备~"
+
     // In mid-film.
     const val JUMPING = "正在跳过去，抓稳啦~"
     fun buffering(percent: Int? = null) = if (percent == null) "正在缓冲，妹抖酱在想办法~" else "正在缓冲 $percent%，妹抖酱在想办法~"
-    const val NEXT = "下一集马上端来，妹抖酱早有准备~"
     const val SUBTITLE = "妹抖酱正在翻找字幕~"
 
     // After a long time: what may be the matter, and what to do.
@@ -55,10 +57,14 @@ object WaitWords {
     const val LONG_PICTURE = "第一个画面还没有出来，这台设备解码这部影片可能很吃力"
     const val LONG_PICTURE_DRY = "画面的数据来得很慢，请检查一下网络和服务器"
     const val LONG_DATA = "数据来得很慢，请检查一下网络和服务器"
+    /** The black has ended without a film: a failure, in plain words. */
+    const val UNANSWERED = "服务器一直没有回应，请稍后再试"
 }
 
 /** One after the other, round and round. It begins anywhere: whoever watches one film an evening is not always told the same. */
 class InTurn(private val size: Int, first: Int = Random.nextInt(size)) {
     private var next = first
+    /** What [next] says when it is asked. */
+    val coming get() = next
     fun next(): Int = next.also { next = (it + 1) % size }
 }

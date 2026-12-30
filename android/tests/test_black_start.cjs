@@ -43,6 +43,10 @@ require('./media_fixture.cjs')(async({c,url})=>{
   async early(){await press('film.mp4',{wait:2500});await delay(120);back();await until(away,'the page is back',1500);await delay(3000);assert.equal((await info()).active,false);},
   async broken(){await press('broken.mp4');await until(d=>d.start.waiting,'dark at the press',2000);await until(away,'the page is back');await delay(400);},
   async lost(){await c.evaluate(`api.player.expectPlayback(true)`);await until(d=>d.start.darkness===1,'dark');await c.evaluate(`api.player.expectPlayback(false)`);await until(away,'the page is back',1500);},
+  // A server that never answers: after 75 seconds the page is back, and the film does not open any more. Only when it is named, for it takes its time.
+  async silent(){if(!only?.includes('silent'))return;const from=Date.now();await press('film.mp4',{wait:79000});await until(d=>d.start.darkness===1,'dark');await delay(70000);assert.equal((await info()).start.waiting,true,'still waited for');
+   await until(away,'the page is back',9000);const took=Date.now()-from;assert.ok(took>74000&&took<78500,'after 75 s, not '+took);
+   for(let i=0;i<50;i++){const d=await info();assert.ok(!d.videoVisible&&!d.start.waiting,'nothing opens any more');await delay(100);}await press('film.mp4');await until(plays,'another press plays');},
   async jump(){await press('film.mp4');await until(plays,'the picture comes');await c.evaluate('api.player.seekTo(12000)');for(let i=0;i<25;i++){assert.equal((await info()).start.waiting,false,'no black in mid-film');await delay(80);}},
   async quality(){await press('film.mp4',{id:'one'});await until(plays,'the picture comes');await delay(600);await press('film.mp4?low',{id:'one',ask:false,at:5});let dark=false;for(let i=0;i<40;i++){dark||=(await info()).start.waiting;await delay(60);}assert.equal(dark,false,'another quality needs no black');await until(plays,'it goes on');},
   // One ends, the page asks for the next.
