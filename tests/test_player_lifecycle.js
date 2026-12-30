@@ -1444,6 +1444,16 @@ async function main() {
     // A button of a remote is for the black, the one that ended it too; with the picture there the page has it again.
     now = 1e9;
     assert.strictEqual(TigerestStart.takesInput(), false);
+    // The page's own ring is hidden with the click, before the player has said anything, and comes back with the page.
+    const root = new Set(), head = [];
+    Object.assign(context.document, {head: {appendChild: node => head.push(node)}, documentElement: {classList: {toggle: (name, on) => on ? root.add(name) : root.delete(name)}}});
+    TigerestStart.click();
+    TigerestStart.click();
+    assert.deepStrictEqual([[...root], head.length], [['tigerest-starting'], 1]);
+    assert.match(head[0].textContent, /\.tigerest-starting \.docspinner/);
+    player.startBlackChanged.emit(false, 200);
+    assert.strictEqual(root.size, 0);
+    now += 1000;
     player.startBlackChanged.emit(true, 350);
     assert.strictEqual(TigerestStart.takesInput(), true);
     player.startBlackChanged.emit(false, 200);

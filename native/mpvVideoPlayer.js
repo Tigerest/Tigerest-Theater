@@ -159,7 +159,16 @@
     const start = window.TigerestStart = (() => {
         const DIALOG = '.dialogContainer,dialog,.MuiModal-root,[role="dialog"],[role="alertdialog"]';
         let film = {}, left = null, heard = null, watch = null;
-        let black = false, over = -Infinity, shown = false;
+        let black = false, over = -Infinity, shown = false, style = null;
+        // The page's own ring (Emby and Jellyfin have the same) would turn beside this one until the page is dark.
+        function hideRing(on) {
+            if (on && !style && document.head) {
+                style = document.createElement('style');
+                style.textContent = 'html.tigerest-starting .docspinner { visibility: hidden !important; }';
+                document.head.appendChild(style);
+            }
+            document.documentElement?.classList.toggle('tigerest-starting', on);
+        }
         function tell(coming) {
             const player = window.api?.player;
             if (typeof player?.expectPlayback !== 'function') return false;
@@ -173,9 +182,10 @@
                     if (film.begun) player.stop();
                     else left = film;
                 });
-                player.startBlackChanged?.connect(on => { black = Boolean(on); if (!black) over = Date.now(); });
+                player.startBlackChanged?.connect(on => { black = Boolean(on); if (!black) over = Date.now(); hideRing(black); });
                 player.windowVisible?.connect(visible => { shown = Boolean(visible); });
             }
+            hideRing(coming);
             player.expectPlayback(coming);
             // A question or an error of the page about the film has to be seen. Once mpv has it, this ends nothing.
             if (coming && typeof MutationObserver === 'function' && document.body) {
