@@ -715,6 +715,8 @@ Window
         nativePages.pageLeaving();
         // Who asked the server for a film is gone.
         components.player.expectPlayback(false);
+        // The server just chosen has been asked already, and goes back to the chooser when its page fails.
+        addressPage.started(web.serverSelection ? "" : loadingInfo.url);
         console.log("WebEngineLoadRequest starting: " + loadingInfo.url);
       }
       else if (loadingInfo.status == WebEngineView.LoadSucceededStatus)
@@ -724,6 +726,7 @@ Window
       else if (loadingInfo.status == WebEngineView.LoadStoppedStatus)
       {
         errorLabel.alone = false
+        addressPage.left();
         nativePages.pageStayed();
       }
       else if (loadingInfo.status == WebEngineView.LoadFailedStatus)
@@ -733,11 +736,15 @@ Window
         if (loadingInfo.errorCode === 0) {
           if (web.processEnded)
             return;
+          addressPage.left();
           unsureLoad.asked = 0
           unsureLoad.start()
         }
-        else
+        else {
+          if (!web.serverSelection)
+            addressPage.failed(loadingInfo.url, loadingInfo.errorCode);
           web.failed(loadingInfo.errorString + " [" + loadingInfo.errorCode + "]");
+        }
       }
     }
 
@@ -752,6 +759,7 @@ Window
         web.serverSelection = null;
         web.history.clear();
       }
+      addressPage.loaded();
       console.log("WebEngineLoadRequest success: " + address);
       // Let the first composed web frame replace the startup cover instead
       // of briefly exposing Emby's blue loading canvas.
@@ -770,8 +778,8 @@ Window
       }
       mainWindow.startupCoverVisible = false
       errorLabel.visible = true
-      errorLabel.text = "无法加载 Emby 网页客户端。<br>" +
-                        "请先尝试<a href='reload'>重新加载</a>。<br><br>错误详情：<pre>" +
+      errorLabel.crashed = false
+      errorLabel.rest = "<br><br>错误详情：<pre>" +
                         details + "</pre><br><br>" +
                         "Provide the <a target='_blank' href='file://"+ components.system.logFilePath + "'>logfile</a> as well."
     }
@@ -786,6 +794,7 @@ Window
       nativePages.pageLeaving();
       components.player.expectPlayback(false);
       unsureLoad.stop();
+      addressPage.left();
       processEnded = true;
       const again = Date.now() - lastProcessEnd < 60000;
       lastProcessEnd = Date.now();
@@ -799,7 +808,7 @@ Window
       }
       mainWindow.startupCoverVisible = false
       errorLabel.alone = true
-      errorLabel.text = "网页进程意外退出。<br>请<a href='reload'>重新加载</a>。"
+      errorLabel.crashed = true
       errorLabel.visible = true
     }
 
@@ -1038,16 +1047,43 @@ Window
     }
   }
 
+  Binding
+  {
+    // While somebody has only the error to look at, the client asks for the server again by itself. A page that is
+    // still there keeps what was typed into it.
+    target: addressPage
+    property: "watched"
+    value: errorLabel.visible && errorLabel.alone && !errorLabel.crashed && !mainWindow.nativeVideoVisible &&
+           mainWindow.visible && mainWindow.visibility !== Window.Minimized
+  }
+
+  Connections
+  {
+    target: addressPage
+    function onLoadAgain(page)
+    {
+      // After a failure the document before it is still there, and reload() would take that one.
+      if (web.url.toString().split("#")[0] === page.toString().split("#")[0])
+        web.reload();
+      else
+        web.url = page;
+    }
+  }
+
   Text
   {
     id: errorLabel
     // Behind a page that is still there; above everything when there is none.
     property bool alone: false
+    property bool crashed: false
+    property string rest: ""
     z: alone ? 155 : 5
     anchors.centerIn: parent
     color: "#999999"
     linkColor: "#a85dc3"
-    text: "Generic error"
+    text: crashed ? "网页进程意外退出。<br>请<a href='reload'>重新加载</a>。"
+        : (addressPage.text ? addressPage.text + "<br>也可以现在就<a href='reload'>重新加载</a>。"
+                            : "无法加载 Emby 网页客户端。<br>请先尝试<a href='reload'>重新加载</a>。") + rest
     font.pixelSize: 32
     font.bold: true
     visible: false
