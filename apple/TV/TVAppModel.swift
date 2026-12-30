@@ -151,6 +151,11 @@ final class TVAppModel: ObservableObject {
     private var requestID = UUID()
     private let batchSize = 80
     private var retryAction: RetryAction = .home
+    /// A server that could not be reached is asked again by itself, for the page that did not come and for the row of
+    /// works on the home page. Only what reads is done once more then: no film, no sign-in, no mark.
+    let rounds: RetryRounds, homeRounds: RetryRounds
+    /// The request that begins next is one of those, and no choice of the viewer's.
+    private var goingAgain = false
     private var homeTask: Task<Void, Never>?
     private var homeRequestID = UUID()
     private var homeCache: [String: (Date, [EmbyHomeCard])] = [:]
@@ -217,7 +222,9 @@ final class TVAppModel: ObservableObject {
          store: TVSessionStore = TVSessionStore(), searchTables: SearchTables? = TVAppModel.bundledSearchTables,
          searchRoot: URL = URL.cachesDirectory.appending(path: "TigerestTV/LibrarySearch"),
          animeRoot: URL = URL.cachesDirectory.appending(path: "TigerestTV/AnimeIndex"), defaults: UserDefaults = .standard,
-         animeWallPreview: Bool = ProcessInfo.processInfo.arguments.contains("--tv-anime-wall")) {
+         animeWallPreview: Bool = ProcessInfo.processInfo.arguments.contains("--tv-anime-wall"),
+         rounds: RetryRounds? = nil, homeRounds: RetryRounds? = nil) {
+        self.rounds = rounds ?? RetryRounds(); self.homeRounds = homeRounds ?? RetryRounds()
         self.fixtureMode = fixtureMode
         self.animeWallPreview = fixtureMode && animeWallPreview
         self.store = store
@@ -324,7 +331,8 @@ final class TVAppModel: ObservableObject {
         guard !value.isEmpty else { throw TVError.message("请输入服务器地址。") }
         guard let canonical = ServerHistory.canonicalAddress(value.contains("://") ? value : "http://" + value) else { throw CoreError.invalidAddress }
         do { return try await EmbyClient.locate(server: canonical) }
-        catch let error where error is URLError || error is ServerCheck.Problem { throw TVError.message(ServerCheck.words(error)) }
+        catch let error as URLError { throw TVError.connection(error) }
+        catch let error as ServerCheck.Problem { throw TVError.message(ServerCheck.words(error)) }
     }
     /// The address was typed: which server is there is said at once, before the password is typed with the remote.
     func findServer() {
@@ -412,7 +420,11 @@ final class TVAppModel: ObservableObject {
     }
     /// Its sign-in was given up, or never kept: connecting leads to the form.
     func needsSignIn(_ record: ServerHistory.Record) -> Bool { savedServers.cached(key: record.key) == nil }
-    func closeServerSettings() { resetServerSelection(); showServerPicker = false; refreshShownWall() }
+    func closeServerSettings() {
+        resetServerSelection(); showServerPicker = false; refreshShownWall()
+        // The home page never came, and what was said of that went with the list.
+        if isAuthenticated, !fixtureMode, libraries.isEmpty, !canGoBack { Task { await refresh() } }
+    }
     func editServer(_ record: ServerHistory.Record) {
         selectServer(.selfHosted); serverURL = record.address; editingServerKey = record.key
     }
@@ -460,6 +472,7 @@ final class TVAppModel: ObservableObject {
                 serverMode = record.mode == "tigerest" ? .dedicated : .selfHosted
                 serverURL = record.address
             }
+            askAgain(error, request: id, at: record.mode == "tigerest" ? Self.dedicatedAddresses : [record.address]) { [weak self] in await self?.connectRememberedServer(record) }
         }
     }
     private func commitServer(_ candidate: EmbySession, client candidateClient: EmbyClient, libraries loaded: [JSONValue],
@@ -591,6 +604,7 @@ final class TVAppModel: ObservableObject {
         cancelHome()
         if selectedID == nil { homeCards = []; homeCardID = nil }
         homeLibraryID = libraryID; homeLoading = true; homeError = nil
+        if goingAgain { goingAgain = false } else { homeRounds.stop() }
         let generation = homeRequestID, order = homeOrder, key = libraryID + "|" + order.rawValue
         if fixtureActive {
             homeCards = TVFixtures.homeCards(library: library)
@@ -606,7 +620,7 @@ final class TVAppModel: ObservableObject {
                 if !refresh, let cache = homeCache[key], Date().timeIntervalSince(cache.0) < 60 { cards = cache.1 }
                 else { cards = try await data.load(library: library, order: order) }
                 guard homeCurrent(generation) else { return }
-                homeCards = cards
+                homeCards = cards; homeRounds.through()
                 homeCardID = cards.contains(where: { $0.id == selectedID }) ? selectedID : cards.first?.id
                 homeLoading = false
                 if pendingStopReports == 0 { homeDirty = false }
@@ -621,6 +635,12 @@ final class TVAppModel: ObservableObject {
             } catch {
                 guard homeCurrent(generation) else { return }
                 homeLoading = false; homeError = error.localizedDescription
+                guard ServerCheck.unreachable(error), let server = session?.serverURL else { homeRounds.stop(); return }
+                homeRounds.failed(error, ask: { await Self.answers([server]) },
+                                  say: { [weak self] in if self?.homeError != nil { self?.homeError = $0 } }) { [weak self] in
+                    guard let self, homeLibraryID == libraryID, homeError != nil else { return }
+                    goingAgain = true; previewLibrary(libraryID, refresh: true); goingAgain = false
+                }
             }
         }
     }
@@ -1992,11 +2012,13 @@ final class TVAppModel: ObservableObject {
         episodeOffset = 0; episodeSeasonOffset = 0
     }
 
-    private func dedicatedServer() async throws -> String {
+    private static var dedicatedAddresses: [String] {
         let presets = ServerPresets.bundled
-        let candidates = ServerPresets.onLocalSubnet(presets.localIP) ? [presets.local, presets.remote] : [presets.remote]
+        return ServerPresets.onLocalSubnet(presets.localIP) ? [presets.local, presets.remote] : [presets.remote]
+    }
+    private func dedicatedServer() async throws -> String {
         var lastError: Error = TVError.message("暂时无法连接专属服务器。")
-        for candidate in candidates {
+        for candidate in Self.dedicatedAddresses {
             do {
                 _ = try await EmbyClient.publicInfo(server: candidate)
                 return candidate
@@ -2057,6 +2079,7 @@ final class TVAppModel: ObservableObject {
     }
 
     private func beginRequest() -> UUID {
+        if goingAgain { goingAgain = false } else { rounds.stop() }
         requestID = UUID()
         busy = true
         error = nil
@@ -2065,8 +2088,39 @@ final class TVAppModel: ObservableObject {
 
     private func invalidateRequest() {
         returnPageTask?.cancel(); returnPageTask = nil
+        if !goingAgain { rounds.stop() }
         requestID = UUID()
         busy = false
+    }
+
+    /// Who is there: the public question, which carries no sign-in.
+    private static func answers(_ addresses: [String]) async -> RetrySchedule.End {
+        await RetryRounds.ask(addresses) { _ = try await EmbyClient.publicInfo(server: $0, timeout: 8) }
+    }
+    /// `error` of the request `id` stands on the screen: when nothing had answered, the server is asked again until it
+    /// does, and `again` follows. Anything the viewer does meanwhile ends that.
+    private func askAgain(_ error: Error, request id: UUID, at addresses: [String], again: @escaping () async -> Void) {
+        let cause: Error = if case .connection(let cause)? = error as? TVError { cause } else { error }
+        guard ServerCheck.unreachable(cause) else { rounds.stop(); return }
+        rounds.failed(cause, ask: { await Self.answers(addresses) },
+                      say: { [weak self] in if self?.requestID == id { self?.error = $0 } }) { [weak self] in
+            Task { @MainActor in
+                guard let self, self.requestID == id, self.error != nil else { return }
+                self.goingAgain = true
+                await again()
+                self.goingAgain = false
+                if self.error == nil { self.rounds.through() }
+            }
+        }
+    }
+    /// A page that is open stays as it is, and a film begins only when it is asked for.
+    private var readsAgain: Bool {
+        switch retryAction {
+        case .home: libraries.isEmpty
+        case .page: currentPage?.items.isEmpty == true
+        case .detail(let item): detailUnread == TVMedia.id(item)
+        case .more, .again, .playback, .work: false
+        }
     }
 
     private func isCurrent(_ id: UUID) -> Bool { requestID == id && !Task.isCancelled }
@@ -2078,6 +2132,7 @@ final class TVAppModel: ObservableObject {
         let cause = error as NSError
         diagnostics.record("warning", "Request failed: \(cause.domain) \(cause.code)")
         if isAuthenticated { focusTarget = "tv.retry" }
+        if isAuthenticated, !showServerPicker, readsAgain, let server = session?.serverURL { askAgain(error, request: id, at: [server]) { [weak self] in await self?.retry() } }
     }
 }
 
@@ -2090,9 +2145,9 @@ struct TVLoginFault: Equatable {
 }
 
 private enum TVError: LocalizedError {
-    case message(String)
+    case message(String), connection(URLError)
     var errorDescription: String? {
-        switch self { case .message(let message): message }
+        switch self { case .message(let message): message; case .connection(let error): ServerCheck.words(error) }
     }
 }
 

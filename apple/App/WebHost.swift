@@ -349,7 +349,7 @@ import AppleCore
     }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { committed = true; stopped = false }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        if active { model.loading = false; model.connectionFailure = nil }
+        if active { model.pageOpened() }
         else { completeSelection(.success(())) }
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }
@@ -365,12 +365,12 @@ import AppleCore
         let place = webView.url
         if active { model.player.pageGone() }
         resetPage()
-        guard active, let address = model.server, let place, Self.origin(place) == address.origin else { failed(URLError(.networkConnectionLost)); return }
+        guard active, let address = model.server, let place, Self.origin(place) == address.origin else { failed(URLError(.unknown)); return }
         model.diagnostics.record("warning", "The page's process ended")
         guard !libraryPaused else { lostAt = place; return }
         // No video is on here, so this is music, which has its controls on the page: the new one would know nothing of it.
         if model.player.active { model.player.stop(notify: false) }
-        guard now - before > 30 else { failed(URLError(.networkConnectionLost)); return }
+        guard now - before > 30 else { failed(URLError(.unknown)); return }
         open(address, target: place)
     }
     private func openLostPage() -> Bool {
@@ -385,7 +385,7 @@ import AppleCore
         if !active { completeSelection(.failure(error)); return }
         if stopped { return }
         model.loading = false
-        if (error as NSError).code != NSURLErrorCancelled { model.connectionFailure = "服务器页面加载失败，请检查地址和网络后重试。（\((error as NSError).code)）" }
+        if (error as NSError).code != NSURLErrorCancelled { model.pageFailed(error, "服务器页面加载失败，请检查地址和网络后重试。（\((error as NSError).code)）") }
     }
 }
 struct WebView: UIViewRepresentable {

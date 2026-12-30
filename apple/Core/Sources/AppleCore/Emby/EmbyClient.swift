@@ -146,13 +146,13 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
         self.urlSession = urlSession
     }
 
-    public static func publicInfo(server: String, urlSession: URLSession = .shared) async throws -> String {
-        try await serverInfo(server: server, urlSession: urlSession).name
+    public static func publicInfo(server: String, urlSession: URLSession = .shared, timeout: TimeInterval = 30) async throws -> String {
+        try await serverInfo(server: server, urlSession: urlSession, timeout: timeout).name
     }
 
-    public static func serverInfo(server: String, urlSession: URLSession = .shared) async throws -> EmbyServerInfo {
+    public static func serverInfo(server: String, urlSession: URLSession = .shared, timeout: TimeInterval = 30) async throws -> EmbyServerInfo {
         let address = try ServerAddress(server)
-        return try serverInfo(await send(url: address.endpoint(ServerCheck.who), urlSession: urlSession))
+        return try serverInfo(await send(url: address.endpoint(ServerCheck.who), urlSession: urlSession, timeout: timeout))
     }
 
     /// The server a typed address leads to: the one there, or the https one the same host sends plain http to (`ServerCheck`).
@@ -695,8 +695,8 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
 
     private static func send(url: URL, method: String = "GET", body: JSONValue? = nil, deviceID: String? = nil,
                              token: String? = nil, kind: MediaServerKind = .emby, urlSession: URLSession,
-                             allowEmpty: Bool = false) async throws -> JSONValue {
-        let data = try await fetch(url: url, method: method, body: body, deviceID: deviceID, token: token, kind: kind, urlSession: urlSession).0
+                             allowEmpty: Bool = false, timeout: TimeInterval = 30) async throws -> JSONValue {
+        let data = try await fetch(url: url, method: method, body: body, deviceID: deviceID, token: token, kind: kind, urlSession: urlSession, timeout: timeout).0
         if data.isEmpty && allowEmpty { return .null }
         do { return try JSONDecoder().decode(JSONValue.self, from: data) }
         catch { throw EmbyClientError.invalidResponse }
@@ -704,8 +704,8 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
 
     private static func fetch(url: URL, method: String = "GET", body: JSONValue? = nil, deviceID: String? = nil,
                               token: String? = nil, kind: MediaServerKind = .emby,
-                              urlSession: URLSession, anyStatus: Bool = false) async throws -> (Data, HTTPURLResponse) {
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+                              urlSession: URLSession, anyStatus: Bool = false, timeout: TimeInterval = 30) async throws -> (Data, HTTPURLResponse) {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpMethod = method
         request.httpShouldHandleCookies = false
         request.setValue("application/json", forHTTPHeaderField: "Accept")

@@ -31,6 +31,11 @@ public enum ServerCheck {
         let info = try? JSONDecoder().decode(JSONValue.self, from: body)
         guard info?["Id"].string != nil || info?["Version"].string != nil else { throw Problem(notOne) }
     }
+    /// Nothing answered at all. Any answer, a refusal, or a certificate the viewer has to decide about is something else.
+    public static func unreachable(_ error: any Error) -> Bool {
+        let codes: [URLError.Code] = [.timedOut, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff]
+        return (error as? URLError).map { codes.contains($0.code) } ?? false
+    }
     /// What to say when an address could not be connected to.
     public static func words(_ error: any Error) -> String {
         if let problem = error as? Problem { return problem.text }

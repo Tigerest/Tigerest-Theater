@@ -8,6 +8,8 @@ private struct TVRootContainer: View {
     @ObservedObject var model: TVAppModel
     @ObservedObject var player: TVPlaybackController
     @Environment(\.scenePhase) private var scenePhase
+    /// The app is to be seen, and nothing lies over its pages.
+    private var failureSeen: Bool { scenePhase != .background && !player.curtain.shown && model.report == nil }
     var body: some View {
         TVRootView(model: model, playing: player.curtain.shown || player.error != nil || model.report != nil)
             .preferredColorScheme(.dark)
@@ -34,6 +36,8 @@ private struct TVRootContainer: View {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background { model.suspend(); player.stop() } else if phase == .active { model.cameBack() }
             }
+            .onChange(of: failureSeen, initial: true) { _, seen in model.rounds.watched = seen }
+            .onChange(of: failureSeen && !model.canGoBack && !model.showServerPicker, initial: true) { _, seen in model.homeRounds.watched = seen }
             // Outside the covers, so the settings and the player paint the same accent.
             .environment(\.tvAccent, TVAccent(model.accent))
     }

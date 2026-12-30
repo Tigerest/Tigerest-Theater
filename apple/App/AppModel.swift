@@ -30,6 +30,10 @@ import AppleCore
     @Published var connectionFailure: String?
     /// The server the connecting card names while `loading`.
     @Published var connectingTo: String?
+    /// The server of a failure that is tried again by itself.
+    @Published private(set) var awaited: String?
+    /// Asks a server that could not be reached again while its failure is looked at; the server list has its own.
+    let rounds = RetryRounds(), listRounds = RetryRounds()
     private var connectionTask: Task<Void, Never>?
     private var selectionID = UUID()
     private var pendingWeb: WebHost?
@@ -89,7 +93,7 @@ import AppleCore
         offlinePlayback=(coordinator,record.id)
     }
     func selectProfile(_ id: UUID) throws {
-        connectionTask?.cancel(); cancelServerSelection(); connectionFailure = nil
+        rounds.stop(); connectionTask?.cancel(); cancelServerSelection(); connectionFailure = nil
         player.stop(notify:true);community.clear();web.close()
         try profiles.select(id)
         settings=try SettingsStore(directory:profiles.directory);Self.moveDedicatedAddress(settings)
@@ -141,7 +145,7 @@ import AppleCore
             web.close(); player.stop(notify: true); setEmbySession(.null)
             web = host; pendingWeb = nil
             server = address; showConnection = false; loading = false
-            error = nil; connectionFailure = nil
+            error = nil; connectionFailure = nil; rounds.through()
             host.activate(); objectWillChange.send()
         } catch {
             candidate?.cancelSelection()
@@ -171,8 +175,7 @@ import AppleCore
     }
     func connectDedicated(replacing: String? = nil) async throws {
         let profile = profiles.currentID
-        let presets = ServerPresets.bundled
-        let candidates = ServerPresets.onLocalSubnet(presets.localIP) ? [presets.local, presets.remote] : [presets.remote]
+        let candidates = Self.dedicated
         for (index, candidate) in candidates.enumerated() {
             do { try await connect(candidate, mode: "tigerest", replacing: replacing); return }
             catch {
@@ -182,7 +185,9 @@ import AppleCore
             }
         }
     }
-    func start() {
+    /// As at the start of the app, and with 重试: at once, whatever was waited for.
+    func start() { rounds.stop(); open() }
+    private func open() {
         connectionTask?.cancel(); cancelServerSelection(); connectionFailure = nil
         guard let server else { return }
         let mode = settings.get("main", "serverConnectionMode").string ?? ""
@@ -190,7 +195,12 @@ import AppleCore
             loading = true; connectingTo = "大河李斯特专属服务器"
             connectionTask = Task {
                 do { try await connectDedicated() }
-                catch { if !Task.isCancelled { loading = false; connectionFailure = "专属服务器暂时无法连接，请检查网络后重试，也可以先打开离线媒体。" } }
+                catch {
+                    guard !Task.isCancelled else { return }
+                    // The page's own selection flow must not see this failure later.
+                    serverSelectionError = false; loading = false
+                    connectionFailed(error, "专属服务器暂时无法连接，请检查网络后重试，也可以先打开离线媒体。", at: Self.dedicated, title: "大河李斯特专属服务器") { [weak self] in self?.open() }
+                }
             }
         } else {
             loading = true; connectingTo = Self.title(server)
@@ -220,12 +230,37 @@ import AppleCore
             }
         }
         catch {
-            let unreachable: [URLError.Code] = [.timedOut, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff]
-            guard !Task.isCancelled, let code = (error as? URLError)?.code, unreachable.contains(code),
+            guard !Task.isCancelled, ServerCheck.unreachable(error),
                   loading, connectionFailure == nil, self.server?.origin == server.origin else { return }
             web.stopLoading(); loading = false
-            connectionFailure = "\(Self.title(server)) 暂时无法连接。在家和在外使用不同地址时，可以直接改用其他服务器。"
+            pageFailed(error, "")
         }
+    }
+    /// The page of the saved server did not come. Only one that got no answer at all is tried again by itself.
+    func pageFailed(_ error: Error, _ text: String) {
+        guard let server else { connectionFailure = text; return }
+        connectionFailed(error, text, at: [server.baseURL.absoluteString], title: Self.title(server)) { [weak self] in self?.open() }
+    }
+    /// The page is there.
+    func pageOpened() { loading = false; connectionFailure = nil; rounds.through() }
+    private static var dedicated: [String] {
+        let presets = ServerPresets.bundled
+        return ServerPresets.onLocalSubnet(presets.localIP) ? [presets.local, presets.remote] : [presets.remote]
+    }
+    private func connectionFailed(_ error: Error, _ text: String, at addresses: [String], title: String, again: @escaping () -> Void) {
+        guard ServerCheck.unreachable(error) else { rounds.stop(); connectionFailure = text; return }
+        awaited = title
+        rounds.failed(error, ask: { [weak self] in await self?.answers(addresses) ?? .silent },
+                      say: { [weak self] in self?.connectionFailure = $0 }, again: again)
+    }
+    /// Who is there: the public question, without the sign-in.
+    private func answers(_ addresses: [String]) async -> RetrySchedule.End {
+        await RetryRounds.ask(addresses) { [weak self] in _ = try await self?.checkServer($0) }
+    }
+    /// The server list tries what was chosen there again in the same way.
+    func retryInList(_ record: ServerHistory.Record, _ error: Error, say: @escaping (String) -> Void, again: @escaping () -> Void) {
+        let addresses = record.mode == "tigerest" ? Self.dedicated : [record.address]
+        listRounds.failed(error, ask: { [weak self] in await self?.answers(addresses) ?? .silent }, say: say, again: again)
     }
     /// Remembered servers other than the current one, newest first: one tap
     /// on the connecting card or the failure page switches to them.
@@ -240,8 +275,9 @@ import AppleCore
         if loading { web.stopLoading() }
         loading = false
     }
-    func switchServer(to record: ServerHistory.Record) {
-        interruptConnection()
+    func switchServer(to record: ServerHistory.Record) { rounds.stop(); interruptConnection(); change(to: record) }
+    private func change(to record: ServerHistory.Record) {
+        connectionTask?.cancel(); cancelServerSelection()
         loading = true; connectingTo = record.title; connectionFailure = nil
         connectionTask = Task {
             do {
@@ -250,7 +286,9 @@ import AppleCore
             } catch {
                 // The page's own selection flow must not see this failure later.
                 serverSelectionError = false
-                if !Task.isCancelled { loading = false; connectionFailure = "\(record.title) 也暂时无法连接，请检查网络后重试，或选择其他服务器。" }
+                guard !Task.isCancelled else { return }
+                loading = false
+                connectionFailed(error, "\(record.title) 也暂时无法连接，请检查网络后重试，或选择其他服务器。", at: record.mode == "tigerest" ? Self.dedicated : [record.address], title: record.title) { [weak self] in self?.change(to: record) }
             }
         }
     }
@@ -272,7 +310,8 @@ import AppleCore
     func openServerSettings() {
         let interrupted = loading
         interruptConnection()
-        if interrupted { connectionFailure = "已停止连接。可以重试，也可以改用其他服务器或打开离线媒体。" }
+        // A failure that is tried again by itself waits while the list lies over it.
+        if interrupted { rounds.stop(); connectionFailure = "已停止连接。可以重试，也可以改用其他服务器或打开离线媒体。" }
         showConnection = true
     }
 }

@@ -10,6 +10,7 @@ struct OnboardingView: View {
     @State private var activeCard: String?
     @State private var removeRecord: ServerHistory.Record?
     @State private var connectionTask: Task<Void, Never>?
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.verticalSizeClass) private var heightClass
     private var low: Bool { heightClass == .compact }
@@ -27,6 +28,7 @@ struct OnboardingView: View {
             .toolbar { if model.server != nil { Button("取消") { cancelConnection(); model.showConnection = false }.tint(Look.gold) } }
             .onAppear { address = model.server?.baseURL.absoluteString ?? "" }
             .onDisappear { cancelConnection() }
+            .onChange(of: scenePhase != .background, initial: true) { _, seen in model.listRounds.watched = seen }
             .confirmationDialog("移除服务器记录？", isPresented: Binding(get: { removeRecord != nil }, set: { if !$0 { removeRecord = nil } }), titleVisibility: .visible, presenting: removeRecord) { record in
                 Button("确认移除", role: .destructive) {
                     do { try model.forgetServer(record.key) } catch { model.error = error.localizedDescription }
@@ -130,8 +132,10 @@ struct OnboardingView: View {
             .overlay { RoundedRectangle(cornerRadius: 14).stroke(record.key == model.currentServerKey ? Look.arrow : Look.line) }
     }
     private func choose(_ next: String) { cancelConnection(); mode = next; failure = ""; activeCard = nil; replacing = nil }
-    private func beginConnection(record: ServerHistory.Record? = nil) {
-        cancelConnection(); connecting = true; failure = ""; activeCard = record?.key
+    /// `again`: the server answers now, and it is no choice of the viewer's.
+    private func beginConnection(record: ServerHistory.Record? = nil, again: Bool = false) {
+        if again { connectionTask?.cancel() } else { cancelConnection() }
+        connecting = true; failure = ""; activeCard = record?.key
         // The attempt owns these values even if the user chooses another option.
         let submittedMode = record?.mode ?? mode, submittedAddress = record?.address ?? address, submittedReplacement = replacing
         connectionTask = Task {
@@ -140,7 +144,10 @@ struct OnboardingView: View {
                 else { try await model.connect(submittedAddress, mode: "custom", replacing: submittedReplacement) }
             } catch {
                 guard !Task.isCancelled else { return }
-                failure = ServerCheck.words(error)
+                // An address typed just now may be mistyped: that one is for the viewer to look at.
+                if let record, ServerCheck.unreachable(error) {
+                    model.retryInList(record, error, say: { failure = $0 }) { beginConnection(record: record, again: true) }
+                } else { failure = ServerCheck.words(error) }
             }
             if !Task.isCancelled { connecting = false }
         }
@@ -148,6 +155,7 @@ struct OnboardingView: View {
     private func cancelConnection() {
         // Cancelling this view must not invalidate a different profile's startup.
         connectionTask?.cancel(); connectionTask = nil; connecting = false
+        if model.listRounds.active { model.listRounds.stop(); failure = ""; activeCard = nil }
     }
 }
 

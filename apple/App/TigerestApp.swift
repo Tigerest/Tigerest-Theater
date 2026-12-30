@@ -11,6 +11,9 @@ import SwiftUI
 struct RootView: View {
     @ObservedObject var model: AppModel
     @State private var playbackActive = false
+    @Environment(\.scenePhase) private var scenePhase
+    /// Nothing lies over the page of the failure, and the app is to be seen.
+    private var failureSeen: Bool { scenePhase != .background && !playbackActive && !model.showConnection && !model.showOffline && !model.showProfiles }
     var body: some View {
         ZStack(alignment: .top) {
             #if NATIVE_PIP
@@ -25,7 +28,10 @@ struct RootView: View {
             if let failure = model.connectionFailure {
                 ContentUnavailableView {
                     Label("暂时无法打开媒体库", systemImage: "wifi.exclamationmark")
-                } description: { Text(failure) } actions: {
+                } description: {
+                    Text(failure).accessibilityIdentifier("connection.failure")
+                    if model.rounds.active, let server = model.awaited { Text(server).lineLimit(1).truncationMode(.middle) }
+                } actions: {
                     Button("重试") { model.start() }.buttonStyle(.borderedProminent)
                     OtherServerButtons(model: model)
                     Button("选择服务器") { model.openServerSettings() }
@@ -47,6 +53,7 @@ struct RootView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: model.passing)
+        .onChange(of: failureSeen, initial: true) { _, seen in model.rounds.watched = seen }
         .overlay { PlayerPresentation(player: model.player) }
         .statusBarHidden(playbackActive)
         .onReceive(model.player.$presented.combineLatest(model.player.$curtain).map { $0 || $1.black }.removeDuplicates()) { playbackActive = $0 }

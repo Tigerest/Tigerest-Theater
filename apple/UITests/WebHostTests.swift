@@ -196,7 +196,7 @@ final class WebHostTests: XCTestCase {
 
         let started = Date()
         app.buttons["重试"].tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '暂时无法连接'")).firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '连不上服务器。'")).firstMatch.waitForExistence(timeout: 20))
         XCTAssertLessThan(Date().timeIntervalSince(started), 20, "An address that never answers must end well before the page's own minute")
 
         other.tap()
@@ -211,6 +211,29 @@ final class WebHostTests: XCTestCase {
             XCTAssertTrue(switchServer.exists, "nothing says that the app is connecting: " + app.debugDescription)
         }
         fixture("unsilence/selection-home"); fixture("unsilence/selection-away")
+    }
+    /// The server was only away: it is asked again by itself, and its page opens without a tap.
+    @MainActor func testAServerThatComesBackIsOpenedByItself() {
+        continueAfterFailure = false
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        func fixture(_ path: String) { let done = expectation(description: path); URLSession.shared.dataTask(with: URL(string: base + path)!) { _, _, _ in done.fulfill() }.resume(); wait(for: [done], timeout: 5) }
+        func says(_ beginning: String) -> XCUIElement { app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", beginning)).firstMatch }
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; XCTAssertTrue(field.waitForExistence(timeout: 5)); field.tap(); field.typeText(base + "selection-back")
+        tapOnceStill(app.buttons["连接服务器"])
+        XCTAssertTrue(app.staticTexts["事务页面 selection-back 就绪"].waitForExistence(timeout: 15))
+        fixture("silence/selection-back"); defer { fixture("unsilence/selection-back") }
+        app.terminate(); app.launchArguments.append("--ui-testing-keep-profile"); app.launch()
+        XCTAssertTrue(says("连不上服务器。").waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.buttons["重试"].exists)
+        keep(app, "connection-waiting")
+        XCTAssertTrue(says("服务器没有回应，正在再试").waitForExistence(timeout: 20), app.debugDescription)
+        keep(app, "connection-asking")
+        XCTAssertTrue(says("连不上服务器。").waitForExistence(timeout: 15), app.debugDescription)
+        fixture("unsilence/selection-back")
+        XCTAssertTrue(app.staticTexts["事务页面 selection-back 就绪"].waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["暂时无法打开媒体库"].exists)
     }
     @MainActor func testRememberedServersConnectEditRemoveAndReturn() {
         continueAfterFailure = false

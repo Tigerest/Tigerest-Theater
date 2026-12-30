@@ -87,6 +87,59 @@ import XCTest
         XCTAssertNil(model.error); XCTAssertNil(model.loginFault); XCTAssertFalse(model.showServerPicker)
     }
 
+    /// A clock that runs as far as is waited for.
+    @MainActor private final class Clock { var now = 0.0 }
+    private func quick() -> RetryRounds {
+        let clock = Clock()
+        return RetryRounds(watchesNetwork: false, now: { clock.now }, sleep: { clock.now += $0; try await Task.sleep(for: .milliseconds(5)) })
+    }
+    private func eventually(_ what: String, _ holds: () -> Bool) async throws {
+        for _ in 0..<300 where !holds() { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(holds(), what)
+    }
+    func testAServerThatWasAwayIsFoundAgainWithoutAPress() async throws {
+        _ = try await setup()
+        ServerHistoryProtocol.down = true; ServerHistoryProtocol.asked = []; ServerHistoryProtocol.signed = []
+        defer { ServerHistoryProtocol.down = false }
+        let model = TVAppModel(fixtureMode: false, store: TVSessionStore(initialSession: EmbySession(serverURL: "https://server-history.invalid/a/", userID: "user", accessToken: "fixture", deviceID: "fixture", serverID: "fixture", serverKind: .jellyfin, serverVersion: "10.11.11")), rounds: quick())
+        await model.start()
+        XCTAssertEqual(model.error, RetryRounds.words(.waiting)); XCTAssertFalse(model.busy)
+        let first = ServerHistoryProtocol.asked.count
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(ServerHistoryProtocol.asked.count, first, "Nobody sees the page")
+        model.rounds.watched = true
+        try await eventually("asked again and again") { ServerHistoryProtocol.asked.count > first + 3 }
+        XCTAssertTrue(ServerHistoryProtocol.asked.dropFirst(first).allSatisfy { $0.hasSuffix("/a/System/Info/Public") }, "\(ServerHistoryProtocol.asked)")
+        XCTAssertFalse(ServerHistoryProtocol.signed.contains { $0.hasSuffix("/System/Info/Public") }, "The question carries no sign-in")
+        ServerHistoryProtocol.down = false
+        try await eventually("the page comes") { model.error == nil && !model.libraries.isEmpty }
+        XCTAssertFalse(model.rounds.active)
+    }
+    func testAnotherChoiceEndsTheAskingAndARefusalIsNotAskedAgain() async throws {
+        let (_, store) = try await setup()
+        let model = TVAppModel(fixtureMode: false, store: store, rounds: quick())
+        model.rounds.watched = true
+        await model.start(); model.openServerSettings()
+        await model.connectRememberedServer(try XCTUnwrap(model.rememberedServers.first { $0.address.contains("/denied/") }))
+        XCTAssertFalse(model.rounds.active); XCTAssertNotNil(model.error)
+        ServerHistoryProtocol.down = true; defer { ServerHistoryProtocol.down = false }
+        let other = try XCTUnwrap(model.rememberedServers.first { $0.address.contains("/b/") })
+        await model.connectRememberedServer(other)
+        XCTAssertTrue(model.rounds.active); XCTAssertEqual(model.connectingServerKey, other.key)
+        ServerHistoryProtocol.down = false
+        try await eventually("it connects by itself") { model.session?.serverURL.contains("/b/") == true && !model.showServerPicker }
+        // A sign-in is never repeated, and the way back from the list ends what was asked there.
+        ServerHistoryProtocol.down = true
+        model.openServerSettings(); model.selectServer(.selfHosted); model.serverURL = "https://server-history.invalid/b/"
+        await model.login(username: "viewer", password: "right")
+        XCTAssertFalse(model.rounds.active); XCTAssertEqual(model.error, ServerCheck.words(URLError(.cannotConnectToHost)))
+        model.resetServerSelection()
+        await model.connectRememberedServer(try XCTUnwrap(model.rememberedServers.first { $0.address.contains("/a/") }))
+        XCTAssertTrue(model.rounds.active)
+        model.editServer(other)
+        XCTAssertFalse(model.rounds.active); XCTAssertNil(model.error)
+    }
+
     func testAnExpiredSignInLeadsToTheFormOfItsServerAndStaysUntilTheNewOne() async throws {
         let (model, store) = try await setup()
         XCTAssertTrue(TVAppModel.signInExpired(EmbyClientError.unauthorized.localizedDescription))
@@ -113,6 +166,8 @@ private final class ServerHistoryProtocol: URLProtocol, @unchecked Sendable {
     private func reply() {
         let url = request.url!, info = url.path.hasSuffix("/System/Info/Public")
         Self.asked.append(url.absoluteString)
+        if request.value(forHTTPHeaderField: "Authorization")?.contains("Token=") == true || request.value(forHTTPHeaderField: "X-Emby-Token") != nil { Self.signed.append(url.absoluteString) }
+        if Self.down { client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost)); return }
         func answer(_ status: Int, _ headers: [String: String] = [:], _ body: String = "") {
             client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: Data(body.utf8)); client?.urlProtocolDidFinishLoading(self)
@@ -129,10 +184,10 @@ private final class ServerHistoryProtocol: URLProtocol, @unchecked Sendable {
             return answer(200, [:], "{\"User\":{\"Id\":\"user\"},\"AccessToken\":\"new\",\"ServerId\":\"fixture\"}")
         }
         let status = url.path.contains("/denied/") && !info ? 403 : 200
-        let body = info ? "{\"Id\":\"fixture\",\"Version\":\"10.11.11\",\"ServerName\":\"History fixture\"}" : "{\"Items\":[],\"TotalRecordCount\":0}"
+        let body = url.path.hasSuffix("Views") ? "{\"Items\":[{\"Id\":\"library\",\"Name\":\"Movies\",\"Type\":\"CollectionFolder\",\"CollectionType\":\"movies\"}]}" : info ? "{\"Id\":\"fixture\",\"Version\":\"10.11.11\",\"ServerName\":\"History fixture\"}" : "{\"Items\":[],\"TotalRecordCount\":0}"
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8)); client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
-    nonisolated(unsafe) static var asked: [String] = []
+    nonisolated(unsafe) static var asked: [String] = [], signed: [String] = [], down = false
 }
