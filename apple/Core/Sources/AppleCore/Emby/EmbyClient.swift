@@ -621,6 +621,20 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
         ], limit: Self.nextEpisodeCandidates)
         return next.first(where: usable)
     }
+    /// The same for one season, for a list too long to be read whole: the
+    /// series' next episode where it lies in this season, else the first one
+    /// here that was not watched to its end.
+    public func nextEpisode(season: JSONValue) async throws -> JSONValue? {
+        let id = try Self.identifier(season["Id"].string)
+        if let series = season["SeriesId"].string, let next = try? await nextEpisode(seriesID: series), next["SeasonId"].string == id { return next }
+        try Task.checkCancellation()
+        let route = userRoute(emby: "Items", jellyfin: "Items", query: [
+            "ParentId": id, "Recursive": "true", "IncludeItemTypes": "Episode", "IsPlayed": "false", "Limit": "100",
+            "SortBy": "ParentIndexNumber,IndexNumber,SortName", "SortOrder": "Ascending",
+            "Fields": Self.fields, "EnableUserData": "true", "EnableImages": "true"
+        ])
+        return EmbyNextEpisode.pick(try await list(route.path, query: route.query, limit: 100))?.episode
+    }
     /// How many answers 继续观看 looks through before giving up on a server's list.
     static let nextEpisodeCandidates = 5
 

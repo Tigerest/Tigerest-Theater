@@ -440,6 +440,31 @@ final class TVNavigationTests: XCTestCase {
         expect("Back lands on the episode's card in its season") { card.hasFocus }
     }
 
+    /// 选集 over the film opens at the episode that plays, says what was watched, and reads a long season to its end.
+    func testTheListOfEpisodesOpensAtTheOneThatPlays() throws {
+        let app = launchFixture(media: true, more: ["--tv-fixture-long-season"])
+        try select("tv.library.fixture.series", in: app)
+        try select("tv.item.fixture.show", in: app)
+        try select("tv.item.fixture.season", in: app)
+        try select("tv.detail.nextUp", in: app)
+        expect("The episode left half way plays", timeout: 20) { self.position(in: app) >= 1 && app.staticTexts["tv.player.title"].label.contains("S01E200") }
+        XCUIRemote.shared.press(.playPause)
+        try select("tv.player.episodes", in: app)
+        let row = app.buttons["tv.episodes.item.fixture.episode.200"]
+        expect("Its row has the focus") { row.exists && row.hasFocus }
+        XCTAssertTrue(row.label.contains("正在播放"), row.label)
+        capture("episodes-open")
+        XCTAssertFalse(app.buttons["tv.episodes.more"].exists)
+        XCUIRemote.shared.press(.up)
+        let before = app.buttons["tv.episodes.item.fixture.episode.199"]
+        expect("The one before it stands above it, though it was read later") { before.exists && before.hasFocus }
+        XCTAssertTrue(before.label.contains("已看完"), before.label)
+        XCUIRemote.shared.press(.down); XCUIRemote.shared.press(.down)
+        expect("And the one after it below") { app.buttons["tv.episodes.item.fixture.episode.201"].hasFocus }
+        XCUIRemote.shared.press(.up); XCUIRemote.shared.press(.select)
+        expect("The one that plays goes on") { !row.exists && app.staticTexts["tv.player.title"].label.contains("S01E200") }
+    }
+
     /// The clip is 45 seconds long: the card comes at 33.
     func testTheNextEpisodeIsOfferedNearTheEndWithoutTakingTheFocus() throws {
         let app = launchFixture(media: true)
@@ -573,13 +598,14 @@ final class TVNavigationTests: XCTestCase {
     }
     #endif
 
-    private func launchFixture(media: Bool = false, probe: Bool = false, intro: Bool = false, danmaku: Bool = false, wait: Int = 0) -> XCUIApplication {
+    private func launchFixture(media: Bool = false, probe: Bool = false, intro: Bool = false, danmaku: Bool = false, wait: Int = 0, more: [String] = []) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--tv-fixture"] + (media ? ["--tv-fixture-media", "bundled"] : []) + (probe ? ["--tv-playback-probe"] : [])
         if intro { app.launchArguments.append("--tv-fixture-intro") }
         if danmaku { app.launchArguments.append("--tv-fixture-danmaku") }
         if wait > 0 { app.launchArguments += ["--tv-fixture-wait", String(wait)] }
+        app.launchArguments += more
         app.launch()
         XCTAssertTrue(app.buttons["tv.library.fixture.movies"].waitForExistence(timeout: 15))
         return app

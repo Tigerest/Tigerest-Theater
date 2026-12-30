@@ -159,6 +159,29 @@ private func jellyfinUser() -> EmbySession { EmbySession(serverURL: "https://med
         #expect(try await client.nextEpisode(seriesID: "series1")?["Id"].string == "e7")
     }
 
+    @Test func aLongSeasonIsAskedForItsOwnNextEpisode() async throws {
+        let season: JSONValue = .object(["Id": .string("s2"), "Type": .string("Season"), "SeriesId": .string("series1")])
+        for (next, expected) in [("s2", "e300"), ("s1", "e205")] {
+            let transport = UserDataProtocol.install { request in
+                let query = values(request)
+                switch request.url!.path {
+                case "/proxy/emby/Users/user1/Items/Resume": return (200, #"{"Items":[]}"#)
+                case "/proxy/emby/Shows/NextUp":
+                    return (200, #"{"Items":[{"Id":"e300","Type":"Episode","SeriesId":"series1","SeasonId":"\#(next)"}]}"#)
+                case "/proxy/emby/Users/user1/Items":
+                    #expect(query["ParentId"] == "s2" && query["IsPlayed"] == "false" && query["Recursive"] == "true" && query["IncludeItemTypes"] == "Episode")
+                    return (200, #"{"Items":[{"Id":"e200","Type":"Episode","LocationType":"Virtual"},{"Id":"e201","Type":"Episode"},{"Id":"e205","Type":"Episode","UserData":{"PlaybackPositionTicks":900000000}}]}"#)
+                default:
+                    Issue.record("Unexpected route \(request.url!.path)")
+                    return (404, "{}")
+                }
+            }
+            defer { transport.invalidateAndCancel() }
+            let client = try EmbyClient(session: embyUser(), urlSession: transport)
+            #expect(try await client.nextEpisode(season: season)?["Id"].string == expected)
+        }
+    }
+
     @Test func noPlayableAnswerLeavesNoTarget() async throws {
         let transport = UserDataProtocol.install { request in
             request.url!.path.hasSuffix("NextUp")

@@ -45,6 +45,40 @@ import XCTest
         XCTAssertTrue(model.episodeQueue.contains { TVMedia.id($0) == "ep81" })
         XCTAssertEqual(Set(model.episodeQueue.map(TVMedia.id)).count, model.episodeQueue.count)
     }
+    /// 选集 over the film: a long season is read to its end, and what plays next can be chosen all the while.
+    func testTheOpenListIsReadToTheEndOfTheSeasonBehindTheViewersBack() async throws {
+        let model = await model()
+        await model.open(EpisodeFixtureProtocol.episode(300))
+        XCTAssertEqual(model.episodeQueue.count, 83)
+        let reading = Task { await model.readEpisodesOn() }
+        while model.episodeHasMore {
+            XCTAssertFalse(model.episodeLoading); XCTAssertTrue(model.canPlayNextEpisode && model.canPlayPreviousEpisode)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        await reading.value
+        XCTAssertEqual(EpisodeFixtureProtocol.episodeOffsets, [0, 80, 160, 240, 320, 400, 480])
+        XCTAssertEqual(model.episodeQueue.map(TVMedia.id), (1...501).map { "ep\($0)" })
+        XCTAssertFalse(model.episodeReading)
+        // Another season chosen meanwhile ends the reading of the first.
+        await model.open(EpisodeFixtureProtocol.episode(1, season: 2)); await model.open(EpisodeFixtureProtocol.episode(1))
+        let again = Task { await model.readEpisodesOn() }
+        while !model.episodeReading { await Task.yield() }
+        await model.selectEpisodeSeason(try XCTUnwrap(model.episodeSeasons.last))
+        await again.value
+        XCTAssertEqual(model.episodeQueue.map(TVMedia.id), ["s2ep1", "s2ep2"]); XCTAssertFalse(model.episodeReading)
+    }
+    /// The beginning of a long season does not say where the viewer is in it.
+    func testTheNextEpisodeOfALongSeasonIsAskedOfTheServer() async throws {
+        let model = await model()
+        EpisodeFixtureProtocol.nextUp = 300
+        let season: JSONValue = .object(["Id": .string("season1"), "Type": .string("Season"), "Name": .string("第 1 季"), "SeriesId": .string("show")])
+        await model.open(season)
+        XCTAssertEqual(model.currentPage?.items.count, 80); XCTAssertEqual(model.currentPage?.hasMore, true)
+        for _ in 0..<200 where model.pageNextPending { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(model.pageNextEpisode?.episode["Id"].string, "ep300"); XCTAssertEqual(model.pageNextEpisode?.started, true)
+        await model.playWork(season)
+        XCTAssertEqual(model.player.played.last?.item["Id"].string, "ep300", "The play key on its card plays the same")
+    }
     /// Codex, Apple stage 5: an episode after the one open that cannot play (an id
     /// the client will not send, or a missing, virtual one) is neither the next
     /// episode nor in the season's list, and a season with such an id is not in
@@ -300,13 +334,16 @@ private final class EpisodeFixtureProtocol: URLProtocol, @unchecked Sendable {
     static var delayPlayback = false
     static var delaySeason = false
     static var failPlayback = false
+    /// The episode of season 1 the server names as the next one.
+    static var nextUp: Int? { get { lock.withLock { _nextUp } } set { lock.withLock { _nextUp = newValue } } }
+    private static var _nextUp: Int?
     private static var _oddThird: String?, _fileNames = false, _requested: [String] = []
     static var episodeOffsets: [Int] { lock.withLock { offsets } }
     /// Episode 3 of season 1 (and a third season) as one that cannot play: "dotted" (an id the client will not send) or "virtual" (missing).
     static var oddThird: String? { get { lock.withLock { _oddThird } } set { lock.withLock { _oddThird = newValue } } }
     /// Every request's path and query, in order.
     static var requested: [String] { lock.withLock { _requested } }
-    static func reset() { lock.withLock { offsets = []; delayPlayback = false; delaySeason = false; failPlayback = false; _oddThird = nil; _fileNames = false; _requested = []; _order = [] } }
+    static func reset() { lock.withLock { offsets = []; delayPlayback = false; delaySeason = false; failPlayback = false; _oddThird = nil; _fileNames = false; _requested = []; _order = []; _nextUp = nil } }
     /// The server calls the episodes by their file names: the odd ones with a title in it.
     /// Season 1 as this server lists it: "ep3" is episode 3, "sp1" a special of another season, "own13" a special
     /// in the season's own folder, "far5" an episode in another folder of the season, "plain7" one without a number.
@@ -362,10 +399,12 @@ private final class EpisodeFixtureProtocol: URLProtocol, @unchecked Sendable {
             } else {
                 let start = Int(query["StartIndex"] ?? "0") ?? 0
                 Self.lock.withLock { Self.offsets.append(start) }
-                let limit = min(80, Int(query["Limit"] ?? "80") ?? 80)
+                let limit = min(100, Int(query["Limit"] ?? "80") ?? 80)
                 value = page(Array((1...count).dropFirst(start).prefix(limit)).map { Self.episode($0, season: season) }, total: count)
                 delayed = Self.delaySeason && season == 2
             }
+        } else if path.hasSuffix("/Items/Resume") || path.hasSuffix("/NextUp") {
+            value = page(path.hasSuffix("/NextUp") ? Self.nextUp.map { [Self.episode($0)] } ?? [] : [])
         } else if path.hasSuffix("/PlaybackInfo") {
             if Self.failPlayback { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return }
             value = .object(["MediaSources": .array([.object(["Id": .string("source"), "SupportsDirectPlay": .bool(true)])]), "PlaySessionId": .string("play-session")])

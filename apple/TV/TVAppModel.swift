@@ -10,8 +10,9 @@ enum TVWatchState: Equatable {
     case unplayed, partial(Double), played, remaining(Int)
 }
 
-/// 继续观看 on a series page: asked of the server for that series.
+/// 继续观看 on the page of a series, or of a season too long to be read whole: asked of the server.
 struct TVSeriesNext: Equatable {
+    /// The series or the season.
     let seriesID: String
     /// The signed-in session the answer came from: another server may have a
     /// series with the same id.
@@ -120,6 +121,8 @@ final class TVAppModel: ObservableObject {
     @Published private(set) var episodeLoading = false
     @Published private(set) var episodeError: String?
     @Published private(set) var episodeHasMore = false
+    /// A long season is being read to its end behind the open list; what is there can be chosen meanwhile.
+    @Published private(set) var episodeReading = false
     @Published private(set) var episodeSeasonsHaveMore = false
     @Published private var fixtureActive = false
     @Published private(set) var seriesNext: TVSeriesNext?
@@ -674,12 +677,13 @@ final class TVAppModel: ObservableObject {
     }
 
     /// What 继续观看 plays from the series or season page showing now: a
-    /// season picks from its episodes, a series asks the server.
+    /// season picks from its episodes, a series asks the server, and so does
+    /// a season of which only the beginning has been read.
     var pageNextEpisode: EmbyNextEpisode.Choice? {
         guard selectedItem == nil, let page = currentPage else { return nil }
         switch page.item["Type"].string {
-        case "Season": return EmbyNextEpisode.pick(page.items, playable: fixtureActive ? EmbyNextEpisode.isFixturePlayable : EmbyNextEpisode.isPlayable)
-        case "Series":
+        case "Season" where !page.hasMore: return EmbyNextEpisode.pick(page.items, playable: fixtureActive ? EmbyNextEpisode.isFixturePlayable : EmbyNextEpisode.isPlayable)
+        case "Series", "Season":
             guard let next = seriesNext, next.seriesID == TVMedia.id(page.item), next.session == sessionGeneration else { return nil }
             return next.choice
         default: return nil
@@ -688,8 +692,19 @@ final class TVAppModel: ObservableObject {
 
     /// 继续观看 on the series page showing now is waiting for the server.
     var pageNextPending: Bool {
-        guard selectedItem == nil, let page = currentPage, page.item["Type"].string == "Series" else { return false }
+        guard selectedItem == nil, let page = currentPage, Self.asksForNext(page) else { return false }
         return seriesNextLoading == TVMedia.id(page.item)
+    }
+
+    private static func asksForNext(_ page: TVBrowsePage) -> Bool {
+        page.item["Type"].string == "Series" || page.item["Type"].string == "Season" && page.hasMore
+    }
+    /// What 继续观看 plays of a season of which `known` is the beginning.
+    private func nextChoice(ofSeason season: JSONValue, known: [JSONValue]) async -> EmbyNextEpisode.Choice? {
+        if fixtureActive { return EmbyNextEpisode.pick(TVFixtures.children(of: season).map(withLocalEpisodeProgress), playable: EmbyNextEpisode.isFixturePlayable) }
+        guard let episode = try? await client?.nextEpisode(season: season) else { return nil }
+        let begun = known.contains { TVMedia.watchState($0) != .unplayed }
+        return .init(episode: episode, started: begun || TVMedia.resumeSeconds(episode) > 0)
     }
 
     /// What 继续观看 plays of a series; `seasons` where they are already known.
@@ -717,7 +732,7 @@ final class TVAppModel: ObservableObject {
     /// target is dropped at once: the button waits in place and plays nothing
     /// until the new answer. Without one the button is left out; the seasons stay.
     private func loadSeriesNext() {
-        guard selectedItem == nil, let page = currentPage, page.item["Type"].string == "Series" else { return }
+        guard selectedItem == nil, let page = currentPage, Self.asksForNext(page) else { return }
         let seriesID = TVMedia.id(page.item)
         let request = UUID(), generation = sessionGeneration
         seriesNextTask?.cancel()
@@ -726,7 +741,8 @@ final class TVAppModel: ObservableObject {
         seriesNextLoading = seriesID
         seriesNextTask = Task { [weak self] in
             guard let self else { return }
-            let choice = await self.nextChoice(of: page.item, seasons: page.items)
+            let choice = page.item["Type"].string == "Season" ? await self.nextChoice(ofSeason: page.item, known: page.items)
+                : await self.nextChoice(of: page.item, seasons: page.items)
             guard !Task.isCancelled, self.seriesNextRequest == request, self.sessionGeneration == generation else { return }
             self.seriesNextLoading = nil
             guard self.selectedItem == nil, self.currentPage?.id == page.id else { return }
@@ -1507,6 +1523,7 @@ final class TVAppModel: ObservableObject {
         case "Series": return await nextChoice(of: item)?.episode
         case "Season":
             let episodes = fixtureActive ? TVFixtures.children(of: item).map(withLocalEpisodeProgress) : try await client?.children(of: item, limit: 100) ?? []
+            if !fixtureActive, episodes.count == 100, let next = try? await client?.nextEpisode(season: item) { return next }
             return EmbyNextEpisode.pick(episodes, playable: fixtureActive ? EmbyNextEpisode.isFixturePlayable : EmbyNextEpisode.isPlayable)?.episode
         default: return fixtureActive ? item : try await client?.item(id: TVMedia.id(item))
         }
@@ -1663,8 +1680,8 @@ final class TVAppModel: ObservableObject {
             let settled = changes == favoriteChanges
             pages[index].favoriteWorks = settled ? favoriteWorks : nil
             if settled, page.kind != .work, whole || !append { pages[index].stale = false }
-            if !append { loadSeriesNext() }
             pages[index].hasMore = !result.isEmpty && (total.map { pages[index].received < $0 } ?? (!fixtureActive && result.count == batchSize))
+            if !append { loadSeriesNext() }
             pages[index].total = total; pages[index].asking = false
             if !append { pages[index].readAt = Date() }
             if page.kind != .work {
@@ -1788,6 +1805,30 @@ final class TVAppModel: ObservableObject {
         guard !episodeLoading, episodeHasMore else { return }
         await fetchEpisodePage(append: true)
     }
+    /// While the list is open over the film a long season is read to its end, quietly: nothing in it waits for that,
+    /// and it grows once and not with every page, since each time moves what the viewer stands on.
+    func readEpisodesOn() async {
+        guard !episodeReading else { return }
+        let generation = episodeRequestID
+        episodeReading = true
+        defer { episodeReading = false }
+        guard !episodeLoading, let seriesID = episodeSeriesID, let seasonID = episodeSeasonID else { return }
+        var read: [JSONValue] = [], offset = episodeOffset, more = episodeHasMore, failure: Error?
+        while more, offset < 5000 {
+            do {
+                let page = try await episodePage(seriesID: seriesID, seasonID: seasonID, from: offset)
+                guard episodeCurrent(generation), !episodeLoading else { return }
+                offset += page.items.count; read += page.items
+                more = hasMoreEpisodes(page, offset: offset)
+            } catch { failure = error; break }
+        }
+        guard episodeCurrent(generation), !episodeLoading else { return }
+        // After a failure 加载更多剧集 stands at the end of what there is.
+        if let failure { episodeError = failure.localizedDescription }
+        guard !read.isEmpty else { return }
+        episodeOffset = offset; episodeHasMore = more
+        episodeQueue = mergedEpisodes(episodeQueue, read)
+    }
     func loadMoreEpisodeSeasons() async {
         guard !episodeLoading, episodeSeasonsHaveMore, let seriesID = episodeSeriesID, let client else { return }
         let generation = episodeRequestID
@@ -1838,8 +1879,9 @@ final class TVAppModel: ObservableObject {
             if fixtureActive {
                 seasons = sameSeries ? nil : EmbyItemPage(items: TVFixtures.children(of: .object(["Id": .string(seriesID)])))
                 let all = TVFixtures.children(of: .object(["Id": .string(seasonID)]))
-                episodes = sameSeason ? nil : EmbyItemPage(items: all, totalRecordCount: all.count)
-                adjacent = all
+                episodes = sameSeason ? nil : try await episodePage(seriesID: seriesID, seasonID: seasonID, from: 0)
+                let at = all.firstIndex { TVMedia.id($0) == TVMedia.id(item) }
+                adjacent = at.map { Array(all[max(0, $0 - 1)...min(all.count - 1, $0 + 1)]) } ?? all
             } else if let client {
                 seasons = sameSeries ? nil : try await client.seasons(seriesID: seriesID, limit: batchSize)
                 guard episodeCurrent(generation) else { return }
@@ -1888,19 +1930,22 @@ final class TVAppModel: ObservableObject {
         defer { if episodeRequestID == generation { episodeLoading = false } }
         episodeLoading = true; episodeError = nil
         do {
-            let page: EmbyItemPage
-            if fixtureActive {
-                let all = TVFixtures.children(of: .object(["Id": .string(seasonID)]))
-                page = EmbyItemPage(items: Array(all.dropFirst(append ? episodeOffset : 0).prefix(batchSize)), totalRecordCount: all.count)
-            } else if let client {
-                page = try await client.episodes(seriesID: seriesID, seasonID: seasonID, startIndex: append ? episodeOffset : 0, limit: batchSize)
-            } else { clearEpisodeContext(); return }
+            guard fixtureActive || client != nil else { clearEpisodeContext(); return }
+            let page = try await episodePage(seriesID: seriesID, seasonID: seasonID, from: append ? episodeOffset : 0)
             guard episodeCurrent(generation) else { return }
             episodeOffset = (append ? episodeOffset : 0) + page.items.count
             episodeQueue = mergedEpisodes(append ? episodeQueue : [], page.items)
             episodeHasMore = hasMoreEpisodes(page, offset: episodeOffset)
             episodeLoading = false
         } catch { episodeFailed(error, generation: generation) }
+    }
+    private func episodePage(seriesID: String, seasonID: String, from start: Int) async throws -> EmbyItemPage {
+        if fixtureActive {
+            let all = TVFixtures.children(of: .object(["Id": .string(seasonID)]))
+            return EmbyItemPage(items: Array(all.dropFirst(start).prefix(batchSize)), totalRecordCount: all.count)
+        }
+        guard let client else { throw TVError.message("请先登录。") }
+        return try await client.episodes(seriesID: seriesID, seasonID: seasonID, startIndex: start, limit: batchSize)
     }
     private func hasMoreEpisodes(_ page: EmbyItemPage, offset: Int) -> Bool {
         !page.items.isEmpty && (page.totalRecordCount.map { offset < $0 } ?? (page.items.count == batchSize))
@@ -2122,6 +2167,8 @@ private enum TVFixtures {
     ] + (long ? [.object(["Id": .string("fixture.recordings"), "Name": .string("录像"), "Type": .string("CollectionFolder"), "CollectionType": .string("homevideos")])] : [])
     /// --tv-fixture-long-library: 200 invented films, enough to be read in parts, and a library of recordings.
     static let long = ProcessInfo.processInfo.arguments.contains("--tv-fixture-long-library")
+    /// --tv-fixture-long-season: the first season has 230 episodes, watched up to the 199th.
+    static let longSeason = ProcessInfo.processInfo.arguments.contains("--tv-fixture-long-season")
     private static let films: [JSONValue] = (1...200).map { number in
         let genres = ["剧情", "动作", "科幻", "喜剧", "悬疑"], done = number % 5 == 0, begun = number % 7 == 3
         var fields: [String: JSONValue] = [
@@ -2161,7 +2208,7 @@ private enum TVFixtures {
         case 1 where showcase && number == 2: "星海纪事 (2026) [tmdbid=100001] S01E02 第02集 - 群星之间 1080p WEB-DL.mkv"
         case 2 where showcase && number == 1: "Xinghai.Jishi.S02E01.1080p.WEB-DL.x265-GROUP.mkv"
         case 0: "特别篇：在群星尽头写给下一位旅人的长信，以及那些没有来得及说出口的话"
-        case 1: number == 1 ? "启程" : "群星之间"
+        case 1: number == 1 ? "启程" : number > 2 ? "第 \(number) 座灯塔" : "群星之间"
         default: number == 1 ? "归航" : "新的航线"
         }
     }
@@ -2176,8 +2223,8 @@ private enum TVFixtures {
             "PremiereDate": .string(String(format: "2026-%02d-%02dT00:00:00.0000000Z", season == 2 ? 10 : 4, min(28, 3 + number * 7))),
             "IndexNumber": .number(Double(number)), "RunTimeTicks": .number(2_700.0 * 10_000_000),
             "Overview": .string("隔离测试剧集，用于检查 SXXEXX 集数标记、切季选集与继续播放入口。"),
-            "UserData": .object(["PlaybackPositionTicks": .number(season == 1 && number == 1 ? 40_000_000 : 0),
-                                 "Played": .bool(showcase && season == 2 && number == 1)]),
+            "UserData": .object(["PlaybackPositionTicks": .number(season == 1 && number == (longSeason ? 200 : 1) ? 40_000_000 : 0),
+                                 "Played": .bool(showcase && season == 2 && number == 1 || longSeason && season == 1 && number < 200)]),
         ], uniquingKeysWith: { _, new in new })
         return .object(fields)
     }
@@ -2191,7 +2238,7 @@ private enum TVFixtures {
         case "fixture.recordings": recordings
         case "fixture.series": [container(id: "fixture.show", name: "星海纪事", type: "Series")]
         case "fixture.show": (showcase ? [season(0)] : []) + [season(1), season(2)]
-        case "fixture.season": [episode(1), episode(2)]
+        case "fixture.season": (1...(longSeason ? 230 : 2)).map { episode($0) }
         case "fixture.season.2": [episode(1, season: 2), episode(2, season: 2)]
         case "fixture.season.0": showcase ? [episode(1, season: 0)] : []
         case "tigerest-favorites": [movie, container(id: "fixture.show", name: "星海纪事", type: "Series")]

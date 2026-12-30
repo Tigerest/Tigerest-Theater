@@ -624,6 +624,6 @@ private struct TVDetailReadingText: View {
     }
 }
 
-private extension JSONValue {
+extension JSONValue {
     var selfID: String { self["Id"].string ?? "" }
 }
