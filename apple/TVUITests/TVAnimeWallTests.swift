@@ -97,6 +97,93 @@ final class TVAnimeWallTests: XCTestCase {
         expect("Back again leaves the library for the home") { app.buttons["tv.home.hero"].exists }
     }
 
+    /// 3.5.1: what has no day this week is behind two buttons under the days, folded at first and one open at a time.
+    func testWhatHasFinishedIsBehindAButton() throws {
+        let app = launch(), remote = XCUIRemote.shared
+        func slot(_ number: String) -> XCUIElement { app.buttons["tv.anime.slot.fixture.anime." + number] }
+        func fold(_ name: String) -> XCUIElement { app.buttons["tv.anime.schedule.fold." + name] }
+        func onSlot() -> Bool { app.buttons.matching(NSPredicate(format: "hasFocus == true AND identifier BEGINSWITH %@", "tv.anime.slot.")).firstMatch.exists }
+        func isOpen(_ name: String) -> Bool { fold(name).value as? String == "已展开" }
+        let ended = fold("ended"), upcoming = fold("upcoming"), info = app.descendants(matching: .any)["tv.anime.info"]
+        try select("tv.library.fixture.series", in: app)
+        try select("tv.anime.schedule", in: app)
+        XCTAssertTrue(ended.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(ended.label, "已播完，13 部"); XCTAssertEqual(upcoming.label, "还没开播，1 部")
+        XCTAssertFalse(isOpen("ended") || isOpen("upcoming") || slot("04").exists || slot("13").exists, "both are folded at first")
+
+        // Under a day's last show are the buttons, and up from them is that day again, not the one over the button.
+        for (day, last) in [("Friday", "17"), ("Sunday", "06"), ("Monday", "05")] {
+            try focus("tv.anime.slot.fixture.anime." + last, in: app)
+            remote.press(.down)
+            expect("\(day)'s last show leads down to a button") { ended.hasFocus || upcoming.hasFocus }
+            remote.press(.up)
+            expect("and the button back up to \(day)") { slot(last).hasFocus }
+        }
+
+        // The focus stays on the button; the works under it are the week's own rows.
+        try focus("tv.anime.slot.fixture.anime.17", in: app)
+        remote.press(.down)
+        try select("tv.anime.schedule.fold.ended", in: app)
+        expect("The works that are over are shown") { isOpen("ended") && slot("04").exists && slot("23").exists }
+        XCTAssertTrue(ended.hasFocus, "the focus stays on the button")
+        XCTAssertTrue(slot("04").label.contains("12/6 播完") && slot("04").label.contains("看完了"), slot("04").label)
+        XCTAssertTrue(slot("15").label.contains("还有 5 集没看"), slot("15").label)
+        Thread.sleep(forTimeInterval: 0.6)
+        keep("schedule-ended", of: app)
+        XCTAssertTrue(slot("04").isHittable, "its first row is on the screen: \(slot("04").frame)")
+        XCTAssertEqual(slot("09").frame.minX, slot("03").frame.minX, accuracy: 1, "the rows stand in the days' columns")
+        remote.press(.down)
+        expect("Down leads to the works") { onSlot() }
+        for _ in 0..<4 { remote.press(.right) }
+        remote.press(.down)
+        expect("The info bar is about the one with the focus") { onSlot() && info.exists && info.label.contains("播完") }
+        keep("schedule-ended-second-row", of: app)
+        remote.press(.up); remote.press(.up)
+        expect("Up from the first row is the button that is open") { ended.hasFocus }
+        remote.press(.up)
+        expect("and above it the day one came from") { slot("17").hasFocus }
+
+        // One at a time: the other button puts its works there instead.
+        try select("tv.anime.schedule.fold.upcoming", in: app)
+        expect("What has not begun takes the place") { isOpen("upcoming") && !isOpen("ended") && slot("13").exists && !slot("04").exists }
+        remote.press(.down)
+        expect("It is reached") { slot("13").hasFocus && info.label.contains("1/8 开播") }
+        remote.press(.up)
+        expect("and leads back to its own button, not to the first") { upcoming.hasFocus }
+
+        // A work opens from here, and the page is as it was afterwards.
+        try select("tv.anime.schedule.fold.ended", in: app)
+        try select("tv.anime.slot.fixture.anime.15", in: app)
+        expect("The work's page opens") { !ended.exists && app.buttons["tv.back"].exists }
+        remote.press(.menu)
+        expect("Back on the work, with the button still open", timeout: 10) { isOpen("ended") && slot("15").hasFocus }
+
+        // One the library does not hold is listed with the whole quarter, and only named.
+        try select("tv.anime.schedule.everything", in: app)
+        expect("The one that is not in the library") { ended.label == "已播完，14 部" && slot("29").exists }
+        XCTAssertTrue(slot("29").label.contains("片库里没有"), slot("29").label)
+        try select("tv.anime.slot.fixture.anime.29", in: app)
+        XCTAssertTrue(app.staticTexts["片库里没有《沉船打捞日志》"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(slot("29").exists, "nothing opens")
+
+        // Another press folds it.
+        try select("tv.anime.schedule.fold.ended", in: app)
+        expect("The works are gone and the focus stays") { !isOpen("ended") && !slot("04").exists && ended.hasFocus }
+
+        // A week without anything still leads to the buttons.
+        try select("tv.anime.schedule.quarter", in: app)
+        try select("2026 夏", in: app)
+        expect("Nothing of the summer is in the week") { ended.label == "已播完，3 部" && !slot("01").exists }
+        try focus("tv.anime.schedule.following", in: app)
+        remote.press(.down)
+        expect("Down from the bar are the buttons") { ended.hasFocus }
+        keep("schedule-empty-week", of: app)
+        remote.press(.select); remote.press(.down)
+        expect("and under them the works") { onSlot() }
+        remote.press(.up); remote.press(.up)
+        expect("and above them the bar") { !onSlot() && !ended.hasFocus }
+    }
+
     /// Tags go one at a time unless the switch in their group says otherwise, as on the other clients.
     func testTheTagsSwitchIsReachedWithTheRemote() throws {
         let app = launch()
@@ -467,19 +554,22 @@ final class TVAnimeWallTests: XCTestCase {
             let row = app.buttons["tv.anime.slot.fixture.anime.01"]
             XCTAssertTrue(row.label.contains("在追"), "the reader says 在追 too: \(row.label)")
 
-            // The pills under the days have no picture: in 2026 夏 the ended works
-            // are one followed (排球部) and one not (风铃坂), each focused in turn.
+            // The works behind the button are rows as in the week: in 2026 夏 one
+            // of them is followed (排球部) and one not (风铃坂), each focused in turn.
             try select("tv.anime.schedule.following", in: app)
             try select("tv.anime.schedule.quarter", in: app)
             try select("2026 夏", in: app)
+            try focus("tv.anime.schedule.fold.ended", in: app)
+            keep("时间表按钮-聚焦-" + name, of: app)
+            XCUIRemote.shared.press(.select)
             let followed = app.buttons["tv.anime.slot.fixture.anime.15"], other = app.buttons["tv.anime.slot.fixture.anime.04"]
-            expect("The ended works are listed under the days") { followed.exists && other.exists }
+            expect("The ended works are listed under the button") { followed.exists && other.exists }
             XCTAssertTrue(followed.label.contains("在追"), followed.label)
             XCTAssertFalse(other.label.contains("在追"), other.label)
             try focus("tv.anime.slot.fixture.anime.04", in: app)
-            keep("时间表无图-未追聚焦-" + name, of: app)
+            keep("时间表已播完-未追聚焦-" + name, of: app)
             try focus("tv.anime.slot.fixture.anime.15", in: app)
-            keep("时间表无图-在追聚焦-" + name, of: app)
+            keep("时间表已播完-在追聚焦-" + name, of: app)
             app.terminate()
         }
     }
