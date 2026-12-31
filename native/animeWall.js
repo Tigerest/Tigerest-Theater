@@ -387,14 +387,11 @@
     .tgw .sc-day.today h3 { color: var(--gold); background: linear-gradient(var(--gold-soft),var(--gold-soft)),var(--panel); border-bottom: 2px solid var(--gold); padding-bottom: 8px; }
     .tgw .sc-day.today h3 small { color: var(--gold); opacity: .8; }
     .tgw .sc-day.past .sc-item { opacity: .78; }
-    .tgw .sc-day.past .sc-item:hover { opacity: 1; }
     .tgw .sc-item { position: relative; display: flex; gap: 10px; padding: 7px; margin: 0 0 7px; border-radius: 8px; background: #ffffff08; box-shadow: inset 0 0 0 1px #ffffff0d; min-width: 0; outline: 0; transition: transform .22s var(--ease), background .2s, box-shadow .22s, opacity .2s; }
-    .tgw .sc-item:hover, .tgw .sc-item.focus, .tgw .sc-item:focus-visible { background: #ffffff14; box-shadow: inset 0 0 0 1px #ffffff33, 0 12px 26px #00000073; transform: translateY(-2px); }
+    .tgw .sc-item.focus, .tgw .sc-item:focus-visible { background: #ffffff14; box-shadow: inset 0 0 0 1px #ffffff33, 0 12px 26px #00000073; transform: translateY(-2px); }
     .tgw .sc-item img, .tgw .sc-item .blank { flex: none; width: 48px; height: 68px; object-fit: cover; border-radius: 5px; background: var(--panel-2); box-shadow: 0 0 0 1px #ffffff14; transition: filter .3s ease; }
-    .tgw .sc-item:hover img { filter: brightness(1.1); }
     .tgw .sc-item div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
     .tgw .sc-item b { font-size: 13px; font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; transition: color .18s; }
-    .tgw .sc-item:hover b { color: var(--gold-hi); }
     .tgw .sc-time { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .tgw .sc-state { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--mute); }
     .tgw .sc-state.in { color: var(--green); }
@@ -405,9 +402,6 @@
     .tgw .sc-item.absent { background: none; box-shadow: inset 0 0 0 1px #ffffff0a; }
     .tgw .sc-item.absent img { filter: grayscale(1) brightness(.55); }
     .tgw .sc-item.absent b { color: var(--mute); font-weight: 400; }
-    .tgw .sc-item.absent:hover { background: #ffffff0d; box-shadow: inset 0 0 0 1px #ffffff26; }
-    .tgw .sc-item.absent:hover img { filter: grayscale(.25) brightness(.9); }
-    .tgw .sc-item.absent:hover b { color: var(--dim); }
     .tgw .sc-none { padding: 14px 6px; font-size: 12px; color: var(--faint); text-align: center; }
     .tgw .sc-art { display: block; width: min(150px, 86%); aspect-ratio: 3 / 4; margin: 0 auto 8px; background: center / contain no-repeat; transform-origin: 50% 97%; }
     .tgw .sc-day.past .sc-art { opacity: .8; }
@@ -419,9 +413,19 @@
     .tgw .sc-fold::after { content: ""; width: 6px; height: 6px; margin: -3px 1px 0 2px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform .25s var(--ease), margin .25s var(--ease); }
     .tgw .sc-fold[aria-expanded=true] { background: var(--gold-soft); color: var(--gold); }
     .tgw .sc-fold[aria-expanded=true]::after { margin-top: 3px; transform: rotate(-135deg); }
-    .tgw .sc-fold:hover { background: #ffffff1f; color: var(--text); }
     .tgw .sc-shelf { max-height: min(38vh, 380px); overflow: auto; overscroll-behavior: contain; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); align-content: start; gap: 8px; padding: 3px 26px 14px; outline: 0; }
     .tgw .sc-shelf .sc-item { margin: 0; }
+    /* Only under a mouse: after a tap a touch screen keeps the last place hovered, which is another work once the list unfolds. */
+    @media (hover: hover) {
+        .tgw .sc-day.past .sc-item:hover { opacity: 1; }
+        .tgw .sc-item:hover { background: #ffffff14; box-shadow: inset 0 0 0 1px #ffffff33, 0 12px 26px #00000073; transform: translateY(-2px); }
+        .tgw .sc-item:hover img { filter: brightness(1.1); }
+        .tgw .sc-item:hover b { color: var(--gold-hi); }
+        .tgw .sc-item.absent:hover { background: #ffffff0d; box-shadow: inset 0 0 0 1px #ffffff26; }
+        .tgw .sc-item.absent:hover img { filter: grayscale(.25) brightness(.9); }
+        .tgw .sc-item.absent:hover b { color: var(--dim); }
+        .tgw .sc-fold:hover { background: #ffffff1f; color: var(--text); }
+    }
 
     @media (max-width: 1180px) {
         .tgw .tw-line, .tgw .tw-listhead.on { grid-template-columns: 40px minmax(150px, 2.4fr) 136px 96px 64px 84px; }
