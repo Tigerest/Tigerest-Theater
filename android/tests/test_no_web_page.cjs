@@ -40,7 +40,7 @@ const APP='top.tigerest.theater.debug',SHUT='这台服务器没有开放网页�
   shut=true;start();
   await until(`${chooser}&&[...document.querySelectorAll('.saved-server-status')].some(x=>!x.hidden&&x.textContent===${JSON.stringify(SHUT)})`,'the server in use says it on its card');
   await delay(6000);assert.ok(await page(chooser),'and stays there');assert.equal(await saved(),at('good'));
-  require('node:fs').writeFileSync(process.env.SHOT||'no-web-page.png',require('node:child_process').execFileSync(process.env.ADB||'adb',['-s',process.env.ANDROID_SERIAL,'exec-out','screencap','-p'],{maxBuffer:1<<26}));
+  require('node:fs').writeFileSync(process.env.SHOT||require('node:path').resolve(__dirname,'../test-artifacts/no-web-page.png'),require('node:child_process').execFileSync(process.env.ADB||'adb',['-s',process.env.ANDROID_SERIAL,'exec-out','screencap','-p'],{maxBuffer:1<<26}));
   console.log(JSON.stringify({passed:true}));
  }finally{run('reverse','--remove','tcp:'+port);server.closeAllConnections();await new Promise(r=>server.close(r));}
 })().then(()=>process.exit(0),e=>{console.error(e);process.exit(1);});
