@@ -476,6 +476,9 @@
         .tgw .sc-grid { grid-template-columns: repeat(7, 78vw); gap: 0; scroll-snap-type: x mandatory; padding: 0 0 12px; }
         .tgw .sc-day { scroll-snap-align: center; padding: 0 12px; border-radius: 0; }
         .tgw .sc-day h3 { margin: 0 -12px 8px; padding: 8px 12px; border-radius: 0; }
+        .tgw .sc-folds { padding: 8px 12px; }
+        .tgw .sc-fold { height: 36px; border-radius: 18px; font-size: 13px; }
+        .tgw .sc-shelf { grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); padding: 2px 12px 12px; }
     }
     /* A finger has no pointer to rest on a card: nothing lifts. */
     @media (hover: none) {
