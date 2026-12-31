@@ -10,7 +10,7 @@ module.exports=async function(work,handler=()=>false,{tutorial=false}={}){
    if(start>=total){res.writeHead(416);res.end();return;}
    res.writeHead(m?206:200,{'Content-Type':'video/mp4','Accept-Ranges':'bytes','Content-Length':end-start+1,...(m?{'Content-Range':`bytes ${start}-${end}/${total}`}:{})});fs.createReadStream(media,{start,end}).pipe(res);return;
   }
-  res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#101010;color:white"><h1>安卓验收</h1><textarea id="draft" placeholder="评论草稿"></textarea></body>');
+  res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><script src="apploader.js" defer></script><body style="background:#101010;color:white"><h1>安卓验收</h1><textarea id="draft" placeholder="评论草稿"></textarea></body>');
  });
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port;let c,restoreDanmaku;
  try{

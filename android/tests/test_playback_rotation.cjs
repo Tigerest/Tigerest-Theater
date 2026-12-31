@@ -16,7 +16,7 @@ const LANDSCAPE=6,PORTRAIT=1,SYSTEM=-1;
 (async()=>{
  const server=http.createServer((req,res)=>{
   const file=files[req.url];
-  if(!file){res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#101010;color:white">旋转验收');return;}
+  if(!file){res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><script src="apploader.js" defer></script><body style="background:#101010;color:white">旋转验收');return;}
   const total=fs.statSync(file).size,m=/bytes=(\d+)-(\d*)/.exec(req.headers.range||''),start=m?+m[1]:0,end=m?.[2]?Math.min(+m[2],total-1):total-1;
   if(start>=total){res.writeHead(416);res.end();return;}
   res.writeHead(m?206:200,{'Content-Type':file.endsWith('m4a')?'audio/mp4':'video/mp4','Accept-Ranges':'bytes','Content-Length':end-start+1,...(m?{'Content-Range':`bytes ${start}-${end}/${total}`}:{})});fs.createReadStream(file,{start,end}).pipe(res);

@@ -20,7 +20,7 @@ const server=http.createServer((req,res)=>{
   let offset=0;const timer=setInterval(()=>{const next=Math.min(offset+256*1024,bytes.length);res.write(bytes.subarray(offset,next));offset=next;if(offset===bytes.length){clearInterval(timer);res.end();}},12);
   res.on('close',()=>clearInterval(timer));return;
  }
- res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#10141c;color:white"><h1>更新流程验收</h1></body>');
+ res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><script src="apploader.js" defer></script><body style="background:#10141c;color:white"><h1>更新流程验收</h1></body>');
 });
 async function wait(expression){for(let i=0;i<240;i++){try{if(await c.evaluate(expression))return;}catch(e){if(!/context.*destroyed|Cannot find context/i.test(e.message))throw e;}await delay(150);}throw Error('Timeout: '+expression+'\n'+JSON.stringify(await c.evaluate('api.system.appUpdateState()')));}
 async function reload(){await c.evaluate('window.__updateReloadMark=true');await c.call('Page.reload');await wait('!window.__updateReloadMark&&!!window.api&&!!window.TigerestUpdate&&document.readyState==="complete"');}
