@@ -69,7 +69,7 @@
  {"wait": 500}, {"eval": "area.contentY === 0 && week.open_ === '' && track.opacity === 1", "is": true, "in": "schedule-grid"},
  {"eval": "(Ui.hear('wall.schedule', Object.assign({}, Ui.last.plan, {open: 'finished'})), 1)", "in": "schedule-grid"},
  {"wait": 700}, {"eval": "[area.contentY + area.height - shelf.y > 1.5 * week.cardHeight, folds.y > area.contentY, track.opacity].join()", "is": "true,true,1", "in": "schedule-grid"}, {"shot": "season-over"},
- {"eval": "area.jumpTo(folds.y + 90), 1", "in": "schedule-grid"}, {"until": "track.opacity", "is": 0, "in": "schedule-grid"}, {"shot": "season-over-below"},
+ {"eval": "area.jumpTo(folds.y + 90), 1", "in": "schedule-grid"}, {"until": "track.opacity", "is": 0, "in": "schedule-grid"}, {"wait": 300}, {"shot": "season-over-below"},
  {"click": "schedule-fold-top"}, {"until": "week.open_ === 'finished' && week.outside.length < 20", "is": true, "in": "schedule-grid"}, {"wait": 500},
  {"click": "schedule-fold-finished"}, {"until": "week.open_ === '' && shelf.height === 0 && track.opacity === 1 && area.contentY <= Math.max(0, sheet.height - area.height) + 1", "is": true, "in": "schedule-grid"}
 ]

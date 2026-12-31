@@ -1,5 +1,40 @@
 # 更新记录
 
+## v3.5.1 — 2027-01-01
+
+| 平台 | 安装包 | 系统要求 |
+| --- | --- | --- |
+| Windows 安装版 | [3.5.1 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.1/TigerestTheater-3.5.1-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.5.1 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.1/TigerestTheater-3.5.1-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.5.1 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.1/TigerestTheater-3.5.1-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Android TV | [3.5.1 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.1/TigerestTheater-3.5.1-androidtv.apk) | Android TV 9+ 的电视或盒子，arm64-v8a / armeabi-v7a |
+| Apple Silicon Mac | [3.5.1 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.1/TigerestTheater-3.5.1-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.5.1 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.1/TigerestTheater-3.5.1-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.5.1 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.1/TigerestTheater-3.5.1-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+
+六个客户端一起更新到 3.5.1，Android TV 从这一版起是正式版。完整说明见[发布说明](docs/releases/2027-01-01-v3.5.1.md)。
+
+- **黑场开播（全部平台）：** 按下播放后页面渐变到黑，妹抖酱站在中间忙活，第一帧画面从黑里淡入。六个动作轮着来，下面是她的话和网速；等久了说清楚在等什么、怎么退出。接着放下一集时固定是「下一集马上端来，妹抖酱早有准备~」。服务器 75 秒不回应就结束黑场并提示（电视版按各自的时限）。
+- **4K 影片不再自动补帧（Windows）：** 避免黑屏和画面跟不上声音。设置里新增「4K 视频也用 RIFE 补帧」，默认关闭；播放时可以手动开关「NVIDIA 帧生成」，跟不上时自动关掉并提示。
+- **字幕：**
+  - 影片自带的字幕直接从文件里读，不再等服务器提取（全部平台）。
+  - Windows 和 Mac 开播前最多等外挂字幕 1 秒，加载好后自动显示，失败会提示。Android 手机也能先播放再显示外挂字幕。
+  - 字幕菜单列出服务器上这部影片的全部外挂字幕，名字用服务器上的（Windows、Mac，[#61](https://github.com/Tigerest/Tigerest-Theater/issues/61)）。
+- **自动重连（全部平台）：** 连不上服务器时自己隔一会儿再试，网络恢复或切回客户端时马上再试；DDNS 换了地址时丢掉旧记录再查，确认是原来那台服务器才连过去。
+- **Android TV 正式版：** 安装包改名为 `TigerestTheater-3.5.1-androidtv.apk`，可以覆盖安装测试版。普通媒体库也有新海报墙，去掉「普通海报墙」入口；新增「上报问题」和「我的报错」；字幕、加载提示、评论、重播都修过。
+- **Apple TV：** 所有媒体库都有新海报墙；新增全服搜索、上报问题、按住快进快退、选择影片版本、相似作品、弹幕外观、服务器改名、快结束时提示下一集；字幕按 0.1 秒提前或推后；进度条标出章节和片头片尾；焦点所在的那一行完整显示。
+- **排序方向（全部平台）：** 海报墙和媒体库可以选升序或降序。
+- **新番时间表（全部平台）：** 这一季已经播完的和还没开播的各收成一个按钮，点开是带海报的列表，写着哪天播完、还有几集没看。
+- **更新窗口（Windows、Mac、Android、iPhone／iPad）：** 更新说明按标题、表格和列表排版，从 3.5.1 更新到下一版时看得到。
+- **修复：**
+  - 播放中途断线且距片尾超过 1 分钟时，不再直接标记已看、跳到下一集（Windows、Mac）。
+  - 评论打开就停在能发言的那一栏；有 TMDB 编号的作品不再显示「缺少可靠的 TMDB 信息」。
+  - 很大的媒体库自动改用目录浏览打开，不再停在「重试」（Windows、Mac、Android、iPhone／iPad）。
+  - 开着 RIFE 时放音乐，不用再等补帧引擎启动（Windows、Mac）。
+  - 用鼠标打开菜单后按上方向键，不再跳过最后一项（Windows、Mac）。
+  - 影片只有声音、放不出画面时会提示，不再一直黑着（Android、Android TV）。
+  - 遇到空白登录页时提示服务器没有开放网页端，目前仍需要服务器提供网页（Windows、Mac、Android、iPhone／iPad）。
+
 ## v3.5.0 — 2026-12-29
 
 | 平台 | 安装包 | 系统要求 |

@@ -1,6 +1,6 @@
 # Tigerest Theater 使用教程
 
-这里是 EMBY 大河版的中文使用说明，对应 Windows、Android、Mac、iPhone／iPad 与 Apple TV 的 3.5.0。客户端支持 Windows、Apple Silicon Mac、Android、iPad／iPhone 和 Apple TV；播放内容和访问权限来自你连接的 Emby 或 Jellyfin 服务器。
+这里是 EMBY 大河版的中文使用说明，对应 3.5.1 版。客户端支持 Windows、Apple Silicon Mac、Android、Android TV、iPad／iPhone 和 Apple TV。播放内容和访问权限来自你连接的 Emby 或 Jellyfin 服务器。
 
 ## 第一次使用
 
@@ -30,6 +30,18 @@
 | [常见问题](https://github.com/Tigerest/Tigerest-Theater/wiki/FAQ) | 平台区别、账号范围、补帧与共享功能的常见疑问 |
 | [技术原理](https://github.com/Tigerest/Tigerest-Theater/wiki/Architecture) | 各客户端的实现与架构、播放链路、一起看同步、评论和弹幕的数据流 |
 | [引用来源与鸣谢](https://github.com/Tigerest/Tigerest-Theater/wiki/Credits) | 用到的开源项目、用途和许可证，源码与许可文件在哪里 |
+
+## 3.5.1 更新了什么
+
+六个客户端一起更新到 3.5.1。Android TV 从这一版起是正式版，可以直接覆盖安装 3.5.0 的测试版。
+
+- **黑场开播：** 按下播放后页面渐变到黑，妹抖酱在中间忙活，第一帧画面从黑里淡入。见[播放与设置](https://github.com/Tigerest/Tigerest-Theater/wiki/Playback)。
+- **4K 影片不再自动补帧（Windows）：** 减少黑屏和音画不同步。需要时可在设置里打开。见 [RIFE 补帧](https://github.com/Tigerest/Tigerest-Theater/wiki/RIFE)。
+- **字幕：** 影片自带的字幕选了就换；Windows 和 Mac 的字幕菜单列出服务器上的全部外挂字幕。见[字幕](https://github.com/Tigerest/Tigerest-Theater/wiki/Subtitles)。
+- **自动重连：** 连不上服务器时自己隔一会儿再试，家里换了公网地址也不用反复点重试。见[故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting)。
+- **Android TV：** 普通媒体库也有新海报墙，能上报问题，也改进了字幕选择和加载提示。见 [Android TV](https://github.com/Tigerest/Tigerest-Theater/wiki/Android-TV)。
+- **Apple TV：** 新增全服搜索、上报问题、弹幕外观、下一集提示，所有媒体库都有新海报墙。见 [Apple TV](https://github.com/Tigerest/Tigerest-Theater/wiki/Apple-TV)。
+- **排序方向：** 海报墙和媒体库可以选升序或降序。
 
 ## 3.5.0 更新了什么
 
