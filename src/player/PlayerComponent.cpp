@@ -3779,6 +3779,8 @@ void PlayerComponent::stop()
     m_audioOutputWarningTimer.stop();
     m_reloadAudioTimer.stop();
   }
+#endif
+#ifndef Q_OS_WIN     // done above
   // What was to take the film's place is stopped with it: the film's end is an end.
   m_replacementPending = false;
 #endif
