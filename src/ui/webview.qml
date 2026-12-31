@@ -625,15 +625,22 @@ Window
       serverSelection = null;
       hostSettings.setValue("main", "userWebClient", pending.previousAddress);
       hostSettings.setValue("main", "serverConnectionMode", pending.previousMode);
+      if (pending.remembered)
+        hostSettings.setValue("main", "knownServers", pending.previousServers);
     }
-    function rollbackServerSelection() {
+    // Many a shared server answers its interface only and keeps its web page shut: with one of these, or with a page that
+    // has nothing in it. Its interface has just answered when this is asked.
+    function keptShut(code) { return code === 403 || code === 404 || code === 410 || code === -324 /* closed without a word */; }
+    // The pages of Emby and Jellyfin are made by scripts. One that only leads on to another page may still get there.
+    readonly property string hasPage: "Boolean(document.scripts.length || document.querySelector('meta[http-equiv=refresh i], iframe, frame'))"
+    function rollbackServerSelection(problem) {
       if (!serverSelection) return;
       endServerSelection();
       // With error pages disabled, failures before commit leave the chooser
       // document in place. Unlock it rather than going back past it.
-      components.system.markServerSelectionError();
+      components.system.markServerSelectionError(problem || true);
       web.stop();
-      web.runJavaScript("Boolean(window.tigerestServerSelectionFailed?.())", function(handled) {
+      web.runJavaScript("Boolean(window.tigerestServerSelectionFailed?.(" + JSON.stringify(problem || "") + "))", function(handled) {
         if (handled) components.system.takeServerSelectionError();
         else web.goBack();
       });
@@ -665,7 +672,8 @@ Window
         web.serverSelection = {
           target: target, started: false, history: history,
           previousAddress: components.settings.value("main", "userWebClient"),
-          previousMode: components.settings.value("main", "serverConnectionMode")
+          previousMode: components.settings.value("main", "serverConnectionMode"),
+          previousServers: components.settings.value("main", "knownServers"), remembered: false
         };
         // Pages may not write these (SettingsComponent::setValue); the client does, through hostSettings.
         hostSettings.setValue("main", "userWebClient", server);
@@ -743,7 +751,7 @@ Window
         else {
           if (!web.serverSelection)
             addressPage.failed(loadingInfo.url, loadingInfo.errorCode);
-          web.failed(loadingInfo.errorString + " [" + loadingInfo.errorCode + "]");
+          web.failed(loadingInfo.errorString + " [" + loadingInfo.errorCode + "]", web.keptShut(loadingInfo.errorCode) ? "no-page" : "");
         }
       }
     }
@@ -754,10 +762,22 @@ Window
         web.endServerSelection();
       if (web.serverSelection && web.serverSelection.started && address === web.url.toString()) {
         // Only a loaded server page becomes a remembered server.
-        if (web.serverSelection.history)
-          hostSettings.setValue("main", "knownServers", web.serverSelection.history);
+        const selection = web.serverSelection;
+        if (selection.history) {
+          hostSettings.setValue("main", "knownServers", selection.history);
+          selection.remembered = true;
+        }
         web.serverSelection = null;
-        web.history.clear();
+        web.runJavaScript(web.hasPage, function(there) {
+          if (web.serverSelection) return;
+          if (there !== false) {
+            web.history.clear();
+            return;
+          }
+          console.warn("The server has no web page: what it sent is empty.");
+          web.serverSelection = selection;
+          web.rollbackServerSelection("no-page");
+        });
       }
       addressPage.loaded();
       console.log("WebEngineLoadRequest success: " + address);
@@ -771,9 +791,9 @@ Window
       }
     }
 
-    function failed(details) {
+    function failed(details, problem) {
       if (web.serverSelection && web.serverSelection.started) {
-        web.rollbackServerSelection();
+        web.rollbackServerSelection(problem);
         return;
       }
       mainWindow.startupCoverVisible = false

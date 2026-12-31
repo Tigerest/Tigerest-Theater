@@ -334,6 +334,22 @@ test('the server in use says why its page did not come, with a way to try again'
     const chosen = page({ saved: 'https://a.example/', mode: 'custom', problem: true });
     await settle();
     assert.match(chosen.element('choice-description').textContent, /加载失败/, 'the one just chosen has no card yet');
+    // It answers, but keeps its web page shut. Chosen just now it has no card; in use it says so there.
+    const shut = /没有开放网页端.*大河影院正在更新这一块，日后会支持/;
+    const empty = page({ saved: 'https://a.example/', mode: 'custom', problem: 'no-page', known: known(['https://a.example/']) });
+    await settle();
+    assert.match(empty.element('choice-description').textContent, shut);
+    assert.equal(empty.cards()[0].status.hidden, true, 'the server in use has nothing to do with it');
+    await empty.element('choose-custom').emit('mouseenter');
+    assert.match(empty.element('choice-description').textContent, shut, 'a mouse on its way over a card leaves what went wrong');
+    await empty.element('choose-custom').emit('click');
+    await empty.element('back-button').emit('click');
+    await empty.element('choose-custom').emit('mouseenter');
+    assert.match(empty.element('choice-description').textContent, /不包含服务器/, 'chosen anew, the cards explain themselves again');
+    const here = page({ saved: 'https://a.example/', mode: 'custom', problem: 'no-page-here', known: known(['https://a.example/']) });
+    await settle();
+    assert.match(here.cards()[0].status.textContent, shut);
+    assert.deepEqual(here.requests, [], 'nobody asks again and again for a page that is not there');
     // Given up while it was still opening: the choice again, not the server in use before.
     const left = page({ saved: 'https://a.example/', mode: 'custom', problem: 'choose' });
     await settle();

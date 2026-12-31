@@ -11,6 +11,7 @@
 #include <QFile>
 #include <QUrl>
 #include <memory>
+#include <utility>
 #include "AddressWatch.h"
 #include "utils/Utils.h"
 #include "Paths.h"
@@ -92,8 +93,9 @@ public:
   Q_SIGNAL void serverSettingsRequested();
   Q_INVOKABLE bool finishServerSelection(const QString& server, const QString& mode, const QString& target, const QString& history);
   Q_SIGNAL void serverSelectionFinished(const QString& server, const QString& mode, const QString& target, const QString& history);
-  Q_INVOKABLE void markServerSelectionError() { m_serverSelectionError = true; }
-  Q_INVOKABLE bool takeServerSelectionError() { const bool failed = m_serverSelectionError; m_serverSelectionError = false; return failed; }
+  // What the chooser hears of a server whose page did not come: true, or the word it has a text of its own for ("no-page").
+  Q_INVOKABLE void markServerSelectionError(const QVariant& problem = true) { m_serverSelectionError = problem; }
+  Q_INVOKABLE QVariant takeServerSelectionError() { return std::exchange(m_serverSelectionError, QVariant(false)); }
 
   // Native download/offline library API. Source URLs and authorization data are
   // kept in memory only; the persistent index contains local metadata only.
@@ -251,7 +253,7 @@ private:
   QNetworkReply* m_connectivityCheckReply;
   QNetworkReply* m_resolveUrlReply;
   quint64 m_connectivityGeneration = 0;
-  bool m_serverSelectionError = false;
+  QVariant m_serverSelectionError = false;
   QHash<QString, QVariantMap> m_downloads;
   QHash<QString, QUrl> m_downloadUrls;
   QHash<QString, ActiveDownload*> m_activeDownloads;

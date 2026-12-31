@@ -249,7 +249,7 @@ class MainActivity: ComponentActivity(),DisplayManager.DisplayListener {
                     web.evaluateJavascript("window.tigerestClosePlayerSettings?.()",null)
                     restorePlayerView()
                 }
-                else if(webHost.rollbackSelection(false)) return
+                else if(webHost.giveUpSelection()) return
                 else if(!quickPages.back()) webHost.back()
             } })
             val fixture = if (BuildConfig.DEBUG && intent.action != Intent.ACTION_MAIN) intent.getStringExtra("url") else null

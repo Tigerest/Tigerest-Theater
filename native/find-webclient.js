@@ -12,6 +12,7 @@ let mode = '';
 const explicitChoice = /(?:^|[?&])choose=1(?:&|$)/.test(window.location.search || '');
 let editingAddress = false;
 let committingSelection = false;
+let choiceProblem = false;   // the line under the choices says what went wrong
 // Clients that play local files (Windows and the Mac) open on a screen asking
 // how the client will be used; the others go straight to the servers.
 let usageAvailable = false;
@@ -49,6 +50,8 @@ Schedule.serverThere = 60000;
 // touch something, and nothing happens by itself any more.
 let repeats = null;
 const NO_ANSWER = '连不上服务器。可能没有开机，或者网络断了。', NO_NETWORK = '没有连上网络。', BY_ITSELF = '会自动再试。';
+// The server answers, but keeps its web page shut. 'no-page': the one just chosen. 'no-page-here': the one in use.
+const NO_PAGE = '这台服务器没有开放网页端，暂时打不开。大河影院正在更新这一块，日后会支持。';
 
 // place: where the error stands. `line` finds it, `keep` remembers the words for the next drawing, `button` stands behind them.
 const formPlace = {line: () => el('connection-error')};
@@ -146,10 +149,11 @@ window.tigerestServerSelectionBack = () => {
     return false;
 };
 // reason: what is wrong with the server in use, whose page did not come. Without one it is the server just chosen.
-window.tigerestServerSelectionFailed = (reason = '') => {
+window.tigerestServerSelectionFailed = (problem = '') => {
     committingSelection = false;
     showChoices();
-    const current = reason && savedServers().find(server => server.current);
+    const reason = problem.startsWith('no-page') ? NO_PAGE : problem;
+    const current = reason && problem !== 'no-page' && savedServers().find(server => server.current);
     // The phone hands over its words only. With these two nobody has answered.
     const trouble = {[NO_ANSWER]: 'no-answer', [NO_NETWORK]: 'offline'}[reason];
     const repeat = place => {
@@ -164,6 +168,9 @@ window.tigerestServerSelectionFailed = (reason = '') => {
         return true;
     }
     el('choice-description').textContent = reason || '服务器网页加载失败，请重新选择服务器并检查地址。';
+    choiceProblem = true;
+    // Below a long list of servers it would not be seen.
+    el('choice-description').scrollIntoView?.({block: 'nearest'});
     if (current) {
         const again = node('button', 'saved-server-action', '重试');
         again.type = 'button';
@@ -247,6 +254,7 @@ function showChoices() {
     replacingKey = null;
     showScreen('servers');
     el('choice-description').textContent = '请选择你要连接的服务器。';
+    choiceProblem = false;
     renderSavedServers();
 }
 
@@ -465,7 +473,8 @@ for (const selected of ['tigerest', 'custom']) {
     const button = el(`choose-${selected}`);
     button.addEventListener('click', () => chooseMode(selected));
     for (const event of ['mouseenter', 'focus']) {
-        button.addEventListener(event, () => { el('choice-description').textContent = descriptions[selected]; });
+        // What went wrong stays, with its 重试: a mouse on its way over a card does not wipe it away.
+        button.addEventListener(event, () => { if (!choiceProblem) el('choice-description').textContent = descriptions[selected]; });
     }
 }
 el('connect-form').addEventListener('submit', event => {
