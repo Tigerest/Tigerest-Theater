@@ -53,8 +53,11 @@ struct OnboardingView: View {
         // Side by side where there is room, as on the shared page.
         let options = widthClass == .regular || low ? AnyLayout(HStackLayout(alignment: .top, spacing: 16)) : AnyLayout(VStackLayout(spacing: 12))
         options {
-            optionCard("01", ["连接大河李斯特专属", "EMBY 服务器"], "已有大河专属服务器权限，可直接使用服务器账号登录。", name: "连接大河李斯特专属 EMBY 服务器") { choose("tigerest"); beginConnection() }
-            optionCard("02", ["添加或连接自建", "Emby / Jellyfin 服务器"], "连接你自己搭建或获授权使用的服务器。", name: "连接自建 Emby / Jellyfin 服务器") { choose("custom") }
+            // TestFlight builds list no server of their own; a typed dedicated address is still recognised.
+            if !Distribution.testFlight {
+                optionCard("01", ["连接大河李斯特专属", "EMBY 服务器"], "已有大河专属服务器权限，可直接使用服务器账号登录。", name: "连接大河李斯特专属 EMBY 服务器") { choose("tigerest"); beginConnection() }
+            }
+            optionCard(Distribution.testFlight ? "01" : "02", ["添加或连接自建", "Emby / Jellyfin 服务器"], "连接你自己搭建或获授权使用的服务器。", name: "连接自建 Emby / Jellyfin 服务器") { choose("custom") }
         }
     }
     private func optionCard(_ number: String, _ title: [String], _ detail: String, name: String, action: @escaping () -> Void) -> some View {
@@ -137,7 +140,8 @@ struct OnboardingView: View {
         if again { connectionTask?.cancel() } else { cancelConnection() }
         connecting = true; failure = ""; activeCard = record?.key
         // The attempt owns these values even if the user chooses another option.
-        let submittedMode = record?.mode ?? mode, submittedAddress = record?.address ?? address, submittedReplacement = replacing
+        let chosenMode = record?.mode ?? mode, submittedAddress = record?.address ?? address, submittedReplacement = replacing
+        let submittedMode = Distribution.testFlight && chosenMode == "custom" && ServerPresets.bundled.contains(typed: submittedAddress) ? "tigerest" : chosenMode
         connectionTask = Task {
             do {
                 if submittedMode == "tigerest" { try await model.connectDedicated(replacing: submittedReplacement) }

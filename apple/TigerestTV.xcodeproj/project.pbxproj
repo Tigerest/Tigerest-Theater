@@ -910,6 +910,24 @@
 			<key>fileRef</key>
 			<string>47BA0F7CDAFC13F6069E5813</string>
 		</dict>
+		<key>9FC506DAAA639EBC117B07A7</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>text.xml</string>
+			<key>path</key>
+			<string>Config/TV/PrivacyInfo.xcprivacy</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>553F0365076AB44BC6D8F3CA</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>9FC506DAAA639EBC117B07A7</string>
+		</dict>
 		<key>35A44ABCD1083C4498F32DD5</key>
 		<dict>
 			<key>isa</key>
@@ -993,6 +1011,8 @@
 				<string>26.0</string>
 				<key>TARGETED_DEVICE_FAMILY</key>
 				<string>3</string>
+				<key>TIGEREST_DISTRIBUTION</key>
+				<string>github</string>
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>SDKROOT</key>
@@ -1071,6 +1091,8 @@
 				<string>26.0</string>
 				<key>TARGETED_DEVICE_FAMILY</key>
 				<string>3</string>
+				<key>TIGEREST_DISTRIBUTION</key>
+				<string>github</string>
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>SDKROOT</key>
@@ -1211,6 +1233,7 @@
 				<string>B0D75AFC19C3D2CF1A8CA50B</string>
 				<string>8D8E2CD248F51ADCDFA900B5</string>
 				<string>092ED5CF93913942041AAB66</string>
+				<string>553F0365076AB44BC6D8F3CA</string>
 			</array>
 			<key>runOnlyForDeploymentPostprocessing</key>
 			<integer>0</integer>
@@ -1436,6 +1459,8 @@
 				<string>26.0</string>
 				<key>TARGETED_DEVICE_FAMILY</key>
 				<string>3</string>
+				<key>TIGEREST_DISTRIBUTION</key>
+				<string>github</string>
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>SDKROOT</key>
@@ -1514,6 +1539,8 @@
 				<string>26.0</string>
 				<key>TARGETED_DEVICE_FAMILY</key>
 				<string>3</string>
+				<key>TIGEREST_DISTRIBUTION</key>
+				<string>github</string>
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>SDKROOT</key>
@@ -1697,6 +1724,7 @@
 				<string>97C7B7EF1D526370E2A21846</string>
 				<string>40E1B8C4265F6BE626998CBF</string>
 				<string>47BA0F7CDAFC13F6069E5813</string>
+				<string>9FC506DAAA639EBC117B07A7</string>
 				<string>DE2699957FA8FAA41ECB4E72</string>
 				<string>2B922F53CF3012B5EE3EC16A</string>
 				<string>91B80CBC34DDA3D2CEA4EF0F</string>

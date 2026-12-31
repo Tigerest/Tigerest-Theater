@@ -364,7 +364,9 @@ final class TVAppModel: ObservableObject {
             error = "请输入用户名。"; loginFault = TVLoginFault(.username)
             return
         }
-        let mode = serverMode!, submittedURL = serverURL
+        let submittedURL = serverURL
+        // TestFlight builds list no dedicated server; its typed address still connects as one.
+        let mode: TVServerMode = Distribution.testFlight && serverMode == .selfHosted && ServerPresets.bundled.contains(typed: submittedURL) ? .dedicated : serverMode!
         var replacing = editingServerKey
         forgetFound(); loginFault = nil
         let id = beginRequest()

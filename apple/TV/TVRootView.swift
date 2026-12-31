@@ -274,9 +274,11 @@ struct TVLoginView: View {
                 } else {
                     TVServerListView(model: model)
                     Text("连接服务器").font(.title.bold())
-                    modeButton("专属服务器", subtitle: "自动选择可用线路", symbol: "sparkles.tv", mode: .dedicated)
-                        .accessibilityIdentifier("tv.mode.dedicated")
-                        .focused($focused, equals: "dedicated")
+                    if !Distribution.testFlight {
+                        modeButton("专属服务器", subtitle: "自动选择可用线路", symbol: "sparkles.tv", mode: .dedicated)
+                            .accessibilityIdentifier("tv.mode.dedicated")
+                            .focused($focused, equals: "dedicated")
+                    }
                     modeButton("自建服务器", subtitle: "输入你的 Emby 或 Jellyfin 服务器地址", symbol: "server.rack", mode: .selfHosted)
                         .accessibilityIdentifier("tv.mode.selfHosted")
                         .focused($focused, equals: "selfHosted")
@@ -292,7 +294,7 @@ struct TVLoginView: View {
     }
 
     /// What is still missing: the address, unless it is known.
-    private var first: String { model.serverMode == nil ? "dedicated" : model.serverMode == .selfHosted && model.serverURL.isEmpty ? "server" : "username" }
+    private var first: String { model.serverMode == nil ? (Distribution.testFlight ? "selfHosted" : "dedicated") : model.serverMode == .selfHosted && model.serverURL.isEmpty ? "server" : "username" }
 
     private func modeButton(_ title: String, subtitle: String, symbol: String, mode: TVServerMode) -> some View {
         Button { model.selectServer(mode) } label: {
