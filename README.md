@@ -2,13 +2,13 @@
 
 <p align="center"><img src="screenshots/poster.webp" alt="大河影院宣传海报：夜晚河边的露天放映场，灯牌写着大河影院 Tigerest Theater，大银幕、笔记本、平板和手机上分别是首页、海报墙、作品页和手机首页"></p>
 
-Emby／Jellyfin 客户端，把媒体库、新番时间表、MPV 播放器、弹幕和评论放在一个软件里。支持 Windows、Apple Silicon Mac、Android、iPhone／iPad 和 Apple TV，另有 Android TV 测试版。
+Emby／Jellyfin 客户端，把媒体库、新番时间表、MPV 播放器、弹幕和评论放在一个软件里。支持 Windows、Apple Silicon Mac、Android、iPhone／iPad、Apple TV 和 Android TV。
 
 **[下载安装包](#下载与安装)** · [宣传 PV](https://www.bilibili.com/video/BV1ra2zz2EYh) · [使用教程](https://github.com/Tigerest/Tigerest-Theater/wiki) · [更新记录](CHANGELOG.md) · [反馈问题](https://github.com/Tigerest/Tigerest-Theater/issues) · [作者 B站](https://space.bilibili.com/12562485)
 
 <p align="center"><img src="screenshots/poster-wall-tour.webp" alt="海报墙的实际操作：点「本季新番」和「没看完的」，在左栏选「7 分以上」，再点「随机一部」抽出一部，打开它的作品页"></p>
 
-当前版本是 **3.5.0**，五个平台相同。客户端不包含影视资源，你需要有 Emby 或 Jellyfin 服务器的地址和账号；能看什么、能不能下载，由所连接的服务器决定。本项目是非官方客户端，与 Emby LLC 及 Jellyfin 项目无隶属关系。
+当前版本是 **3.5.1**，各平台相同。客户端不包含影视资源，你需要有 Emby 或 Jellyfin 服务器的地址和账号；能看什么、能不能下载，由所连接的服务器决定。本项目是非官方客户端，与 Emby LLC 及 Jellyfin 项目无隶属关系。
 
 ## 功能
 
@@ -135,7 +135,7 @@ Android 和 iPhone／iPad 的页面与电脑版是同一套：点一下选中，
 
 <p align="center"><img src="screenshots/tablet-wall.webp" width="720" alt="平板上的海报墙：左栏筛选，中间五列海报，底部是选中作品的资料"></p>
 
-Apple TV 和 Android TV 是单独做的电视应用，用遥控器操作，有海报墙、新番时间表、弹幕、评论、音轨和字幕选择、倍速、跳过片头和下一集。Android TV 还是测试版，只在模拟器上试过。
+Apple TV 和 Android TV 是单独做的电视应用，用遥控器操作，有海报墙、新番时间表、弹幕、评论、音轨和字幕选择、倍速、跳过片头和下一集。Android TV 3.5.0 是测试版，3.5.1 起是正式版。
 
 ### 离线和更新
 
@@ -160,7 +160,7 @@ Apple TV 和 Android TV 是单独做的电视应用，用遥控器操作，有�
 
 ### 各平台功能对照
 
-| 功能 | Windows | Mac | Android | iPhone／iPad | Apple TV | Android TV<br>（测试版） |
+| 功能 | Windows | Mac | Android | iPhone／iPad | Apple TV | Android TV |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
 | 首页、海报墙、作品页 | ✓ | ✓ | ✓ | ✓ | 电视界面 | 电视界面 |
 | 新番时间表 | ✓ | ✓ | ✓ | ✓ | 连接 Emby 时 | 连接 Emby 时 |
@@ -183,20 +183,20 @@ Apple TV 和 Android TV 是单独做的电视应用，用遥控器操作，有�
 
 | 平台 | 安装包 | 系统要求 |
 | --- | --- | --- |
-| Windows 安装版 | [3.5.0 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
-| Windows 便携版 | [3.5.0 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-x64.zip) | 同上；完整解压后运行 |
-| Android | [3.5.0 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-android.apk) | Android 15+，arm64-v8a / x86_64 |
-| Android TV（测试版） | [3.5.0 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-androidtv-beta.apk) | Android TV 9+ 的电视或盒子，arm64-v8a / armeabi-v7a |
-| Apple Silicon Mac | [3.5.0 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-arm64.dmg) | macOS 26+，M 系列芯片 |
-| iPad / iPhone | [3.5.0 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
-| Apple TV | [3.5.0 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
+| Windows 安装版 | [3.5.1 EXE](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.1/TigerestTheater-3.5.1-x64.exe) | Windows 10 1903+ / Windows 11，x64 |
+| Windows 便携版 | [3.5.1 ZIP](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.1/TigerestTheater-3.5.1-x64.zip) | 同上；完整解压后运行 |
+| Android | [3.5.1 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.1/TigerestTheater-3.5.1-android.apk) | Android 15+，arm64-v8a / x86_64 |
+| Android TV | [3.5.1 APK](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.1/TigerestTheater-3.5.1-androidtv.apk) | Android TV 9+ 的电视或盒子，arm64-v8a / armeabi-v7a |
+| Apple Silicon Mac | [3.5.1 DMG](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.1/TigerestTheater-3.5.1-arm64.dmg) | macOS 26+，M 系列芯片 |
+| iPad / iPhone | [3.5.1 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.1/TigerestTheater-3.5.1-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
+| Apple TV | [3.5.1 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.1/TigerestTheater-3.5.1-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
 
 安装包里已经有 MPV 和运行库，不用另装播放器。Mac 版只支持 Apple Silicon。Windows 包里还带着帧生成（VFG）用的 NVIDIA 运行库和 VapourSynth，分别约 200 MB 和 32 MB，按各自的许可原样分发，许可文件在安装目录的 `licenses\nvidia-vfx` 和 `licenses\vapoursynth`。RIFE 的大型组件是可选扩展，要用时在「设置 → 视频」里下载或导入；装过 NVIDIA 1.0.0 扩展的可以接着用。
 
 - **iPad／iPhone 与 Apple TV：** IPA 都没有签名，要用自己的 Apple 身份签名后安装。两种包不能互换，也没有上架 App Store 和 TestFlight。见 [iPad / iPhone 安装说明](docs/apple/INSTALL.md)和 [Apple TV 安装与构建](apple/TV/README.md)。
-- **Android TV 是测试版：** 它和手机的 Android 版不是同一个安装包，只在模拟器上试过，没有画面增强滤镜、补帧、一起看和应用内更新。范围和反馈办法见 [Android TV 教程](https://github.com/Tigerest/Tigerest-Theater/wiki/Android-TV)。
-- **打不开 GitHub：** 从[夸克网盘](https://pan.quark.cn/s/88e6f7a795b4)或[百度网盘](https://pan.baidu.com/s/58azzOU4piiB3miyZqA1dig)下载，文件和发行页的附件相同。3.5.0 的全部安装包在 `3.5.0` 文件夹里。四位数的小版本（如 3.2.0.2）放在前三位版本号的文件夹里，只留最新一个；更早的版本请到[发行页](https://github.com/Tigerest/Tigerest-Theater/releases)找。
-- **核对文件：** 各平台共用一份 [3.5.0 SHA-256 校验清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.0/TigerestTheater-3.5.0-SHA256SUMS.txt)，来源和验证记录在发行页的 `RELEASE-MANIFEST.json` 里。
+- **Android TV：** 它和手机的 Android 版不是同一个安装包，没有画面增强滤镜、补帧、一起看和应用内更新。范围和反馈办法见 [Android TV 教程](https://github.com/Tigerest/Tigerest-Theater/wiki/Android-TV)。
+- **打不开 GitHub：** 从[夸克网盘](https://pan.quark.cn/s/88e6f7a795b4)或[百度网盘](https://pan.baidu.com/s/58azzOU4piiB3miyZqA1dig)下载，文件和发行页的附件相同。3.5.1 的全部安装包在 `3.5.1` 文件夹里。四位数的小版本（如 3.2.0.2）放在前三位版本号的文件夹里，只留最新一个；更早的版本请到[发行页](https://github.com/Tigerest/Tigerest-Theater/releases)找。
+- **核对文件：** 各平台共用一份 [3.5.1 SHA-256 校验清单](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.1/TigerestTheater-3.5.1-SHA256SUMS.txt)，来源和验证记录在发行页的 `RELEASE-MANIFEST.json` 里。
 
 ### 第一次使用
 
@@ -370,7 +370,7 @@ vf-append=@user-1:cas=strength=0.4
 | 选择字幕、修正延迟、保留 ASS 特效 | [字幕教程](https://github.com/Tigerest/Tigerest-Theater/wiki/Subtitles) |
 | 安装与调试 AI 补帧 | [RIFE 教程](https://github.com/Tigerest/Tigerest-Theater/wiki/RIFE) |
 | 下载作品并离线播放 | [下载管理](https://github.com/Tigerest/Tigerest-Theater/wiki/Downloads) |
-| 在电视上使用 | [Apple TV](https://github.com/Tigerest/Tigerest-Theater/wiki/Apple-TV) · [Android TV（测试版）](https://github.com/Tigerest/Tigerest-Theater/wiki/Android-TV) |
+| 在电视上使用 | [Apple TV](https://github.com/Tigerest/Tigerest-Theater/wiki/Apple-TV) · [Android TV](https://github.com/Tigerest/Tigerest-Theater/wiki/Android-TV) |
 | 解决异常或准备反馈 | [故障排查](https://github.com/Tigerest/Tigerest-Theater/wiki/Troubleshooting) · [常见问题](https://github.com/Tigerest/Tigerest-Theater/wiki/FAQ) |
 | 了解各客户端的实现与架构 | [技术原理](https://github.com/Tigerest/Tigerest-Theater/wiki/Architecture) |
 | 查看用到的开源项目和许可证 | [引用来源与鸣谢](https://github.com/Tigerest/Tigerest-Theater/wiki/Credits) |
