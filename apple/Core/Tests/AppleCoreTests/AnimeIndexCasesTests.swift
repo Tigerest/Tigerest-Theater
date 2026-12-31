@@ -375,29 +375,53 @@ private func report(_ problems: [String], of total: Int) {
         for (at, one) in all.enumerated() {
             let index = cases.indexes[Int(one["index"].number ?? 0)]
             let week = index.week(index.enriched ? cases.schedule : nil, mine: one["mine"].bool ?? false, all: one["all"].bool ?? false)
-            // Where each of the two lists stands in the library, for a press on it.
-            for (titles, places) in [(week.finished, week.finishedAt), (week.later, week.laterAt)] {
-                #expect(titles.count == places.count && zip(titles, places).allSatisfy { title, place in place.map { title.hasPrefix(index.cards[$0.card].name) } ?? true })
+            func told(_ item: AnimeWeek.Entry) -> JSONValue {
+                .object([
+                    "at": int(item.at), "title": .string(item.title), "minutes": int(item.minutes), "time": .string(item.time), "timeTitle": .string(item.timeTitle),
+                    "number": .number(item.number), "state": .array([.string(item.kind), .string(item.state)]),
+                    "card": item.card.map { .string(index.cards[$0].id) } ?? .null,
+                    "season": item.card.flatMap { card in item.season.map { int(index.cards[card].seasons[$0].i) } } ?? .null,
+                    "mine": .bool(item.mine), "carried": .bool(item.carried), "poster": json(item.poster), "image": .string(item.image), "subjectId": .string(item.subjectId),
+                ])
             }
             let found: JSONValue = .object([
                 "index": one["index"], "mine": one["mine"], "all": one["all"], "enriched": .bool(week.enriched), "quarter": .string(week.quarter),
                 "totals": .object(["all": int(week.totals.all), "library": int(week.totals.library), "mine": int(week.totals.mine)]),
                 "finished": texts(week.finished), "later": texts(week.later),
+                "beside": .object(["finished": .array(week.finishedBeside.map(told)), "later": .array(week.laterBeside.map(told))]),
                 "week": .array(week.days.map { day in
-                    .object(["weekday": int(day.weekday), "day": .string(day.day), "today": .bool(day.today), "past": .bool(day.past), "items": .array(day.items.map { item in
-                        .object([
-                            "at": int(item.at), "title": .string(item.title), "minutes": int(item.minutes), "time": .string(item.time), "timeTitle": .string(item.timeTitle),
-                            "number": .number(item.number), "state": .array([.string(item.kind), .string(item.state)]),
-                            "card": item.card.map { .string(index.cards[$0].id) } ?? .null,
-                            "season": item.card.flatMap { card in item.season.map { int(index.cards[card].seasons[$0].i) } } ?? .null,
-                            "mine": .bool(item.mine), "carried": .bool(item.carried), "poster": json(item.poster), "image": .string(item.image), "subjectId": .string(item.subjectId),
-                        ])
-                    })])
+                    .object(["weekday": int(day.weekday), "day": .string(day.day), "today": .bool(day.today), "past": .bool(day.past), "items": .array(day.items.map(told))])
                 }),
             ])
             if let where_ = difference(one, found, "schedules[\(at)] index \(Int(one["index"].number ?? 0)) mine \(one["mine"].bool ?? false) all \(one["all"].bool ?? false)") { problems.append(where_) }
         }
         #expect(all.count == 20)
         report(problems, of: all.count)
+    }
+
+    /// A season in two parts is one work: while it goes on, or more of it is to come, it has not finished. The file has no such season.
+    @Test func aSeasonInTwoPartsStandsBesideTheWeekOnce() throws {
+        let name = "旅猫", first = try #require(cases.indexes[0].cards.first { $0.name == name }), schedule = try #require(cases.schedule)
+        let subject = try #require(first.seasons[0].matches.first?.id), item = try #require(schedule.items.first { $0.subject == subject })
+        func counts(_ parts: [(subject: String, day: String)]) -> [Int] {
+            var works = cases.works, answer = schedule
+            for part in parts {
+                works.tv[first.tmdb, default: []].append(decoded(.object(["season": int(first.seasons[0].i), "subject": .string(part.subject), "confidence": .string("manual")])))
+                works.subjects[part.subject] = works.subjects[subject]
+                var more = item
+                more.subject = part.subject; more.episodes = [decoded(.object(["sort": int(1), "airdate": .string(part.day)]))]
+                answer.items.append(more)
+            }
+            let index = AnimeIndex(library: cases.libraries[0], works: works, clock: cases.indexes[0].clock)
+            #expect(index.cards.first { $0.name == name }?.seasons[0].matches.count == parts.count + 1)
+            let week = index.week(answer)
+            #expect((week.entries + week.finishedBeside + week.laterBeside).map(\.at) == Array(0..<week.entries.count + week.finishedBeside.count + week.laterBeside.count))
+            return [week.finishedBeside, week.laterBeside, week.entries].map { $0.filter { $0.title == name }.count }
+        }
+        #expect(counts([]) == [1, 0, 0])
+        #expect(counts([("p2", "2026-11-20")]) == [1, 0, 0])
+        #expect(counts([("p2", "2027-01-06")]) == [0, 1, 0] && counts([("p2", "2027-01-06"), ("p3", "2027-01-06")]) == [0, 1, 0])
+        // The broadcast of this week is on the weekday the show has: Saturday the 12th.
+        #expect(counts([("p2", "2026-12-12")]) == [0, 0, 1])
     }
 }

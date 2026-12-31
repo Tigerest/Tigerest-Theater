@@ -18,7 +18,10 @@
      each flight landed (a dissolve has no landing: dissolve:-).
      长文案 (before a library is opened) has the user one episode from the end of
      花城物语's second season, whose last file is S2E12: the info strip's button
-     for it then says 继续看 第 2 季 第 12 集, made by the wall from the library. -->
+     for it then says 继续看 第 2 季 第 12 集, made by the wall from the library.
+     季末 (before a library is opened) makes the quarter's list that of its last week: nearly everything has finished,
+     thirty more shows the library does not hold with it, and three are yet to begin. The line then says how high the
+     buttons under the week, the week itself and the works behind the open button are. -->
 <style>
 html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-serif;overflow:hidden}
 .skinHeader{position:fixed;top:0;left:0;right:0;height:56px;background:#223;z-index:5}
@@ -45,7 +48,7 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
 <div class="skinHeader"></div><div class="mainDrawer"></div><div class="mainAnimatedPages"></div>
 <p id="wall-status">墙 准备中</p><i id="wall-safe"></i>
 <div id="wall-menu" class="hide"><button id="wall-menu-close">关闭菜单</button></div>
-<div id="wall-doors"><button id="wall-open-shows">打开剧集库</button><button id="wall-open-films">打开电影库</button><button id="wall-open-motion">动效打开剧集库</button><button id="wall-long">长文案</button><button id="wall-watch">看一集新的</button><button id="wall-signout">退出登录</button></div>
+<div id="wall-doors"><button id="wall-open-shows">打开剧集库</button><button id="wall-open-films">打开电影库</button><button id="wall-open-motion">动效打开剧集库</button><button id="wall-long">长文案</button><button id="wall-end">季末</button><button id="wall-watch">看一集新的</button><button id="wall-signout">退出登录</button></div>
 <script src="data.js"></script><script src="fixture.js"></script>
 <script>
 (() => {
@@ -176,6 +179,15 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
         const rated = !votes ? '无' : votes.top >= facts.bottom - 1 ? '省去' : votes.right <= facts.right + .5 && votes.bottom <= facts.bottom + .5 ? '完整' : '截断';
         return '条钮 ' + words.join(' ') + ' 右余 ' + (edge.right - boxes[boxes.length - 1].right).toFixed(1) + ' 毛病 ' + (wrong.join(',') || '无') + ' 评分 ' + rated + ' 标题 ' + (title && title.scrollWidth > title.clientWidth ? '截断' : '完整');
     };
+    // The schedule: the buttons under the days, how much of the page the days have, and the works behind the open button (seen/all).
+    const underTheWeek = () => {
+        const high = node => node ? Math.round(node.getBoundingClientRect().height) : 0, shelf = document.querySelector('.sc-shelf'), last = document.querySelector('.sc-beside');
+        // What they end above: the info strip, or the foot of the wall where the strip has made way.
+        const strip = document.querySelector('.tw-strip'), root = document.querySelector('.tgw');
+        const foot = strip && high(strip) ? strip.getBoundingClientRect().top : root ? root.getBoundingClientRect().bottom - (parseFloat(getComputedStyle(root).paddingBottom) || 0) : 0;
+        const over = last ? Math.round(foot - last.getBoundingClientRect().bottom) : 0;
+        return '表 钮 ' + [...document.querySelectorAll('.sc-fold')].map(high).join('+') + ' 周 ' + high(document.querySelector('.sc-grid')) + ' 架 ' + high(shelf) + '/' + (shelf?.scrollHeight || 0) + ' 距条 ' + over;
+    };
     async function report() {
         if (!window.fixture) return say('墙 没有夹具：' + ['TigerestAnimeIndex', 'TigerestAnimeWall', '_animeIndexPlugin'].filter(name => !window[name]).join('、') + ' 不在');
         if (!ready) return say('墙 等设置 ' + [fixture.store.enabled(), fixture.store.metadata()].join('/'));
@@ -198,6 +210,7 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
             '播放 ' + fixture.state.played.length,
             stripButtons(),
             ...(moving ? [routeLine()] : []),
+            ...(page?.state?.page === 'schedule' ? [underTheWeek()] : []),
             // Requests for a context menu the page saw, how often the wall asked Emby for its menu, whether that is open, the work it was for, and where the last request was.
             '菜单 ' + asked + '/' + fixture.state.menus.length + ' ' + (fixture.state.menu ? '开' : '关') + ' ' + (fixture.state.menus[fixture.state.menus.length - 1]?.ids[0] || '—') + ' [' + askedAt + ']',
             // What holds the keyboard focus, and whether it is drawn (:focus-visible).
@@ -224,6 +237,16 @@ html,body{margin:0;height:100%;background:#101216;color:#eee;font:14px sans-seri
         const show = fixture.items.find(item => item.Type === 'Series' && item.Name === '花城物语'), second = episodesOf(show.Id).filter(item => item.ParentIndexNumber === 2), last = second.pop();
         last.IndexNumber = 12; last.UserData = {Played: false};
         fixture.watch(...second.map(item => item.Id));
+    };
+    document.getElementById('wall-end').onclick = () => {
+        const schedule = window.WALL_DATA.schedule, moved = (day, by) => new Date(Date.parse(day + 'T00:00:00Z') + by * 864e5).toISOString().slice(0, 10);
+        const first = schedule.items[0], shift = (item, by) => { item.episodes = item.episodes.map(one => ({...one, airdate: moved(one.airdate, by)})); return item; };
+        // Two go on this week; what else there is ended one to three weeks ago.
+        schedule.items.slice(2).forEach((item, at) => { const last = item.episodes[item.episodes.length - 1]?.airdate; if (last && last > '2026-12-06') shift(item, -7 * Math.ceil((Date.parse(last) - Date.parse('2026-12-06')) / 6048e5) - 7 * (at % 3)); });
+        const more = (subject, nameCn, by) => shift({...first, subject, name: nameCn, nameCn, image: undefined, episodes: first.episodes.map(one => ({...one}))}, by);
+        for (let at = 0; at < 30; at++) schedule.items.push(more('88' + (100 + at), '季末第' + (at + 1) + '部' + (at % 5 ? '' : '，片名长到格子里要换行的那一种'), -21 - 7 * (at % 6)));
+        for (let at = 0; at < 3; at++) schedule.items.push(more('89' + (100 + at), '新季第' + (at + 1) + '部', 91 + 7 * at));
+        document.getElementById('wall-end').textContent = '季末 好了';
     };
     document.getElementById('wall-menu-close').onclick = () => fixture.state.menu?.close();
     document.getElementById('wall-signout').onclick = () => { fixture.state.signedOut = true; fixture.handlers.localusersignedout?.({}, {}); };

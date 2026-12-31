@@ -104,6 +104,48 @@ import XCTest
         XCTAssertTrue(wall.scheduleQuery.everything)
     }
 
+    /// What has finished or not begun is folded away at first, one of the two is open at a time, and the page is left and come back to as it was.
+    func testTheButtonsUnderTheScheduleOpenOneAtATime() throws {
+        let wall = wall()
+        wall.openSchedule()
+        XCTAssertEqual(wall.schedulePage.folds, [.ended, .upcoming])
+        XCTAssertNil(wall.scheduleFold)
+        let week = wall.schedulePage.week, ended = wall.schedulePage.ended, today = wall.scheduleSelectedID, friday = try XCTUnwrap(wall.schedulePage.days[4].entries.last)
+        XCTAssertEqual(wall.scheduleEntries, week)
+        wall.toggleSchedule(.ended)
+        XCTAssertEqual(wall.scheduleEntries, week + ended)
+        XCTAssertEqual(wall.scheduleSelectedID, today, "opening moves nothing")
+        // Behind the button and back: the week is come back to where it was left.
+        wall.selectSchedule(friday.id); wall.selectSchedule(ended[8].id)
+        XCTAssertEqual(wall.scheduleSelectedID, ended[8].id)
+        XCTAssertEqual(wall.scheduleWeekEntry, friday)
+        wall.closeSchedule(); wall.openSchedule()
+        XCTAssertEqual(wall.scheduleFold, .ended)
+        XCTAssertEqual(wall.scheduleSelectedID, ended[8].id)
+        wall.toggleSchedule(.upcoming)
+        XCTAssertEqual(wall.scheduleFold, .upcoming)
+        XCTAssertEqual(wall.scheduleSelectedID, friday.id)
+        wall.toggleSchedule(.upcoming)
+        XCTAssertNil(wall.scheduleFold)
+        XCTAssertEqual(wall.scheduleEntries, week)
+        // Nothing to begin among the followed: the button is gone, and open again when it is back.
+        wall.toggleSchedule(.upcoming); wall.setScheduleFollowing(true)
+        XCTAssertEqual(wall.schedulePage.folds, [.ended])
+        XCTAssertEqual(wall.scheduleEntries, wall.schedulePage.week)
+        wall.setScheduleFollowing(false)
+        XCTAssertEqual(wall.scheduleEntries, week + wall.schedulePage.upcoming)
+        // A week without anything has nothing to look at until a work behind the button is.
+        wall.toggleSchedule(.upcoming); wall.setScheduleQuarter("2026 夏")
+        XCTAssertNil(wall.scheduleSelectedID)
+        XCTAssertEqual(wall.schedulePage.folds, [.ended])
+        wall.toggleSchedule(.ended)
+        XCTAssertNil(wall.scheduleSelectedID)
+        // Emby alone knows neither.
+        let plain = self.wall(backend: false)
+        plain.openSchedule()
+        XCTAssertTrue(plain.schedulePage.folds.isEmpty)
+    }
+
     func testAFilmLibraryHasNoScheduleAndEmbyAloneNoBackendGroups() {
         let films = wall(.movies)
         XCTAssertNil(films.source.scheduleTitle)

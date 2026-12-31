@@ -168,7 +168,8 @@ enum TVAnimeScheduleState: Equatable {
 struct TVAnimeScheduleEntry: Identifiable, Equatable {
     var id: String { card.id }
     var card: TVAnimeCard
-    /// The device's own time; a day runs from 5:00, so 「25:30」 is 1:30 the next morning.
+    /// The device's own time; a day runs from 5:00, so 「25:30」 is 1:30 the next morning. Behind a button under the
+    /// table the day it ended or begins: 「12/24 播完」.
     var time: String?
     var episode: String?
     var state: TVAnimeScheduleState
@@ -193,12 +194,23 @@ struct TVAnimeScheduleQuery: Equatable {
     var everything = false
 }
 
+/// What has no day this week, each behind a button of its own under the table: at the end of a season that is nearly all of it.
+enum TVAnimeScheduleFold: String, CaseIterable, Identifiable {
+    case ended, upcoming
+    var id: String { rawValue }
+    var title: String { self == .ended ? "已播完" : "还没开播" }
+}
+
 struct TVAnimeSchedulePage: Equatable {
     var quarters: [TVAnimeOption] = []
     var days: [TVAnimeScheduleDay] = []
-    /// Finished this quarter, and not yet started: under the table, out of the columns.
+    /// Finished this quarter, what finished last in front, and not yet started, what begins first in front.
     var ended: [TVAnimeScheduleEntry] = []
     var upcoming: [TVAnimeScheduleEntry] = []
+    func entries(_ fold: TVAnimeScheduleFold) -> [TVAnimeScheduleEntry] { fold == .ended ? ended : upcoming }
+    /// The buttons there are: one for nothing would only be in the way.
+    var folds: [TVAnimeScheduleFold] { TVAnimeScheduleFold.allCases.filter { !entries($0).isEmpty } }
+    var week: [TVAnimeScheduleEntry] { days.flatMap(\.entries) }
     /// The backend lists the quarter, so the shows the library does not hold can be shown too.
     var canShowEverything = false
     /// 「这一季在播 42 部 · 片库里有 18 部 · 我在追 6 部」.
@@ -288,6 +300,10 @@ extension TVAnimeWallSource {
     @Published private(set) var scheduleQuery = TVAnimeScheduleQuery()
     @Published private(set) var schedulePage = TVAnimeSchedulePage()
     @Published private(set) var scheduleSelectedID: String?
+    /// The button under the table whose works are shown. It stays chosen while the page has nothing of the kind, and while a work is open.
+    @Published private(set) var scheduleFold: TVAnimeScheduleFold?
+    /// The show of the week last looked at: up from the buttons leads back to it.
+    private var scheduleWeekID: String?
     @Published private(set) var load = TVAnimeWallLoad.ready
     @Published private(set) var note: String?
     /// The order chosen before a search put its own in its place, and the way it ran.
@@ -340,8 +356,13 @@ extension TVAnimeWallSource {
     var sortTitle: String { arrangement.sorts.first(where: \.selected)?.title ?? "" }
     /// 「评分 ↓」 on the button.
     var sortText: String { sortTitle + (arrangement.way.map { " " + $0.arrow } ?? "") }
-    var scheduleEntries: [TVAnimeScheduleEntry] { schedulePage.days.flatMap(\.entries) + schedulePage.ended + schedulePage.upcoming }
+    /// The works on the page; those behind a button only while it is open.
+    var scheduleEntries: [TVAnimeScheduleEntry] { schedulePage.week + (scheduleFold.map(schedulePage.entries) ?? []) }
     var scheduleSelected: TVAnimeScheduleEntry? { scheduleEntries.first { $0.id == scheduleSelectedID } }
+    /// Where the week is come back to: the show last looked at, else today's first, else the first of a week in which nothing airs today.
+    var scheduleWeekEntry: TVAnimeScheduleEntry? {
+        schedulePage.week.first { $0.id == scheduleWeekID } ?? schedulePage.days.first(where: \.today)?.entries.first ?? schedulePage.week.first
+    }
 
     private func rearrange() {
         arrangement = source.arrange(query)
@@ -456,9 +477,7 @@ extension TVAnimeWallSource {
 
     func openSchedule() {
         guard source.scheduleTitle != nil else { return }
-        schedulePage = source.schedule(scheduleQuery)
-        // Today's first show, or the first of the week on a day nothing airs.
-        if scheduleSelected == nil { scheduleSelectedID = (schedulePage.days.first(where: \.today)?.entries.first ?? scheduleEntries.first)?.id }
+        reschedule()
         screen = .schedule
         // What the table needs from elsewhere arrives after it is up; the source then says it has changed.
         Task { await source.prepareSchedule() }
@@ -466,7 +485,16 @@ extension TVAnimeWallSource {
     func closeSchedule() { screen = .wall }
     private func reschedule() {
         schedulePage = source.schedule(scheduleQuery)
-        if scheduleSelected == nil { scheduleSelectedID = scheduleEntries.first?.id }
+        settleSchedule()
+    }
+    /// What is not on the page any more, or folded away, is not looked at.
+    private func settleSchedule() {
+        if scheduleSelected == nil { scheduleSelectedID = scheduleWeekEntry?.id }
+    }
+    /// A press on a button under the table: its works in place of the other's, or none.
+    func toggleSchedule(_ fold: TVAnimeScheduleFold) {
+        scheduleFold = scheduleFold == fold ? nil : fold
+        settleSchedule()
     }
     func setScheduleQuarter(_ id: String) {
         let current = schedulePage.quarters.first(where: \.selected)?.id
@@ -487,5 +515,6 @@ extension TVAnimeWallSource {
     func selectSchedule(_ id: String) {
         guard scheduleSelectedID != id, scheduleEntries.contains(where: { $0.id == id }) else { return }
         scheduleSelectedID = id
+        if schedulePage.week.contains(where: { $0.id == id }) { scheduleWeekID = id }
     }
 }

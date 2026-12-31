@@ -166,19 +166,32 @@ import Foundation
         let quarter = quarters.contains { $0.0 == query.quarter } ? query.quarter! : "2026 秋"
         var page = TVAnimeSchedulePage(quarters: quarters.map { TVAnimeOption(id: $0.0, title: $0.1, selected: $0.0 == quarter) })
         page.canShowEverything = backend
-        let listed = (works + (query.everything ? absent : [])).filter { $0.card.quarter == quarter && (!query.following || $0.following) }
+        func shown(_ works: [Work]) -> [Work] { works.filter { !query.following || $0.following } }
+        let all = works + (query.everything ? absent : []), listed = shown(all.filter { $0.card.quarter == quarter })
         func entry(_ work: Work) -> TVAnimeScheduleEntry {
             TVAnimeScheduleEntry(card: work.card, time: backend ? work.time : nil, episode: work.episode,
                                  state: work.week ?? (work.card.item == .null ? .absent : .watched), following: work.following)
         }
         // The fixture's week: Monday the 7th to Sunday the 13th of December 2026, today the Wednesday.
         let names = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
-        page.days = quarter != "2026 秋" ? [] : (1...7).map { day in
-            TVAnimeScheduleDay(id: day, title: names[day - 1], date: "12/" + String(format: "%02d", 6 + day), today: day == 3,
+        let now = quarter == "2026 秋"
+        page.days = (1...7).map { day in
+            TVAnimeScheduleDay(id: day, title: names[day - 1], date: "12/" + String(format: "%02d", 6 + day), today: now && day == 3,
                                entries: listed.filter { $0.weekday == day }.sorted { ($0.time ?? "") < ($1.time ?? "") }.map(entry))
         }
-        page.ended = listed.filter { $0.weekday == nil && $0.facets.contains("air.ended") }.map(entry)
-        page.upcoming = listed.filter { $0.facets.contains("air.upcoming") }.map(entry)
+        // Emby alone does not know the dates of what is over or to come.
+        guard backend else { return page }
+        // This quarter as at its end: every work of the library that is over stands for one that finished in it, more than a
+        // row of them, and what begins next is known. The summer before has nothing left in the week.
+        func beside(_ works: [Work], _ time: (Int) -> String) -> [TVAnimeScheduleEntry] {
+            shown(works).enumerated().map { at, work in
+                let card = work.card, state: TVAnimeScheduleState = card.item == .null ? .absent
+                    : .words(work.facets.contains("air.upcoming") ? "还没播出" : card.finished ? "看完了" : card.unwatched.map { "还有 \($0) 集没看" } ?? "已入库")
+                return TVAnimeScheduleEntry(card: card, time: time(at), state: state, following: work.following)
+            }
+        }
+        page.ended = beside((now ? all : listed).filter { $0.facets.contains("air.ended") } + (now && query.everything ? Self.over : [])) { now ? "12/\(6 - $0 / 3) 播完" : "9/\(27 - $0) 播完" }
+        page.upcoming = now ? beside(all.filter { $0.facets.contains("air.upcoming") }) { _ in "1/8 开播" } : []
         return page
     }
 
@@ -395,6 +408,14 @@ import Foundation
         work.episode = "第 10 集"
         return work
     }
+
+    /// One that is over and was never in the library: behind the button, with the whole quarter only.
+    private static let over: [Work] = {
+        var work = show(29, "沉船打捞日志", "Salvage Log", 2026, 10, .ended, .unseen, have: 0, of: 8, score: 6.9, votes: 210,
+                        tags: ["冒险"], source: "原创", studio: 1, director: 3, days: 0, "片库里没有的当季新番。")
+        work.card.ribbon = ""; work.card.status = "片库里没有"; work.card.seasons = []
+        return [work]
+    }()
 
     private static let films: [Work] = [
         (1, "星海纪事 剧场版：归航", 2026, 8.5, 6400, 96, "科幻", true, 12), (2, "风铃坂的夏天 特别篇", 2026, 7.8, 900, 420, "日常", false, 40),

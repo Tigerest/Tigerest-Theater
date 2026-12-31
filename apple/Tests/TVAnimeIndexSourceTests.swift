@@ -353,6 +353,48 @@ import XCTest
         XCTAssertEqual(wall.schedulePage.quarters.map(\.id), ["2027-01"])
     }
 
+    /// What has finished or not begun is there as shows are in the week: a card that opens, the day, and how far one is with it.
+    func testWhatHasNoDayThisWeekStandsBesideIt() async throws {
+        func item(_ subject: String, _ name: String, _ first: String, _ last: String) -> String {
+            #"{"subject":"\#(subject)","name":"\#(name)","nameCn":"","broadcast":{"start":"\#(first)T14:00:00Z","period":"P7D"},"episodes":[{"sort":1,"airdate":"\#(first)"},{"sort":2,"airdate":"\#(last)"}]}"#
+        }
+        let session = QuarterBackend.session(items: [item("900", "星海旅人", "2026-10-07", "2026-12-09"), item("901", "白夜书店", "2026-10-05", "2026-11-30"), item("902", "风之庭", "2026-10-03", "2026-12-05"),
+                                                     item("903", "片库外的", "2026-10-06", "2026-12-01"), item("904", "明年的", "2026-12-20", "2026-12-27")])
+        let backend = AnimeBackend(client: AnimeMetadataClient(embyAddress: "https://emby.test/emby/", urlSession: session), store: nil)
+        let source = TVAnimeIndexSource(name: "番剧", kind: .series, shelf: nil, backend: backend, tables: nil) { id, tag, _ in URL(string: "https://emby.example/\(id)/\(tag)") }, wall = TVAnimeWallModel(source: source)
+        var works = Self.works()
+        for (tmdb, season, subject) in [("2", 1, "901"), ("3", 2, "902")] {
+            works.tv[tmdb] = [try JSONDecoder().decode(AnimeSeasonMatch.self, from: Data(#"{"season":\#(season),"subject":"\#(subject)","firstEpisode":1,"lastEpisode":12}"#.utf8))]
+            works.subjects[subject] = works.subjects["900"]
+        }
+        source.show(Self.index(works: works))
+        wall.openSchedule()
+        for _ in 0..<200 where wall.schedulePage.folds.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(wall.schedulePage.week.map(\.id), ["a.1"])
+        XCTAssertEqual(wall.schedulePage.folds, [.ended], "nothing of the library is still to begin")
+        XCTAssertEqual(wall.schedulePage.ended.map(\.id), ["c.2", "b.1"], "what finished last is in front")
+        XCTAssertEqual(wall.schedulePage.ended.map(\.time), ["12/5 播完", "11/30 播完"])
+        XCTAssertEqual(wall.schedulePage.ended.map(\.state), [.words("已入库"), .words("看完了")])
+        XCTAssertEqual(wall.schedulePage.ended.map(\.episode), [nil, nil])
+        XCTAssertEqual(wall.schedulePage.ended.map { $0.card.item["Id"].string }, ["c", "b"])
+        XCTAssertEqual(wall.schedulePage.ended.last?.card.poster?.absoluteString, "https://emby.example/b/pb")
+
+        wall.setScheduleEverything(true)
+        XCTAssertEqual(wall.schedulePage.ended.map(\.id), ["c.2", "subject.903", "b.1"])
+        XCTAssertEqual(wall.schedulePage.ended[1].state, .absent)
+        XCTAssertEqual(wall.schedulePage.ended[1].card.item, .null)
+        XCTAssertEqual(wall.schedulePage.upcoming.map(\.time), ["12/20 开播"])
+        XCTAssertEqual(wall.schedulePage.folds, [.ended, .upcoming])
+        // Looked at behind its button, and folded away.
+        wall.selectSchedule("b.1")
+        XCTAssertEqual(wall.scheduleSelectedID, "a.1", "what is folded away is not looked at")
+        wall.toggleSchedule(.ended); wall.selectSchedule("b.1")
+        XCTAssertEqual(wall.scheduleSelected?.card.title, "白夜书店")
+        wall.toggleSchedule(.upcoming)
+        XCTAssertEqual(wall.scheduleFold, .upcoming)
+        XCTAssertEqual(wall.scheduleSelectedID, "a.1")
+    }
+
     func testALibraryThatCannotBeReadSaysSoAndIsAskedAgain() {
         let source = source(), wall = TVAnimeWallModel(source: source)
         source.show(nil, error: "服务器没有回答")
@@ -416,13 +458,14 @@ import XCTest
     }
 }
 
-/// Answers every question for a quarter's broadcasts with an empty list of it, and remembers which were asked for.
+/// Answers every question for a quarter's broadcasts with the same list, empty unless a test gives one, and remembers which were asked for.
 private final class QuarterBackend: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var quarters: [String] = []
+    nonisolated(unsafe) private static var items = ""
     static var asked: [String] { lock.withLock { quarters } }
-    static func session() -> URLSession {
-        lock.withLock { quarters = [] }
+    static func session(items: [String] = []) -> URLSession {
+        lock.withLock { quarters = []; self.items = items.joined(separator: ",") }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [QuarterBackend.self]
         return URLSession(configuration: configuration)
@@ -431,9 +474,9 @@ private final class QuarterBackend: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let quarter = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "quarter" }?.value ?? ""
-        Self.lock.withLock { Self.quarters.append(quarter) }
+        let items = Self.lock.withLock { Self.quarters.append(quarter); return Self.items }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: [:])!, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(#"{"data":{"quarter":"\#(quarter)","items":[]}}"#.utf8))
+        client?.urlProtocol(self, didLoad: Data(#"{"data":{"quarter":"\#(quarter)","items":[\#(items)]}}"#.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
