@@ -411,7 +411,17 @@
     .tgw .sc-none { padding: 14px 6px; font-size: 12px; color: var(--faint); text-align: center; }
     .tgw .sc-art { display: block; width: min(150px, 86%); aspect-ratio: 3 / 4; margin: 0 auto 8px; background: center / contain no-repeat; transform-origin: 50% 97%; }
     .tgw .sc-day.past .sc-art { opacity: .8; }
-    .tgw .sc-loose { flex: none; max-height: min(20vh,120px); overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; padding: 9px 28px 14px; font-size: 12px; color: var(--mute); border-top: 1px solid var(--line); }
+    /* What has no day this week, folded: at the end of a season that is nearly all of it. */
+    .tgw .sc-beside { flex: none; display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); }
+    .tgw .sc-folds { flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 9px 26px 10px; }
+    .tgw .sc-fold { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 0; border-radius: 15px; background: #ffffff0f; color: var(--dim); font: inherit; font-size: 12px; cursor: pointer; transition: background .2s, color .2s; }
+    .tgw .sc-fold em { font-style: normal; color: var(--mute); font-variant-numeric: tabular-nums; }
+    .tgw .sc-fold::after { content: ""; width: 6px; height: 6px; margin: -3px 1px 0 2px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform .25s var(--ease), margin .25s var(--ease); }
+    .tgw .sc-fold[aria-expanded=true] { background: var(--gold-soft); color: var(--gold); }
+    .tgw .sc-fold[aria-expanded=true]::after { margin-top: 3px; transform: rotate(-135deg); }
+    .tgw .sc-fold:hover { background: #ffffff1f; color: var(--text); }
+    .tgw .sc-shelf { max-height: min(38vh, 380px); overflow: auto; overscroll-behavior: contain; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); align-content: start; gap: 8px; padding: 3px 26px 14px; outline: 0; }
+    .tgw .sc-shelf .sc-item { margin: 0; }
 
     @media (max-width: 1180px) {
         .tgw .tw-line, .tgw .tw-listhead.on { grid-template-columns: 40px minmax(150px, 2.4fr) 136px 96px 64px 84px; }
@@ -559,7 +569,7 @@
     const sortOptions = (sort, sorts, direction) => sorts.map(rule => `<option value="${rule.value}"${rule.value === sort ? ' selected' : ''}>${esc(rule.label)}${rule.value === sort ? ARROWS[direction] || '' : ''}</option>`).join('')
         + (direction ? `<optgroup label="顺序">${DIRECTIONS.map(([value, label]) => `<option value="${value}">${label}${value === direction ? ' ✓' : ''}</option>`).join('')}</optgroup>` : '');
 
-    function scheduleHtml(model, image, mine_) {
+    function scheduleHtml(model, image, mine_, open) {
         const WEEKDAYS = A().WEEKDAYS, off = M().daysOff(model, mine_), texts = M().weekTexts(model), [airing, mine] = texts.summary.map(partsHtml);
         const item = entry => {
             const classes = 'sc-item' + (entry.mine ? ' mine' : '') + (entry.card ? '' : ' absent');
@@ -571,7 +581,11 @@
         const columns = model.week.map((day, at) => `<section class="sc-day${day.today ? ' today' : ''}${day.past ? ' past' : ''}"><h3>${WEEKDAYS[day.weekday]}<small>${M().md(day.day)}${day.today ? ' · 今天' : ''}</small><em>${day.items.length} 部</em></h3>`
             + (day.items.map(item).join('') || `<div class="sc-none">${off[at].art ? `<i class="sc-art" style="background-image:var(--tg-art-${off[at].art})" aria-hidden="true"></i>` : ''}${off[at].text}</div>`) + '</section>').join('');
         const summary = `<span>${partsHtml(texts.span)}</span><button type="button" class="sc-time-help" aria-expanded="false">时间说明</button><span>${airing} · <span title="${M().MINE}">${mine}</span></span><small>${texts.note}</small>`;
-        return `<div class="sc"><div class="sc-summary">${summary}</div><div class="sc-grid">${columns}</div>${texts.loose ? `<div class="sc-loose">${esc(texts.loose)}</div>` : ''}</div>`;
+        // What has no day this week: a line each, and the works of the one that is unfolded.
+        const unfolded = texts.beside.find(one => one.key === open);
+        const beside = texts.beside.length ? `<div class="sc-beside"><div class="sc-folds">${texts.beside.map(one => `<button class="sc-fold" data-beside="${one.key}" aria-expanded="${one === unfolded}">${one.name} <em>${one.count}</em></button>`).join('')}</div>`
+            + (unfolded ? `<div class="sc-shelf" tabindex="-1">${unfolded.items.map(at => item(model.all[at])).join('')}</div>` : '') + '</div>' : '';
+        return `<div class="sc"><div class="sc-summary">${summary}</div><div class="sc-grid">${columns}</div>${beside}</div>`;
     }
 
     // ---- the grid ---------------------------------------------------------------
@@ -1203,7 +1217,7 @@
                     <div class="tw-tools"><div class="sc-actions"><button class="tw-toggle${state.mine ? ' on' : ''}" aria-pressed="${state.mine}" data-toggle="mine">只看我在追的</button>
                     ${answer ? `<button class="tw-toggle${state.all ? ' on' : ''}" aria-pressed="${state.all}" data-toggle="all">展示全部当季新番</button>` : ''}
                     <button class="tw-toggle" data-page="wall">回海报墙</button></div>${HOST_ACTIONS}</div></header>`
-                    + scheduleHtml(week, picture, state.mine) + '<div class="tw-strip empty">选中一部，这里显示它的资料</div>';
+                    + scheduleHtml(week, picture, state.mine, state.beside) + '<div class="tw-strip empty">选中一部，这里显示它的资料</div>';
                 const grid = this.find('.sc-grid');
                 // On a phone the bar and the summary go away with the days, and the days' names stay right below them.
                 this.tuck = new Tuck(grid, [this.find('.tw-top'), this.find('.sc-summary')], undefined, grid.querySelectorAll('.sc-day h3'));
@@ -1222,7 +1236,7 @@
         }
 
         peekSchedule(at) {
-            const entry = this.model.week?.entries[at], strip = this.find('.tw-strip');
+            const entry = this.model.week?.all[at], strip = this.find('.tw-strip');
             if (!entry || !strip || this.state.page !== 'schedule') return;
             for (const node of this.root.querySelectorAll('.sc-item.focus')) node.classList.remove('focus');
             this.find(`[data-sc="${at}"]`)?.classList.add('focus');
@@ -1274,7 +1288,7 @@
             slide('.tw-tools > *', 'translate3d(16px,0,0)', {duration: 420, delay: 150, step: 40});
             slide('.tw-rail > .tw-facet', 'translate3d(-28px,0,0)', {duration: 460, delay: 90, step: 42, most: 9});
             slide('.tw-preset', 'translate3d(24px,0,0)', {duration: 420, delay: 130, step: 36});
-            slide('.tw-chips, .tw-listhead.on, .sc-summary, .sc-loose', 'translate3d(0,8px,0)', {duration: 380, delay: 220});
+            slide('.tw-chips, .tw-listhead.on, .sc-summary, .sc-beside', 'translate3d(0,8px,0)', {duration: 380, delay: 220});
             slide('.sc-day', 'translate3d(0,34px,0)', {duration: 500, delay: 120, step: 48});
             slide('.tw-strip', 'translate3d(0,44px,0)', {duration: 520, delay: 240});
             if (this.wall) list.push(...this.wall.enter());
@@ -1459,7 +1473,7 @@
         // On a card, a line of the list or a work of the schedule that the library holds.
         contextmenu(event) {
             const card = event.target.closest?.('.tw-canvas [data-at]'), slot = card ? null : event.target.closest?.('[data-sc]');
-            const entry = card ? this.shown[Number(card.dataset.at)] : slot && !slot.dataset.facet ? this.model.week?.entries[Number(slot.dataset.sc)] : null;
+            const entry = card ? this.shown[Number(card.dataset.at)] : slot && !slot.dataset.facet ? this.model.week?.all[Number(slot.dataset.sc)] : null;
             if (!entry?.card || typeof window.Emby?.importModule !== 'function') return;
             event.preventDefault();
             if (card) this.wall?.setFocus(Number(card.dataset.at), false);
@@ -1495,7 +1509,7 @@
                 help.setAttribute('aria-expanded', String(help.getAttribute('aria-expanded') !== 'true'));
                 return;
             }
-            const target = event.target.closest('[data-act],[data-facet],[data-clear],[data-more],[data-reset],[data-clear-text],[data-sheet],[data-sort],[data-preset],[data-view],[data-page],[data-toggle],[data-tag-mode],[data-sc]');
+            const target = event.target.closest('[data-act],[data-facet],[data-clear],[data-more],[data-reset],[data-clear-text],[data-sheet],[data-sort],[data-preset],[data-view],[data-page],[data-toggle],[data-tag-mode],[data-beside],[data-sc]');
             if (!target || !this.state) return;
             const set = target.dataset, {model, state} = this;
             if (set.act === 'back') return void services?.router.back();
@@ -1503,12 +1517,17 @@
             if (set.act === 'open') return void this.openWork(this.peeked);
             if (set.act === 'play') return void this.playWork(this.peeked);
             if (set.sc !== undefined && !set.facet) {
-                const entry = model.week?.entries[Number(set.sc)];
+                const entry = model.week?.all[Number(set.sc)];
                 this.peekSchedule(Number(set.sc));
                 if (entry?.card) this.openWork({card: entry.card, season: entry.season});
                 return;
             }
             if (set.page) return this.swap(() => model.act('page', {page: set.page}));
+            if (set.beside) {
+                model.act('scheduleToggle', {beside: set.beside});
+                this.mountSchedule(true);
+                return void this.find(`[data-beside="${set.beside}"]`)?.focus({preventScroll: true});
+            }
             if (set.toggle) { model.act('scheduleToggle', {[set.toggle]: !state[set.toggle]}); return this.mountSchedule(true); }
             if (set.sheet || set.more) return this.openFilters(set.more, target, event.detail > 0);
             if (set.facet) {
@@ -1546,7 +1565,7 @@
             if (typing || event.ctrlKey || event.metaKey || event.altKey) return;
             const scheduled = active?.closest?.('[data-sc]');
             if (scheduled && (event.key === 'Enter' || event.key === ' ')) {
-                const entry = this.model.week?.entries[Number(scheduled.dataset.sc)];
+                const entry = this.model.week?.all[Number(scheduled.dataset.sc)];
                 event.preventDefault(); event.stopPropagation();
                 if (entry?.card) this.openWork({card: entry.card, season: entry.season});
                 return;

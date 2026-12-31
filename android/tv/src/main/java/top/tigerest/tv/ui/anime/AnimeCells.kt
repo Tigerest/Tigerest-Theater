@@ -208,13 +208,13 @@ internal class LineCell(ink: Ink, private val columns: LineColumns = LineColumns
 }
 
 /** A broadcast in the week's table, or a title of the shelves under it, which is only words. */
-internal class SlotCell(ink: Ink, private val wide: Int, private val shelf: Boolean) : PlainCell(ink) {
+internal class SlotCell(ink: Ink, private val wide: Int) : PlainCell(ink) {
     private val image = ImageView(context).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true
         outlineProvider = object : ViewOutlineProvider() { override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, ink.px(3).toFloat()) }
     }
     private val pictureWidth = ink.px(30); private var title: StaticLayout? = null; private var time = ""; private var state = ""; private var following = false; private var kind = AnimeScheduleKind.IN
-    init { if (!shelf) addView(image, LayoutParams(pictureWidth, ink.px(45)).apply { leftMargin = ink.px(6); topMargin = ink.px(6) }) }
+    init { addView(image, LayoutParams(pictureWidth, ink.px(45)).apply { leftMargin = ink.px(6); topMargin = ink.px(6) }) }
     /** Nothing is broadcast on this day. */
     fun showNone() { isFocusable = false; title = null; image.visible(false); contentDescription = null; invalidate() }
     fun show(entry: AnimeScheduleEntry, images: Images, url: () -> String?) {
@@ -223,21 +223,35 @@ internal class SlotCell(ink: Ink, private val wide: Int, private val shelf: Bool
         // 「已入库 · 还有 2 集没看」: the column has room for what is to do; the info bar says all of it.
         state = ink.note.fit(entry.state.substringAfter(" · "), room)
         contentDescription = listOfNotNull(entry.title, if (following) "在追" else null, entry.time, entry.episode, entry.state).joinToString("，")
-        if (!shelf) { image.visible(true); image.setBackgroundColor(Look.RAISED); image.imageAlpha = if (kind == AnimeScheduleKind.ABSENT) 110 else 255; images.load(image, url(), pictureWidth) }
+        image.visible(true); image.setBackgroundColor(Look.RAISED); image.imageAlpha = if (kind == AnimeScheduleKind.ABSENT) 110 else 255; images.load(image, url(), pictureWidth)
         invalidate()
     }
     fun clear(images: Images) = images.clear(image)
-    private fun left() = ink.px(if (shelf) 9 else 42)
+    private fun left() = ink.px(42)
     override fun onDraw(canvas: Canvas) {
         val title = title ?: run { canvas.write("—", (width - ink.note.measureText("—")) / 2, ink.px(16).toFloat(), ink.note, Look.FAINT); return }
-        if (shelf && !isFocused) ink.box(canvas, 0f, 0f, width.toFloat(), height.toFloat(), 6, Look.SURFACE)
         ground(canvas); val x = left().toFloat(); val absent = kind == AnimeScheduleKind.ABSENT
         if (following) ink.box(canvas, 0f, ink.px(8).toFloat(), ink.px(2).toFloat(), height - ink.px(8).toFloat(), 1, on(Look.accent))
-        var y = if (shelf) (height - title.height) / 2f else ink.px(5).toFloat()
-        canvas.write(title, x, y, on(if (absent) Look.FAINT else Look.TEXT)); if (shelf) return
+        var y = ink.px(5).toFloat()
+        canvas.write(title, x, y, on(if (absent) Look.FAINT else Look.TEXT))
         y += title.height + ink.px(1)
         if (time.isNotEmpty()) { canvas.write(time, x, y, ink.note, on(if (absent) Look.FAINT else Look.MUTED)); y += ink.note.line }
         canvas.write(state, x, y, ink.note, on(when (kind) { AnimeScheduleKind.NEW -> Look.accent; AnimeScheduleKind.WAITING -> Look.WARN; AnimeScheduleKind.IN -> Look.MUTED; else -> Look.FAINT }))
+    }
+}
+
+/** 「已播完 37 部」: a press puts its works under it, another takes them away. */
+internal class FoldCell(ink: Ink) : PlainCell(ink) {
+    private var title = ""; private var count = ""; private var open = false
+    fun show(title: String, count: Int, open: Boolean) {
+        this.title = title; this.count = "$count 部"; this.open = open
+        contentDescription = "$title，$count 部，" + if (open) "已展开" else "已收起"; invalidate()
+    }
+    override fun onDraw(canvas: Canvas) {
+        if (!isFocused) ink.box(canvas, 0f, 0f, width.toFloat(), height.toFloat(), 6, if (open) mix(Look.GROUND, Look.accent, .16f) else Look.SURFACE)
+        ground(canvas); val top = (height - ink.slot.line) / 2; val low = top + ink.slot.line - ink.note.line - ink.px(.5)
+        val x = canvas.write(title, ink.px(10).toFloat(), top, ink.slot, on(if (open) Look.accent else Look.TEXT)); canvas.write(count, x + ink.px(6), low, ink.note, on(Look.MUTED))
+        val mark = if (open) "▴" else "▾"; canvas.write(mark, width - ink.px(9) - ink.row.measureText(mark), (height - ink.row.line) / 2, ink.row, on(Look.MUTED))
     }
 }
 

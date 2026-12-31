@@ -98,9 +98,10 @@
 //    summary: [text, ...], summaryParts: [parts, ...], note, mineTip, hint, focus: entry | -1,
 //    days: [{name: '周一', date: '12/7', today, past, count: '9 部', items: [entry, ...],
 //            off: null | {text, art: a drawing of home-art | ''} (nothing on that day)}, 7 of them],
-//    entries: [{title, time: '25:30 · 第 10 集', tip, state: ['in'|'new'|'wait'|'', text], mine,
+//    entries: [{title, time: '25:30 · 第 10 集' | '12/24 播完', tip, state: ['in'|'new'|'wait'|'', text], mine,
 //               id: card id | '', season, poster: null | [id, tag], subject, image: address | ''}, ...],
-//    loose}
+//    beside: [{key: 'finished'|'later', name, count: '37 部', items: [entry, ...]}, ...] (no day this week: a line below the days
+//            each, folded), open: the key of the one that is unfolded | ''}
 //
 // wall.editor    The full filter panel: on opening it and after everything done in it.
 //   {lib, rev, open: true, title, key: the group shown, mode, tagModes, draft: {key: [option, ...]},
@@ -139,7 +140,7 @@
 //   menu {id}                     answers as the bridge's menu does
 //   menuCommand {id, command, rect?}  as the bridge's menuRun, but a dialog is not waited for: {command, pending: true}.
 //                                 What it did to the work follows by itself.
-//   schedule {on} · scheduleToggle {mine?, all?}
+//   schedule {on} · scheduleToggle {mine?, all?, beside?}   beside: unfolds this line below the days, or folds it again
 //   editorOpen {key?} · editorGroup {key} · editorToggle {key?, value} · editorMode {mode}
 //   editorClear {key?} · editorReset {} · editorApply {} · editorClose {}
 //   retry {} · back {} → {handled} · host {button}   (button is what the bridge's ui calls open)
@@ -258,13 +259,14 @@
     }
 
     // What the schedule says besides its entries. week: what A.schedule gives.
-    function weekTexts({week, totals, enriched, finished, later}) {
+    function weekTexts({week, totals, enriched, beside}) {
         const mine = [['我在追 ', 0], [totals.mine, 1], [' 部', 0]];
         return {
             span: [['本周 ', 0], [md(week[0].day) + ' – ' + md(week[6].day), 1]],
             summary: enriched ? [[['这一季在播 ', 0], [totals.all, 1], [' 部 · 片库里有 ', 0], [totals.library, 1], [' 部', 0]], mine] : [[['片库里正在放送 ', 0], [totals.all, 1], [' 部', 0]], mine],
             note: enriched ? '一天从 05:00 算起，深夜档记在前一天：25:30 就是次日 01:30。时间是这台设备的本地时间。' : '只列片库里已有的：星期按最近三集的播出日推算，没有具体时间。',
-            loose: [finished.length ? '这一季已经播完：' + finished.join('、') : '', later.length ? '还没开播：' + later.join('、') : ''].filter(Boolean).join('　·　'),
+            // At the end of a season nearly all of it has finished: a line each, that unfolds.
+            beside: [['finished', '这一季已经播完'], ['later', '还没开播']].filter(([key]) => beside[key].length).map(([key, name]) => ({key, name, count: beside[key].length + ' 部', items: beside[key].map(entry => entry.at)})),
         };
     }
     // A day without anything: what it says, and who keeps its place. The two drawings take turns; one is enough in a week that is empty altogether.
@@ -523,6 +525,7 @@
             if (name === 'page') { state.page = args.page; state.direct = false; return 'page'; }
             if (name === 'scheduleToggle') {
                 for (const key of ['mine', 'all']) if (args[key] !== undefined) state[key] = Boolean(args[key]);
+                if (args.beside !== undefined) state.beside = state.beside === args.beside ? '' : String(args.beside);
                 return 'schedule';
             }
             if (name === 'facet') {
@@ -895,21 +898,22 @@
 
         schedule() {
             const {model} = this, state = model.state, week = model.schedule(), index = model.current.index, texts = weekTexts(week), off = daysOff(week, state.mine), key = entry => entry.card ? entry.card.id + '/' + entry.season?.i : entry.subjectId;
-            const chosen = this.picked ? week.entries.findIndex(entry => key(entry) === this.picked) : -1;
+            const chosen = this.picked ? week.all.findIndex(entry => key(entry) === this.picked) : -1;
             // The first page of the visit is on show; the wall behind it comes in as from the schedule.
             this.due = '';
             this.seq = ++seqs;
             this.send('schedule', {rev: this.rev, seq: this.seq, mine: state.mine, all: state.all, canAll: Boolean(index.enriched && model.answer), direct: Boolean(state.direct), title: scheduleName(index.enriched), quarter: quarterLabel(week.week.find(day => day.today).day),
                 span: plainOf(texts.span), spanParts: said(texts.span).parts, summary: texts.summary.map(plainOf), summaryParts: texts.summary.map(parts => said(parts).parts), note: texts.note, mineTip: MINE, hint: '选中一部，这里显示它的资料', focus: chosen,
                 days: week.week.map((day, at) => ({name: A().WEEKDAYS[day.weekday], date: md(day.day), today: day.today, past: day.past, count: day.items.length + ' 部', items: day.items.map(entry => entry.at), off: off[at]})),
-                entries: week.entries.map(entry => ({title: entry.title, time: timeOf(entry), tip: entry.timeTitle, state: entry.state, mine: entry.mine, id: entry.card?.id || '', season: entry.season?.i || 0, poster: entry.poster ? [entry.poster.id, entry.poster.tag] : null,
-                    subject: entry.subjectId, image: entry.card ? this.images ? '' : model.image(entry.poster, 100) : model.store.imageUrl(entry.subjectId) || ''})), loose: texts.loose});
+                entries: week.all.map(entry => ({title: entry.title, time: timeOf(entry), tip: entry.timeTitle, state: entry.state, mine: entry.mine, id: entry.card?.id || '', season: entry.season?.i || 0, poster: entry.poster ? [entry.poster.id, entry.poster.tag] : null,
+                    subject: entry.subjectId, image: entry.card ? this.images ? '' : model.image(entry.poster, 100) : model.store.imageUrl(entry.subjectId) || ''})),
+                beside: texts.beside, open: texts.beside.some(one => one.key === state.beside) ? state.beside : ''});
             if (chosen >= 0) this.pick(chosen); else if (this.picked || !this.strip) { this.picked = ''; this.tell(null); }
             model.askSchedule(() => { if (this.active && state.page === 'schedule' && model.state === state) this.schedule(); });
             return {seq: this.seq};
         }
         pick(at, force = false) {
-            const {model} = this, entry = model.week?.entries[at];
+            const {model} = this, entry = model.week?.all[at];
             if (!entry) return false;
             this.picked = entry.card ? entry.card.id + '/' + entry.season?.i : entry.subjectId;
             if (entry.card) this.tell({card: entry.card, season: entry.season}, force, {at});

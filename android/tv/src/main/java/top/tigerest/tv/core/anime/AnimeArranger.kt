@@ -83,8 +83,8 @@ class AnimeArrangement internal constructor(
 }
 
 data class AnimeScheduleQuery(/** 只看我在追的. */ val following: Boolean = false, /** 展示全部当季新番: the works the library does not hold are listed too. */ val everything: Boolean = false)
-/** Where a broadcast stands: in the library and nothing to do, in the library and not watched, broadcast but not there yet, still to come (or no episode this week), not in the library, over, not begun. */
-enum class AnimeScheduleKind { IN, NEW, WAITING, LATER, ABSENT, ENDED, UPCOMING }
+/** Where a broadcast stands: in the library and nothing to do, in the library and not watched, broadcast but not there yet, still to come (or no episode this week), not in the library. */
+enum class AnimeScheduleKind { IN, NEW, WAITING, LATER, ABSENT }
 class AnimeScheduleEntry internal constructor(
     val id: String, val title: String, /** null for a work the library does not hold: there is nothing to open. */ val card: AnimeWallCard?, val poster: AnimePoster?,
     /** The device's own time; a day runs from 5:00, so 「25:30」 is 1:30 the next morning, and [timeNote] says so. */ val time: String?, val timeNote: String?,
@@ -238,11 +238,10 @@ internal class AnimeArranger(val index: AnimeIndex, private val finder: (List<An
             val kind = if (card == null) AnimeScheduleKind.ABSENT else when (one.kind) { "in" -> AnimeScheduleKind.IN; "new" -> AnimeScheduleKind.NEW; "wait" -> AnimeScheduleKind.WAITING; else -> AnimeScheduleKind.LATER }
             return AnimeScheduleEntry(if (used.add(id)) id else "$id.${one.at}", one.title, card, one.poster, one.time.ifEmpty { null }, one.timeTitle.ifEmpty { null }, number, kind, if (card == null) "片库里没有" else one.state, one.mine, one.carried)
         }
-        fun outside(titles: List<String>, name: String, kind: AnimeScheduleKind, words: String) = titles.mapIndexed { at, title -> AnimeScheduleEntry("$name.$at", title, null, null, null, null, null, kind, words, false, false) }
         return AnimeSchedulePage(query, week.quarter.takeIf { week.enriched && it.isNotEmpty() }?.let { AnimeQuarter.of("$it-01").label },
             if (week.enriched) "这一季在播 ${week.all} 部 · 片库里有 ${week.library} 部 · 我在追 ${week.mine} 部" else "片库里正在放送 ${week.all} 部 · 我在追 ${week.mine} 部",
             week.days.map { day -> AnimeScheduleDay(AnimeIndex.WEEKDAYS[day.weekday], day.day.split('-').let { "${it[1].toInt()}/${it[2].toInt()}" }, day.today, day.past, day.items.map(::entry)) },
-            outside(week.finished, "finished", AnimeScheduleKind.ENDED, "这一季已经播完"), outside(week.later, "later", AnimeScheduleKind.UPCOMING, "还没开播"))
+            week.finishedBeside.map(::entry), week.laterBeside.map(::entry))
     }
 
     companion object {

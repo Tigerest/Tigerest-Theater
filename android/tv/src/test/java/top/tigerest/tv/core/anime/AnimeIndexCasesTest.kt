@@ -236,11 +236,10 @@ class AnimeIndexCasesTest {
         val problems = ArrayList<String>(); val all = root.objects("schedules")
         all.forEachIndexed { at, one ->
             val index = indexes[one.whole("index")!!]; val week = AnimeWeek.of(index, if (index.enriched) schedule else null, one.flag("mine") == true, one.flag("all") == true)
+            fun told(item: AnimeWeek.Entry) = obj("at" to item.at, "title" to item.title, "minutes" to item.minutes, "time" to item.time, "timeTitle" to item.timeTitle, "number" to item.number, "state" to listOf(item.kind, item.state), "card" to item.entry?.let { index.card(it).id },
+                "season" to item.entry?.let { index.season(it)?.number }, "mine" to item.mine, "carried" to item.carried, "poster" to json(item.poster), "image" to item.poster?.cover.orEmpty(), "subjectId" to item.subject)
             val found = obj("index" to one.whole("index"), "mine" to one.flag("mine"), "all" to one.flag("all"), "enriched" to week.enriched, "quarter" to week.quarter, "totals" to obj("all" to week.all, "library" to week.library, "mine" to week.mine),
-                "finished" to week.finished, "later" to week.later, "week" to week.days.map { day -> obj("weekday" to day.weekday, "day" to day.day, "today" to day.today, "past" to day.past, "items" to day.items.map { item ->
-                    obj("at" to item.at, "title" to item.title, "minutes" to item.minutes, "time" to item.time, "timeTitle" to item.timeTitle, "number" to item.number, "state" to listOf(item.kind, item.state), "card" to item.entry?.let { index.card(it).id },
-                        "season" to item.entry?.let { index.season(it)?.number }, "mine" to item.mine, "carried" to item.carried, "poster" to json(item.poster), "image" to item.poster?.cover.orEmpty(), "subjectId" to item.subject)
-                }) })
+                "finished" to week.finished, "later" to week.later, "beside" to obj("finished" to week.finishedBeside.map(::told), "later" to week.laterBeside.map(::told)), "week" to week.days.map { day -> obj("weekday" to day.weekday, "day" to day.day, "today" to day.today, "past" to day.past, "items" to day.items.map(::told)) })
             difference(one, found, "schedules[$at] index ${one.whole("index")} mine ${one.flag("mine")} all ${one.flag("all")}")?.let { problems += it }
         }
         check(problems, all.size); assertEquals(20, all.size)

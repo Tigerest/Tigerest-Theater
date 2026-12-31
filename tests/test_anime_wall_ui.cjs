@@ -856,15 +856,21 @@ const run = async ({evaluate, call}) => {
     assert.ok(await evaluate("document.querySelector('.sc-summary small').offsetHeight > 0"), 'time explanation opens');
     await click('.sc-time-help');
     await wait(`!document.querySelector('.sc-summary small').offsetHeight && ${resting}`, 'time explanation folds');
+    // The end of a season: what has finished is one line, and unfolded it scrolls by itself, below the days.
+    assert.equal(await evaluate(`document.querySelector('.sc-beside').clientHeight < 60 && !document.querySelector('.sc-shelf')`), true, 'folded, what has finished takes one line');
+    await click('.sc-fold[data-beside="finished"]');
+    await wait(`document.querySelector('.sc-fold[data-beside="finished"][aria-expanded="true"]') === document.activeElement && document.querySelectorAll('.sc-shelf .sc-item').length > 0`, 'a press shows the works, and the button keeps the focus');
     assert.ok(await evaluate(`(() => {
-        const loose=document.querySelector('.sc-loose'), before=loose.textContent, grid=document.querySelector('.sc-grid');
+        const shelf=document.querySelector('.sc-shelf'), before=shelf.innerHTML, grid=document.querySelector('.sc-grid');
         try {
-            loose.textContent='这一季已经播完：'+Array.from({length:90},(_,i)=>'季末的很长很长的番剧名字'+i).join('、');
-            loose.scrollTop=loose.scrollHeight;
-            return grid.clientHeight-document.querySelector('.sc-summary').getBoundingClientRect().bottom>160
-                && loose.scrollTop>0 && loose.scrollHeight-loose.scrollTop<=loose.clientHeight+1;
-        } finally { loose.textContent=before; loose.scrollTop=0; }
-    })()`), 'long end-of-season lists stay readable without pushing the phone schedule out of view');
+            shelf.innerHTML=Array.from({length:90},()=>shelf.firstElementChild.outerHTML).join('');
+            shelf.scrollTop=shelf.scrollHeight;
+            return grid.clientHeight>160 && shelf.scrollTop>0 && shelf.scrollHeight-shelf.scrollTop<=shelf.clientHeight+1;
+        } finally { shelf.innerHTML=before; shelf.scrollTop=0; }
+    })()`), 'a long end-of-season list stays readable without pushing the phone schedule out of view');
+    await shot('08-phone-schedule-finished');
+    await click('.sc-fold[data-beside="finished"]');
+    await wait(`!document.querySelector('.sc-shelf') && ${resting}`, 'and another puts them away');
     // A week with more on it than the window holds.
     await evaluate(`document.head.insertAdjacentHTML('beforeend', '<style id="test-long-week">.tgw .sc-day { min-height: 1800px; }</style>')`);
     await frames();

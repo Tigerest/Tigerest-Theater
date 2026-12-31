@@ -474,9 +474,11 @@ function make() {
         if (index.type !== 'tvshows') return;
         for (const [mine, all] of [[false, false], [true, false], [false, true], [true, true]]) {
             const model = A.schedule(index, index.enriched ? data.schedule : null, {mine, all});
+            const told = item => ({at: item.at, title: item.title, minutes: item.minutes, time: item.time, timeTitle: item.timeTitle,
+                number: item.number, state: item.state, card: item.card ? item.card.id : null, season: item.season ? item.season.i : null, mine: item.mine, carried: item.carried, poster: item.poster, image: item.image, subjectId: item.subjectId});
             cases.schedules.push({index: number, mine, all, enriched: model.enriched, quarter: model.quarter, totals: model.totals, finished: model.finished, later: model.later,
-                week: model.week.map(day => ({weekday: day.weekday, day: day.day, today: day.today, past: day.past, items: day.items.map(item => ({at: item.at, title: item.title, minutes: item.minutes, time: item.time, timeTitle: item.timeTitle,
-                    number: item.number, state: item.state, card: item.card ? item.card.id : null, season: item.season ? item.season.i : null, mine: item.mine, carried: item.carried, poster: item.poster, image: item.image, subjectId: item.subjectId}))}))});
+                beside: {finished: model.beside.finished.map(told), later: model.beside.later.map(told)},
+                week: model.week.map(day => ({weekday: day.weekday, day: day.day, today: day.today, past: day.past, items: day.items.map(told)}))});
         }
     });
 

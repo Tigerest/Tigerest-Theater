@@ -954,11 +954,16 @@ window.TigerestSearchData = {
         return day.today && label ? ['wait', `今天 ${label} 播出`] : ['', '还没播出'];
     }
 
+    // How far the viewer is with a season that has finished.
+    const seenOf = season => !season.watched ? ['in', '已入库'] : season.unwatched ? ['wait', `还有 ${season.unwatched} 集没看`] : ['in', '看完了'];
+
     // schedule: the backend's answer for the quarter ({quarter, items}), or
     // null when there is only Emby to go by. mine: only what the user follows.
     // all: also this quarter's shows the library does not have.
+    // finished, later: the titles that have no day this week. beside: the same works as entries, what finished last and
+    // what begins first in front. all: every entry by its `at`, those of the week before those beside it.
     function schedule(index, answer, {mine = false, all = false} = {}) {
-        const clock = index.clock, week = weekOf(clock), days = new Map(week.map(one => [one.weekday, one])), entries = [], finished = [], later = [];
+        const clock = index.clock, week = weekOf(clock), days = new Map(week.map(one => [one.weekday, one])), entries = [], finished = [], later = [], beside = {finished: [], later: []};
         const totals = {all: 0, library: 0, mine: 0};
         const following = card => card.my.includes('following') || card.my.includes('new');
         const shown = (card, isMine) => (all || Boolean(card)) && (!mine || isMine);
@@ -986,8 +991,13 @@ window.TigerestSearchData = {
                 const place = dated.map((episode, at) => ({at, off: Math.abs(daysBetween(episode.airdate, day.day))})).filter(one => one.off <= 1).sort((a, b) => a.off - b.off || a.at - b.at)[0];
                 if (!place) {
                     const listed = shown(found?.card, Boolean(found) && following(found.card));
-                    if (dated.length && dated[dated.length - 1].airdate < week[0].day) { if (listed) finished.push(title); continue; }
-                    if (dated.length && dated[0].airdate > week[6].day) { if (listed) later.push(title + ' ' + dated[0].airdate.slice(5).replace('-', '/')); continue; }
+                    const aside = (kind, date, said, state) => {
+                        beside[kind].push({title, day: date, minutes: 0, time: `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} ${said}`, timeTitle: '', number: 0, state: found ? state : ['', '片库里没有'],
+                            card: found?.card || null, season: found?.season || null, mine: Boolean(found) && following(found.card), carried: Boolean(item.carried),
+                            poster: found ? posterOf(found.card, found.season) : null, image: found ? '' : item.image || '', subjectId: String(item.subject)});
+                    };
+                    if (dated.length && dated[dated.length - 1].airdate < week[0].day) { if (listed) { finished.push(title); aside('finished', dated[dated.length - 1].airdate, '播完', found && seenOf(found.season)); } continue; }
+                    if (dated.length && dated[0].airdate > week[6].day) { if (listed) { later.push(title + ' ' + dated[0].airdate.slice(5).replace('-', '/')); aside('later', dated[0].airdate, '开播', ['', '还没播出']); } continue; }
                 }
                 const aired = Boolean(place) && dayAt(day.day) / 6e4 + slot.minutes <= nowMinutes;
                 // Bangumi numbers on across seasons; Emby's number is counted from where the match starts.
@@ -1009,7 +1019,16 @@ window.TigerestSearchData = {
             }
         }
         for (const one of week) one.items.sort((a, b) => a.minutes - b.minutes || text(a.title, b.title) || text(a.subjectId, b.subjectId) || text(a.card?.id || '', b.card?.id || '') || (a.season?.i || 0) - (b.season?.i || 0));
-        return {week, entries, finished, later, totals, enriched: Boolean(answer), quarter: answer?.quarter || ''};
+        // Two parts of one season are one work here: where it goes on, or what is to come of it, is what counts.
+        const once = (list, ...others) => list.filter((one, at) => !one.season || ![...list.slice(0, at), ...others.flat()].some(other => other.season === one.season));
+        const byTitle = (a, b) => text(a.title, b.title) || text(a.subjectId, b.subjectId);
+        beside.finished.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0) || byTitle(a, b));
+        beside.later.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0) || byTitle(a, b));
+        beside.later = once(beside.later, entries);
+        beside.finished = once(beside.finished, entries, beside.later);
+        const every = [...entries, ...beside.finished, ...beside.later];
+        every.forEach((entry, at) => { entry.at = at; });
+        return {week, entries, finished, later, beside, all: every, totals, enriched: Boolean(answer), quarter: answer?.quarter || ''};
     }
 
     // Whether the library is one that new episodes come to: something of it is on the air, is about to begin or was
@@ -1120,9 +1139,10 @@ window.TigerestSearchData = {
 //    summary: [text, ...], summaryParts: [parts, ...], note, mineTip, hint, focus: entry | -1,
 //    days: [{name: '周一', date: '12/7', today, past, count: '9 部', items: [entry, ...],
 //            off: null | {text, art: a drawing of home-art | ''} (nothing on that day)}, 7 of them],
-//    entries: [{title, time: '25:30 · 第 10 集', tip, state: ['in'|'new'|'wait'|'', text], mine,
+//    entries: [{title, time: '25:30 · 第 10 集' | '12/24 播完', tip, state: ['in'|'new'|'wait'|'', text], mine,
 //               id: card id | '', season, poster: null | [id, tag], subject, image: address | ''}, ...],
-//    loose}
+//    beside: [{key: 'finished'|'later', name, count: '37 部', items: [entry, ...]}, ...] (no day this week: a line below the days
+//            each, folded), open: the key of the one that is unfolded | ''}
 //
 // wall.editor    The full filter panel: on opening it and after everything done in it.
 //   {lib, rev, open: true, title, key: the group shown, mode, tagModes, draft: {key: [option, ...]},
@@ -1161,7 +1181,7 @@ window.TigerestSearchData = {
 //   menu {id}                     answers as the bridge's menu does
 //   menuCommand {id, command, rect?}  as the bridge's menuRun, but a dialog is not waited for: {command, pending: true}.
 //                                 What it did to the work follows by itself.
-//   schedule {on} · scheduleToggle {mine?, all?}
+//   schedule {on} · scheduleToggle {mine?, all?, beside?}   beside: unfolds this line below the days, or folds it again
 //   editorOpen {key?} · editorGroup {key} · editorToggle {key?, value} · editorMode {mode}
 //   editorClear {key?} · editorReset {} · editorApply {} · editorClose {}
 //   retry {} · back {} → {handled} · host {button}   (button is what the bridge's ui calls open)
@@ -1279,13 +1299,14 @@ window.TigerestSearchData = {
     }
 
     // What the schedule says besides its entries. week: what A.schedule gives.
-    function weekTexts({week, totals, enriched, finished, later}) {
+    function weekTexts({week, totals, enriched, beside}) {
         const mine = [['我在追 ', 0], [totals.mine, 1], [' 部', 0]];
         return {
             span: [['本周 ', 0], [md(week[0].day) + ' – ' + md(week[6].day), 1]],
             summary: enriched ? [[['这一季在播 ', 0], [totals.all, 1], [' 部 · 片库里有 ', 0], [totals.library, 1], [' 部', 0]], mine] : [[['片库里正在放送 ', 0], [totals.all, 1], [' 部', 0]], mine],
             note: enriched ? '一天从 05:00 算起，深夜档记在前一天：25:30 就是次日 01:30。时间是这台设备的本地时间。' : '只列片库里已有的：星期按最近三集的播出日推算，没有具体时间。',
-            loose: [finished.length ? '这一季已经播完：' + finished.join('、') : '', later.length ? '还没开播：' + later.join('、') : ''].filter(Boolean).join('　·　'),
+            // At the end of a season nearly all of it has finished: a line each, that unfolds.
+            beside: [['finished', '这一季已经播完'], ['later', '还没开播']].filter(([key]) => beside[key].length).map(([key, name]) => ({key, name, count: beside[key].length + ' 部', items: beside[key].map(entry => entry.at)})),
         };
     }
     // A day without anything: what it says, and who keeps its place. The two drawings take turns; one is enough in a week that is empty altogether.
@@ -1544,6 +1565,7 @@ window.TigerestSearchData = {
             if (name === 'page') { state.page = args.page; state.direct = false; return 'page'; }
             if (name === 'scheduleToggle') {
                 for (const key of ['mine', 'all']) if (args[key] !== undefined) state[key] = Boolean(args[key]);
+                if (args.beside !== undefined) state.beside = state.beside === args.beside ? '' : String(args.beside);
                 return 'schedule';
             }
             if (name === 'facet') {
@@ -1916,21 +1938,22 @@ window.TigerestSearchData = {
 
         schedule() {
             const {model} = this, state = model.state, week = model.schedule(), index = model.current.index, texts = weekTexts(week), off = daysOff(week, state.mine), key = entry => entry.card ? entry.card.id + '/' + entry.season?.i : entry.subjectId;
-            const chosen = this.picked ? week.entries.findIndex(entry => key(entry) === this.picked) : -1;
+            const chosen = this.picked ? week.all.findIndex(entry => key(entry) === this.picked) : -1;
             // The first page of the visit is on show; the wall behind it comes in as from the schedule.
             this.due = '';
             this.seq = ++seqs;
             this.send('schedule', {rev: this.rev, seq: this.seq, mine: state.mine, all: state.all, canAll: Boolean(index.enriched && model.answer), direct: Boolean(state.direct), title: scheduleName(index.enriched), quarter: quarterLabel(week.week.find(day => day.today).day),
                 span: plainOf(texts.span), spanParts: said(texts.span).parts, summary: texts.summary.map(plainOf), summaryParts: texts.summary.map(parts => said(parts).parts), note: texts.note, mineTip: MINE, hint: '选中一部，这里显示它的资料', focus: chosen,
                 days: week.week.map((day, at) => ({name: A().WEEKDAYS[day.weekday], date: md(day.day), today: day.today, past: day.past, count: day.items.length + ' 部', items: day.items.map(entry => entry.at), off: off[at]})),
-                entries: week.entries.map(entry => ({title: entry.title, time: timeOf(entry), tip: entry.timeTitle, state: entry.state, mine: entry.mine, id: entry.card?.id || '', season: entry.season?.i || 0, poster: entry.poster ? [entry.poster.id, entry.poster.tag] : null,
-                    subject: entry.subjectId, image: entry.card ? this.images ? '' : model.image(entry.poster, 100) : model.store.imageUrl(entry.subjectId) || ''})), loose: texts.loose});
+                entries: week.all.map(entry => ({title: entry.title, time: timeOf(entry), tip: entry.timeTitle, state: entry.state, mine: entry.mine, id: entry.card?.id || '', season: entry.season?.i || 0, poster: entry.poster ? [entry.poster.id, entry.poster.tag] : null,
+                    subject: entry.subjectId, image: entry.card ? this.images ? '' : model.image(entry.poster, 100) : model.store.imageUrl(entry.subjectId) || ''})),
+                beside: texts.beside, open: texts.beside.some(one => one.key === state.beside) ? state.beside : ''});
             if (chosen >= 0) this.pick(chosen); else if (this.picked || !this.strip) { this.picked = ''; this.tell(null); }
             model.askSchedule(() => { if (this.active && state.page === 'schedule' && model.state === state) this.schedule(); });
             return {seq: this.seq};
         }
         pick(at, force = false) {
-            const {model} = this, entry = model.week?.entries[at];
+            const {model} = this, entry = model.week?.all[at];
             if (!entry) return false;
             this.picked = entry.card ? entry.card.id + '/' + entry.season?.i : entry.subjectId;
             if (entry.card) this.tell({card: entry.card, season: entry.season}, force, {at});

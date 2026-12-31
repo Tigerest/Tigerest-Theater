@@ -12,6 +12,7 @@ parser = argparse.ArgumentParser(); parser.add_argument('--port', type=int, defa
 parser.add_argument('--many', type=pathlib.Path, help='the file of the film with nine subtitles, see fault_case')
 parser.add_argument('--browse', type=int, default=0, help='adds a library of this many films and one of folders')
 parser.add_argument('--recordings', type=int, default=0, help='adds a library of this many recordings: wide pictures, some of another shape, some without')
+parser.add_argument('--over', action='store_true', help='the last week of a season: most of what airs has finished')
 parser.add_argument('--series', type=int, default=60); parser.add_argument('--slow', type=float, default=0); args = parser.parse_args()
 TICKS = 10_000_000
 LENGTH = 90 * TICKS
@@ -143,7 +144,7 @@ def last_season(n): return 2 if n % 3 == 0 else 1
 for n in range(5, 19):
     sid, season = f'a{n}', f'a{n}s{last_season(n)}'
     if sid not in items: break
-    number = 17 if n == 9 else 3 + n * 7 % 10; show = SHOWS[season] = Show(f'{9000 + n}{season[-1]}', items[sid]['Name'], WEEKDAY[n - 5], CLOCK[n - 5], number, 24 if n % 4 == 1 else 12)
+    number = 17 if n == 9 else 13 if args.over and n % 4 != 1 else 3 + n * 7 % 10; show = SHOWS[season] = Show(f'{9000 + n}{season[-1]}', items[sid]['Name'], WEEKDAY[n - 5], CLOCK[n - 5], number, 24 if n % 4 == 1 else 12)
     held = sum(moment + datetime.timedelta(hours=1) < NOW for moment in show.moments) - (n % 5 == 3); seen = [0, held, held - 2, held - 1, 0, max(0, held - 4)][n % 6]
     items[season]['PremiereDate'] = show.days[0] + 'T00:00:00.0000000Z'; items[sid].update(Status='Continuing', ProductionYear=int(show.days[0][:4]))
     if last_season(n) == 1: items[sid]['PremiereDate'] = items[season]['PremiereDate']
@@ -155,9 +156,10 @@ for n in range(5, 19):
 for sid, seen in (('a20', 13), ('a23', 13), ('a29', 4), ('a31', 6)):  # Watched through, and left lying.
     for e in range(1, seen + 1):
         if sid in items: items[f'{sid}s1e{e}']['UserData'].update(Played=True, LastPlayedDate=stamp(NOW - datetime.timedelta(days=200 - e)))
-# What the library does not hold: this week's, three that have ended, two that have not begun.
+# What the library does not hold: this week's, three that have ended (with --over 23), two that have not begun.
 OUTSIDE = [Show(f'x{n}', title, n * 2 % 7, CLOCK[(n * 3 + 1) % 14], 16 if n < 2 else 4 + n % 7, 24 if n < 2 else 12) for n, title in enumerate(['风穴电台', '旧城巡夜人', '云上邮局', '雪线以北', '糖纸星球', '钟楼合唱团', '盐湖列车长', '明日的裁缝'])]
 OUTSIDE += [Show(f'x{8 + n}', title, 2 + n, (23, 0), 13 + n, 12) for n, title in enumerate(['晚归的鲸', '花火计时员', '松果侦探社'])] + [Show(f'x{11 + n}', title, 3 + n, (22, 30), 1, 12, 1) for n, title in enumerate(['冬眠旅馆', '零点的面包师'])]
+if args.over: OUTSIDE += [Show(f'x{20 + n}', f'{ANIME[n % len(ANIME)]}{"的后来" if n < len(ANIME) else " 特别篇"}', n % 7, (23, 0), 13, 12) for n in range(20)]
 def subject(n, season, name, day, episodes, show=None):
     """What the service says of an entry; the numbers follow from the name, so they stay the same from run to run."""
     seed = int(hashlib.md5(name.encode()).hexdigest()[:6], 16)

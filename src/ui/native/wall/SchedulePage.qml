@@ -4,7 +4,8 @@ import "../kit"
 
 // The week: seven days beside each other, each with what is on, today's with a line that stands where
 // the present time is. It is loaded by WallPage, which has the bar above it and the strip below; what
-// is chosen here comes into that strip (wall.scheduleFocus).
+// is chosen here comes into that strip (wall.scheduleFocus). What has no day this week, because it has
+// finished or is yet to begin, is a line each below the days, folded; its works stand under it.
 //
 //   page            the WallPage: its openWork, askMenu and pictureOf are used. Without it (alone in the
 //                   preview) the bridge is called straight away.
@@ -24,6 +25,11 @@ FocusScope {
     readonly property var entries: plan.entries || []
     readonly property string mineTip: plan.mineTip || ""
     readonly property int today: days.findIndex(day => day.today)
+    readonly property var beside: plan.beside || []         // the lines below the days
+    readonly property string open_: plan.open || ""         // the one that is unfolded
+    readonly property var outside: { const one = beside.find(one => one.key === open_); return one ? one.items : [] }
+    readonly property int below: 7                          // where these stand among the days, for the keys
+    function itemsOf(day) { return day === below ? outside : days[day] ? days[day].items : [] }
     function call(name, args, done) { return Ui.call("wall." + name, Object.assign({lib: library}, args || {}), done || (() => {})) }
     function keyOf(entry) { return entry.id ? entry.id + "/" + entry.season : "subject-" + (entry.subject || entry.title) }
 
@@ -31,12 +37,15 @@ FocusScope {
         name: "wall.schedule"
         onSaid: data => {
             if (week.view && week.view.libraryId && data.lib !== week.view.libraryId) return;
-            const again = week.plan.seq !== undefined && week.plan.lib === data.lib && week.current;
+            const again = week.plan.seq !== undefined && week.plan.lib === data.lib && week.current, had = week.open_;
             week.plan = data;
             const chosen = data.entries[data.focus];
             if (chosen) week.here = week.keyOf(chosen); else if (!data.entries.some(one => week.keyOf(one) === week.here)) week.here = "";
             week.settled = week.settled && again;
             week.deal(again ? FlowRepeater.Reorder : FlowRepeater.Quiet);
+            const unfolds = again && week.open_ && week.open_ !== had;
+            cards.show(week.outside.map(at => Object.assign({key: week.keyOf(week.entries[at]), at: at}, week.entries[at])), unfolds ? FlowRepeater.Enter : again ? FlowRepeater.Reorder : FlowRepeater.Quiet);
+            if (unfolds) Qt.callLater(() => { if (week && week.open_) area.reveal(folds.y, folds.height + 12 + Math.min(shelf.room, 2.4 * week.cardHeight), 10, 0) });
             week.tick();
             if (!again) week.begin();
         }
@@ -192,7 +201,7 @@ FocusScope {
     }
     function handleBack() { return false }
 
-    function columnOf(id) { for (let day = 0; day < days.length; ++day) for (const at of days[day].items) if (entries[at].id === id) return [columns.itemAt(day), keyOf(entries[at])]; return null }
+    function columnOf(id) { for (let day = 0; day < days.length; ++day) for (const at of days[day].items) if (entries[at].id === id) return [columns.itemAt(day), keyOf(entries[at])]; for (const at of outside) if (entries[at].id === id) return [shelf, keyOf(entries[at])]; return null }
     function placeOf(id) {
         const found = columnOf(id), card = found ? found[0].list.itemAt(found[0].list.indexOf(found[1])) : null;
         if (!card) return null;
@@ -262,7 +271,8 @@ FocusScope {
         Rectangle {
             id: light
             visible: week.today >= 0 && week.inView(week.today)
-            x: week.onDot(track.x + week.today * week.step) - 7; y: 0; width: week.columnWidth + 14; height: parent.height + 20
+            x: week.onDot(track.x + week.today * week.step) - 7; y: 0; width: week.columnWidth + 14
+            height: Math.min(parent.height + 20, folds.visible ? Math.max(50, 50 + folds.y - 12 - area.contentY) : Infinity)       // it ends above what has no day
             opacity: week.part(week.today * 55, 500)
             radius: 14
             gradient: Gradient { GradientStop { position: 0; color: Theme.fade(Theme.accent, .13) } GradientStop { position: .5; color: Theme.fade(Theme.accent, .05) } GradientStop { position: 1; color: Theme.fade(Theme.accent, .02) } }
@@ -304,7 +314,7 @@ FocusScope {
             onMovingChanged: if (!moving && week.resting) rest.restart()
             FocusScope {
                 id: sheet
-                width: area.width; height: Math.max(area.height, loose.y + (loose.visible ? loose.height + 26 : 0))
+                width: area.width; height: Math.max(area.height, shelf.y + (folds.visible ? shelf.height + 26 : 0))
                 focus: true
                 Item {
                     id: grid
@@ -386,12 +396,34 @@ FocusScope {
                         }
                     }
                 }
-                Label {
-                    id: loose
-                    visible: text.length > 0
-                    x: week.edge; y: grid.height + 14; width: Math.min(parent.width - 2 * week.edge, 1500); height: implicitHeight
-                    text: week.plan.loose || ""; font.pixelSize: week.letter; leading: 1.7; wrapMode: Text.Wrap; color: Theme.faint
+                // What has no day this week.
+                Flow {
+                    id: folds
+                    objectName: "schedule-folds"
+                    visible: week.beside.length > 0
+                    x: week.edge; y: grid.height + 20; width: parent.width - 2 * week.edge
+                    spacing: 8
                     opacity: week.part(420, 400)
+                    Repeater { id: lines; model: ["finished", "later"]; Fold {} }        // always both: one that is made anew loses the focus
+                }
+                Item {
+                    id: shelf
+                    objectName: "schedule-shelf"
+                    readonly property alias list: cards
+                    readonly property real room: { const rows = Math.ceil(week.outside.length / week.fits); return rows ? rows * (week.cardHeight + week.cardGap) - week.cardGap : 0 }
+                    x: week.edge; y: folds.y + folds.height + 12; width: parent.width - x; height: room
+                    visible: height > 0
+                    transform: Translate { y: area.nudge }
+                    Behavior on height { enabled: week.settled && shelf.room === 0; NumberAnimation { duration: Theme.time(240, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } } }
+                    FlowRepeater {
+                        id: cards
+                        width: parent.width; height: implicitHeight
+                        keyRole: "key"
+                        columns: week.fits; cellWidth: week.columnWidth; cellHeight: week.cardHeight; gapX: week.step - week.columnWidth; gapY: week.cardGap
+                        view: Qt.rect(0, area.contentY - shelf.y, width, area.height)
+                        busy: week.busy
+                        delegate: ScheduleCard { x: { const at = index % week_.it.fits * week_.it.step; return week_.it.onDot(at) - at } day: week_.it.below; week: week_.it }       // below the days' own cards, to the dot
+                    }
                 }
             }
         }
@@ -465,32 +497,85 @@ FocusScope {
     }
     QtObject { id: week_; readonly property Item it: week }
 
+    component Fold: Press {
+        id: fold
+        required property string modelData
+        required property int index
+        readonly property var about: week.beside.find(one => one.key === modelData) || null
+        readonly property bool on: visible && modelData === week.open_
+        readonly property color front: on ? Theme.accentHi : hot ? Theme.text : Theme.link
+        objectName: "schedule-fold-" + modelData
+        visible: about !== null
+        height: 32; reach: [4, 6, 4, 6]
+        implicitWidth: Math.ceil(said.implicitWidth) + 26
+        Accessible.name: name.text + "，" + count.text
+        Accessible.checkable: true; Accessible.checked: on
+        background: Rectangle {
+            radius: fold.radius; color: fold.on ? Theme.fade(Theme.accent, fold.hot ? .26 : .17) : fold.hot ? Theme.fillHi : "#14ffffff"
+            Behavior on color { ColorAnimation { duration: Theme.time(Theme.quick) } }
+        }
+        contentItem: Item {
+            Row {
+                id: said
+                anchors.centerIn: parent
+                spacing: 6
+                Label { id: name; text: fold.about ? fold.about.name : ""; color: fold.front; font.pixelSize: week.letter; anchors.verticalCenter: parent.verticalCenter }
+                Label { id: count; text: fold.about ? fold.about.count : ""; color: Theme.fade(fold.front, .62); font.pixelSize: week.letter - 1; anchors.verticalCenter: parent.verticalCenter }
+                Icon { name: "down"; width: 14; height: 14; color: Theme.fade(fold.front, .8); anchors.verticalCenter: parent.verticalCenter; rotation: fold.on ? 180 : 0; Behavior on rotation { NumberAnimation { duration: Theme.time(220, "move"); easing.type: Easing.OutCubic } } }
+            }
+        }
+        onClicked: week.call("scheduleToggle", {beside: modelData}, null)
+        Keys.onPressed: event => {
+            if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return;
+            const way = {[Qt.Key_Left]: "left", [Qt.Key_Right]: "right", [Qt.Key_Up]: "up", [Qt.Key_Down]: "down"}[event.key];
+            event.accepted = way ? hostAction(way) : false;
+        }
+        function hostAction(action) {
+            const beside = action === "left" ? lines.itemAt(index - 1) : action === "right" ? lines.itemAt(index + 1) : null;
+            if (beside && beside.visible) { beside.forceActiveFocus(Qt.TabFocusReason); return true }
+            if (action === "up") return week.toDays();
+            if (action === "down") return week.outside.length > 0 && week.toCard(week.below, 0);
+            if (action === "select" || action === "enter") { click(); return true }
+            return action === "left" || action === "right";
+        }
+    }
+
     // ---- Keys ------------------------------------------------------------------------------------
-    function spot() { for (let day = 0; day < days.length; ++day) for (let at = 0; at < days[day].items.length; ++at) if (keyOf(entries[days[day].items[at]]) === here) return [day, at]; return null }
+    function spot() { for (let day = 0; day <= below; ++day) { const at = itemsOf(day).findIndex(at => keyOf(entries[at]) === here); if (at >= 0) return [day, at] } return null }
+    function topOf(day, at) { return day === below ? shelf.y + cards.rectOf(at).y : at * (cardHeight + cardGap) + (day === today && line && at >= line.at ? lineRoom : 0) + 10 }
+    function toCard(day, at) { grid.forceActiveFocus(Qt.TabFocusReason); return goTo(day, at) }
+    // To the lines below the days, and back up to the last work of the day one came from.
+    function toFolds() { const line = open_ === "later" || !lines.itemAt(0).visible ? lines.itemAt(1) : lines.itemAt(0); if (!line.visible) return false; line.forceActiveFocus(Qt.TabFocusReason); return true }
+    property int left_: -1
+    function toDays() {
+        const day = left_ >= 0 && itemsOf(left_).length ? left_ : days[today] && days[today].items.length ? today : days.findIndex(one => one.items.length);
+        return day >= 0 && toCard(day, days[day].items.length - 1);
+    }
     function goTo(day, at) {
-        const place = days[day].items[at], entry = Object.assign({key: keyOf(entries[place]), at: place}, entries[place]);
+        const place = itemsOf(day)[at], entry = Object.assign({key: keyOf(entries[place]), at: place}, entries[place]);
         keyed = true;
-        showDay(day);
-        const y = at * (cardHeight + cardGap) + (day === today && line && at >= line.at ? lineRoom : 0) + 10;
-        if (at === 0) area.glideTo(0); else area.reveal(y, cardHeight, cardHeight * .7, cardHeight * .7);
+        if (day < below) { left_ = day; showDay(day) }
+        const y = topOf(day, at);
+        if (at === 0 && day < below) area.glideTo(0); else area.reveal(y, cardHeight, cardHeight * .7, cardHeight * .7);
         choose(entry);
         return true;
     }
     // false: there is nothing that way in here.
     function move(dx, dy) {
         const from = spot();
-        if (!from || !keyed && !inSight(from)) { const day = from ? from[0] : days[today] && days[today].items.length ? today : days.findIndex(one => one.items.length); if (day < 0) return false; return goTo(day, from ? from[1] : line && day === today ? Math.min(line.at, days[day].items.length - 1) : 0) }
-        if (dy) { const to = from[1] + dy; return to >= 0 && to < days[from[0]].items.length ? goTo(from[0], to) : false }
+        if (!from || !keyed && !inSight(from)) { const day = from ? from[0] : days[today] && days[today].items.length ? today : days.findIndex(one => one.items.length); if (day < 0) return dy > 0 && toFolds(); return goTo(day, from ? from[1] : line && day === today ? Math.min(line.at, days[day].items.length - 1) : 0) }
+        if (from[0] === below) { const to = cards.next(from[1], dx, dy); return to >= 0 ? goTo(below, to) : dy < 0 && toFolds() }
+        if (dy) { const to = from[1] + dy; return to >= 0 && to < days[from[0]].items.length ? goTo(from[0], to) : dy > 0 && toFolds() }
         for (let day = from[0] + dx; day >= 0 && day < 7; day += dx) if (days[day] && days[day].items.length) return goTo(day, Math.min(from[1], days[day].items.length - 1));
         return false;
     }
-    function inSight(where) { const y = where[1] * (cardHeight + cardGap) + 10; return y + cardHeight > area.contentY && y < area.contentY + area.height }
+    function inSight(where) { const y = topOf(where[0], where[1]); return y + cardHeight > area.contentY && y < area.contentY + area.height }
     function does(what, again) {
-        const from = spot(), entry = from ? Object.assign({at: days[from[0]].items[from[1]]}, entries[days[from[0]].items[from[1]]]) : null;
-        if (what === "home" || what === "end") { const day = from ? from[0] : today; if (day < 0 || !days[day].items.length) return false; return goTo(day, what === "home" ? 0 : days[day].items.length - 1) }
+        const from = spot(), list = from ? itemsOf(from[0]) : [], entry = from ? Object.assign({at: list[from[1]]}, entries[list[from[1]]]) : null;
+        if (what === "home" || what === "end") { const day = from ? from[0] : today; if (day < 0 || !itemsOf(day).length) return false; return goTo(day, what === "home" ? 0 : itemsOf(day).length - 1) }
         if (!entry || !what) return false;
         if (what === "enter") { if (!again) open(entry); return true }
-        if (what === "menu") { const card = columns.itemAt(from[0]).list.itemAt(from[1]); if (card) menu(entry, card, null); return true }
+        if (what === "menu") { const card = (from[0] === below ? shelf : columns.itemAt(from[0])).list.itemAt(from[1]); if (card) menu(entry, card, null); return true }
         return false;
     }
 }

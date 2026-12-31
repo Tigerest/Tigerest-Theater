@@ -85,7 +85,7 @@ class AnimeWall internal constructor(
         if (!scheduleOpen) return@worker
         val kept = tableSelection.value?.id; tables.value = fresh
         // Today's first show, or the first of the week on a day nothing airs.
-        tableSelection.value = fresh?.entries?.firstOrNull { it.id == kept } ?: fresh?.days?.firstOrNull { it.today }?.entries?.firstOrNull() ?: fresh?.entries?.firstOrNull()
+        tableSelection.value = fresh?.entries?.firstOrNull { it.id == kept } ?: fresh?.days?.firstOrNull { it.today }?.entries?.firstOrNull() ?: fresh?.days?.firstNotNullOfOrNull { it.entries.firstOrNull() }
     }
 
     init {

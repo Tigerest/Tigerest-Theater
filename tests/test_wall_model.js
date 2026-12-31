@@ -358,6 +358,14 @@ test('the schedule: the week, the two switches, an entry chosen, and the way bac
     assert.equal(again.entries[again.focus].title, '夜风咖啡馆');
     const all = of(one.call('scheduleToggle', {all: true}).sent, 'schedule')[0], absent = all.entries.findIndex(entry => !entry.id);
     assert.ok(all.all && all.entries.length > week.entries.length && all.entries[absent].image.startsWith('sample:poster/subject-'));
+    // What has no day this week is a line below the days: folded, unfolded by a press, folded by the next.
+    assert.deepEqual(all.beside.map(({key, name, count, items}) => [key, name, count, items.map(at => all.entries[at].title + ' ' + all.entries[at].time)]),
+        [['finished', '这一季已经播完', '3 部', ['歌岛 12/6 播完', '旅猫 12/5 播完', '已播完丁 11/19 播完']], ['later', '还没开播', '1 部', ['未开播戊 12/25 开播']]]);
+    const press = key => of(one.call('scheduleToggle', {beside: key}).sent, 'schedule')[0].open;
+    assert.deepEqual([all.open, press('finished'), press('later'), press('later'), press('later')], ['', 'finished', 'later', '', 'later']);
+    assert.equal(of(one.call('scheduleFocus', {at: all.beside[0].items[1]}).sent, 'strip')[0].id, '1023', 'a work there comes into the strip like any other');
+    assert.deepEqual([false, true].map(on => of(one.call('scheduleToggle', {all: on}).sent, 'schedule')[0].open), ['', 'later'], 'chosen still, when there is something of the kind again');
+    assert.equal(press('later'), '');
     const missing = of(one.call('scheduleFocus', {at: absent}).sent, 'strip')[0];
     assert.deepEqual([missing.missing, missing.main, missing.id, missing.progress.text], [true, null, '', '片库里没有这部']);
     const mine = of(one.call('scheduleToggle', {mine: true, all: false}).sent, 'schedule')[0];
