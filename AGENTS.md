@@ -34,3 +34,25 @@ the in-app update window of clients up to 3.5.0 shows the body as plain text (fr
 ships; the tool looks up the other platforms' packages on GitHub. When another
 platform's package joins the same release page later, regenerate both tables so its
 row points at this version.
+
+# Homepage update log
+
+The official homepage has an update log (更新日志) with every version since 3.0.0. It is
+filled from the release notes, so it is a fixed step of every release:
+
+1. **In the release notes:** between the download table and the first `##`, write a list
+   of 1 to 8 points. Each is one or two plain Chinese sentences, 80 characters at most,
+   and opens with the feature or the platform in bold:
+
+       - **弹幕搜索（Windows、Mac）：** 可以直接用拼音输入法打字。
+
+   New features first, repairs together in the last point. The homepage shows a new
+   version by itself, with these points, as soon as the update feed has the release.
+   Without the list it can only show the `##` headings.
+2. **After publishing,** when the update feed has the new version, store it for good (the
+   feed keeps only the newest 30 releases). The homepage's source is not in this
+   repository: it is the untracked folder `site/` in the main checkout on the Windows PC.
+   There run `node tools/updates.mjs`, read what it added to `src/updates/log.md`, then
+   `node src/assemble.mjs` and `python -X utf8 tools/publish.py`; `site/说明.md` has the
+   details. From another machine, leave this step to the PC and say so in the hand-over.
+   Run `tools/updates.mjs` again when another platform joins the same release later.
