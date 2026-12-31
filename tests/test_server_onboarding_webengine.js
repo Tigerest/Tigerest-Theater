@@ -91,8 +91,8 @@ async function devtools(url) {
             res.end(JSON.stringify({ Id: 'onboarding-test-server', ServerName: 'Fixture', Version: req.url.startsWith('/jellyfin/') ? '10.11.11' : '4.9' }));
         } else if (req.url === '/emby/web/index.html' || req.url === '/jellyfin/web/index.html') {
             res.setHeader('Content-Type', 'text/html; charset=utf-8');
-            // The pages of Emby and Jellyfin are made by scripts. One without any counts as none.
-            res.end('<!doctype html><title>Fixture Emby</title><script></script><p id="fixture">自己的 Emby 已连接</p>');
+            // As a real page: made by this script, which the filter for what a server adds (serverSkinFilter.js) leaves alone.
+            res.end('<!doctype html><title>Fixture Emby</title><script src="apploader.js" defer></script><p id="fixture">自己的 Emby 已连接</p>');
         } else if (req.url === '/blank/web/index.html') {
             res.setHeader('Content-Type', 'text/html; charset=utf-8');
             res.end();

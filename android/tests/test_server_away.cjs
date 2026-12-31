@@ -9,7 +9,7 @@ const APP='top.tigerest.theater.debug',PAGES=['/','/web/index.html'];
  let asked=[],hold=0;const began=()=>asked.map(({path,at})=>`${path} ${((at-start)/1000).toFixed(1)}`);let start=0;
  const server=http.createServer((req,res)=>{
   const path=new URL(req.url,'http://fixture').pathname;if(path!=='/favicon.ico')asked.push({path,at:Date.now()});
-  if(PAGES.includes(path)){if(hold-->0)return;res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><title>影院</title><script></script><body>这是首页</body>');}
+  if(PAGES.includes(path)){if(hold-->0)return;res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><title>影院</title><script src="apploader.js" defer></script><body>这是首页</body>');}
   else if(/System\/Info\/Public$/.test(path)){res.setHeader('Content-Type','application/json');res.end('{"Id":"fixture","Version":"4.9.1.80","ServerName":"测试影院"}');}
   else{res.statusCode=404;res.end();}
  });

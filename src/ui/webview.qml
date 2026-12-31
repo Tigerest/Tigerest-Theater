@@ -635,6 +635,10 @@ Window
     readonly property string hasPage: "Boolean(document.scripts.length || document.querySelector('meta[http-equiv=refresh i], iframe, frame'))"
     function rollbackServerSelection(problem) {
       if (!serverSelection) return;
+      // At the start it is the server in use that is opened. Its own card says it then.
+      const plain = function(address) { return String(address).replace(/\/$/, ""); };
+      if (problem && plain(serverSelection.server) === plain(serverSelection.previousAddress))
+        problem += "-here";
       endServerSelection();
       // With error pages disabled, failures before commit leave the chooser
       // document in place. Unlock it rather than going back past it.
@@ -670,7 +674,7 @@ Window
       components.system.serverSelectionFinished.connect(function(server, mode, target, history) {
         if (web.serverSelection) return;
         web.serverSelection = {
-          target: target, started: false, history: history,
+          server: server, target: target, started: false, history: history,
           previousAddress: components.settings.value("main", "userWebClient"),
           previousMode: components.settings.value("main", "serverConnectionMode"),
           previousServers: components.settings.value("main", "knownServers"), remembered: false

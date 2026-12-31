@@ -299,7 +299,8 @@ class WebHost(private val activity: MainActivity, val view: PageView, private va
     private fun rollbackSelection(why: Any = true,errorPage: Boolean = false): Boolean {
         val pending = selection ?: return false
         selection = null
-        problem = why
+        // Chosen once more, it is the server in use that has none: its own card says it.
+        problem = if(why == ServerPage.NONE && ServerAddress.isStartPage(address(pending.target),pending.previousAddress)) ServerPage.NONE_HERE else why
         arrived()
         settings.set("main","userWebClient",pending.previousAddress); settings.set("main","serverConnectionMode",pending.previousMode)
         returnOrigin = if(pending.previousAddress.isBlank()) ASSET_ORIGIN else ServerAddress.origin(pending.previousAddress)
