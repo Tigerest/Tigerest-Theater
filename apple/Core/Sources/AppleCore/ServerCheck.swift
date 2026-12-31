@@ -39,6 +39,7 @@ public enum ServerCheck {
     /// What to say when an address could not be connected to.
     public static func words(_ error: any Error) -> String {
         if let problem = error as? Problem { return problem.text }
+        if error is ServerPage { return ServerPage.words }
         switch (error as? URLError)?.code {
         case .appTransportSecurityRequiresSecureConnection?: return "系统拦截了不加密的 HTTP 连接，请改用 https:// 开头的地址。"
         case .secureConnectionFailed?, .serverCertificateUntrusted?, .serverCertificateHasBadDate?, .serverCertificateHasUnknownRoot?, .serverCertificateNotYetValid?:

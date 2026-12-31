@@ -8,6 +8,10 @@ lifecycle_started=threading.Event()
 # Prefixes that accept connections and never answer: an address that does not
 # respond, like the home network's address away from home (issue #42).
 silent=set()
+# What the web page of a selection- server is from now on: 200 is a page with nothing in it, as servers send
+# that answer their interface only, any other number that error. And how often each was asked for anything.
+pages={'selection-empty':200,'selection-denied':403,'selection-gone':410,'selection-locked':401,'selection-broken':502}
+asked={}
 SEARCH_WORKS=[{'Id':id,'Type':kind,'Name':name,**({'OriginalTitle':original} if original else {})} for id,kind,name,original in [
     ('1','Series','进击的巨人','進撃の巨人'),('2','Movie','进击的巨人 剧场版 前篇',''),('3','Movie','长安三万里',''),
     ('4','Series','長安十二時辰',''),('9','Movie','巨人',''),('17','Series','反叛的鲁路修',''),
@@ -37,19 +41,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
             name=self.path.split('/')[2]
             (silent.add if self.path.startswith('/silence/') else silent.discard)(name)
             data=b'{}';mime='application/json'
+        elif self.path.startswith('/page/'):
+            _,_,name,status=self.path.split('/')
+            if status=='0':pages.pop(name,None)
+            else:pages[name]=int(status)
+            data=b'{}';mime='application/json'
+        elif self.path.startswith('/asked/'):
+            data=str(asked.get(self.path.split('/')[2],0)).encode();mime='text/plain'
         elif self.path.split('/')[1] in silent:
             time.sleep(30);return
         elif self.path == '/selection-hold.png':
             time.sleep(8);data=b'';mime='image/png'
         elif self.path.startswith('/selection-') and self.path.endswith('/System/Info/Public'):
-            server=self.path.split('/')[1]
+            server=self.path.split('/')[1];asked[server]=asked.get(server,0)+1
             data=json.dumps({'Id':server,'Version':'10.11.11',**({'ServerName':'命名夹具'} if server=='selection-named' else {})}).encode();mime='application/json'
         elif self.path.startswith('/selection-') and '/web/index.html' in self.path:
-            if self.path.startswith('/selection-denied/'):
-                self.send_error(403);return
+            server=self.path.split('/')[1];asked[server]=asked.get(server,0)+1;page=pages.get(server)
+            if page not in (None,200):
+                self.send_error(page);return
             if self.path.startswith('/selection-disconnected/'):
                 self.connection.shutdown(2);self.connection.close();return
-            data=(ROOT/'Tests/fixtures/server-selection.html').read_bytes();mime='text/html; charset=utf-8'
+            data=b'' if page==200 else (ROOT/'Tests/fixtures/server-selection.html').read_bytes();mime='text/html; charset=utf-8'
         elif self.path=='/lifecycle/slow/System/Info/Public':
             lifecycle_started.set();time.sleep(3)
             data=json.dumps({'Id':'delayed-fixture','Version':PAGE_VERSION}).encode();mime='application/json'

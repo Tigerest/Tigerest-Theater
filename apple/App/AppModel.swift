@@ -37,12 +37,13 @@ import AppleCore
     private var connectionTask: Task<Void, Never>?
     private var selectionID = UUID()
     private var pendingWeb: WebHost?
-    private var serverSelectionError = false
+    /// For the shared chooser: true when the server just chosen did not open, or the word it has a text of its own for.
+    private var serverSelectionError: JSONValue = .bool(false)
     private func cancelServerSelection() {
         selectionID = UUID(); pendingWeb?.cancelSelection(); pendingWeb = nil
     }
-    func takeServerSelectionError() -> Bool {
-        let result = serverSelectionError; serverSelectionError = false; return result
+    func takeServerSelectionError() -> JSONValue {
+        let result = serverSelectionError; serverSelectionError = .bool(false); return result
     }
     let diagnostics = DiagnosticsLog()
     lazy var updates = UpdateController(model:self)
@@ -120,7 +121,7 @@ import AppleCore
         // It must not invalidate the newer profile's selection in that case.
         try Task.checkCancellation()
         guard ["custom", "tigerest"].contains(mode) else { throw CoreError.invalidSetting }
-        cancelServerSelection(); serverSelectionError = false
+        cancelServerSelection(); serverSelectionError = .bool(false)
         let selection = selectionID, profile = profiles.currentID
         let previous = currentHistoryServer
         var candidate: WebHost?
@@ -151,7 +152,8 @@ import AppleCore
             candidate?.cancelSelection()
             if selection == selectionID {
                 pendingWeb = nil
-                if !Task.isCancelled && !(error is CancellationError) { serverSelectionError = true }
+                if !Task.isCancelled && !(error is CancellationError) { serverSelectionError = error is ServerPage
+                    ? .string(ServerPage.word(chosen: input.trimmingCharacters(in: .whitespacesAndNewlines), inUse: server?.baseURL.absoluteString)) : .bool(true) }
             }
             throw error
         }
@@ -198,8 +200,9 @@ import AppleCore
                 catch {
                     guard !Task.isCancelled else { return }
                     // The page's own selection flow must not see this failure later.
-                    serverSelectionError = false; loading = false
-                    connectionFailed(error, "专属服务器暂时无法连接，请检查网络后重试，也可以先打开离线媒体。", at: Self.dedicated, title: "大河李斯特专属服务器") { [weak self] in self?.open() }
+                    serverSelectionError = .bool(false); loading = false
+                    // It is the server in use: refused today, its page may be there again tomorrow. Only an empty one says more.
+                    connectionFailed(error as? ServerPage == .shut ? URLError(.badServerResponse) : error, "专属服务器暂时无法连接，请检查网络后重试，也可以先打开离线媒体。", at: Self.dedicated, title: "大河李斯特专属服务器") { [weak self] in self?.open() }
                 }
             }
         } else {
@@ -226,7 +229,7 @@ import AppleCore
             do { try await connect(server.baseURL.absoluteString, mode: "custom") }
             catch {
                 guard !Task.isCancelled, !(error is CancellationError), self.server?.origin == server.origin else { return }
-                serverSelectionError = false; loading = false; connectionFailure = ServerCheck.words(error)
+                serverSelectionError = .bool(false); loading = false; connectionFailure = ServerCheck.words(error)
             }
         }
         catch {
@@ -248,7 +251,7 @@ import AppleCore
         return ServerPresets.onLocalSubnet(presets.localIP) ? [presets.local, presets.remote] : [presets.remote]
     }
     private func connectionFailed(_ error: Error, _ text: String, at addresses: [String], title: String, again: @escaping () -> Void) {
-        guard ServerCheck.unreachable(error) else { rounds.stop(); connectionFailure = text; return }
+        guard ServerCheck.unreachable(error) else { rounds.stop(); connectionFailure = error is ServerPage ? ServerPage.words : text; return }
         awaited = title
         rounds.failed(error, ask: { [weak self] in await self?.answers(addresses) ?? .silent },
                       say: { [weak self] in self?.connectionFailure = $0 }, again: again)
@@ -285,7 +288,7 @@ import AppleCore
                 else { try await connect(record.address, mode: record.mode) }
             } catch {
                 // The page's own selection flow must not see this failure later.
-                serverSelectionError = false
+                serverSelectionError = .bool(false)
                 guard !Task.isCancelled else { return }
                 loading = false
                 connectionFailed(error, "\(record.title) 也暂时无法连接，请检查网络后重试，或选择其他服务器。", at: record.mode == "tigerest" ? Self.dedicated : [record.address], title: record.title) { [weak self] in self?.change(to: record) }

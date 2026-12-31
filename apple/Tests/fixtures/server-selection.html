@@ -8,6 +8,7 @@
 <button onclick="inspect()">检查保存地址和会话</button>
 <button onclick="historyCheck()">检查新页历史</button>
 <button onclick="invalidTarget()">检查非法切服目标</button>
+<button onclick="noPage()">检查没有网页的服务器</button>
 <script>
 let api;
 const status=document.querySelector('#status'),kind=location.pathname.split('/')[1];
@@ -30,5 +31,18 @@ async function invalidTarget(){
  const rejected=await api.system.finishServerSelection(location.origin+'/selection-new','custom','https://other.invalid/web/index.html');
  const modes=await api.system.finishServerSelection(location.origin+'/selection-new','invalid',location.origin+'/selection-new/web/index.html');
  status.textContent=!rejected&&!modes?'非法目标和模式已拒绝':'非法切服被接受';
+}
+// What the shared chooser would hear of each: the word it has a text of its own for, or no more than that it failed.
+async function noPage(){
+ const heard=[];
+ const own=location.pathname.split('/')[1].slice('selection-'.length);
+ await fetch('/page/selection-'+own+'/200');
+ for(const kind of ['empty','denied','gone','disconnected','locked','broken',own]){
+  const at=location.origin+'/selection-'+kind;
+  const opened=await api.system.finishServerSelection(at,'custom',at+'/web/index.html');
+  heard.push(kind+' '+opened+' '+await api.system.takeServerSelectionError()+' '+await api.system.takeServerSelectionError());
+ }
+ await fetch('/page/selection-'+own+'/0');
+ status.textContent='没有网页的服务器 '+heard.join('；');
 }
 </script>
