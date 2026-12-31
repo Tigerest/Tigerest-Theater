@@ -45,7 +45,7 @@ FocusScope {
             week.deal(again ? FlowRepeater.Reorder : FlowRepeater.Quiet);
             const unfolds = again && week.open_ && week.open_ !== had;
             cards.show(week.outside.map(at => Object.assign({key: week.keyOf(week.entries[at]), at: at}, week.entries[at])), unfolds ? FlowRepeater.Enter : again ? FlowRepeater.Reorder : FlowRepeater.Quiet);
-            if (unfolds) Qt.callLater(() => { if (week && week.open_) area.reveal(folds.y, folds.height + 12 + Math.min(shelf.room, 2.4 * week.cardHeight), 10, 0) });
+            if (unfolds) { shelf.due = true; Qt.callLater(() => { if (week) shelf.show() }) }
             week.tick();
             if (!again) week.begin();
         }
@@ -267,13 +267,15 @@ FocusScope {
         id: frame
         y: head.y + head.height; width: week.width; height: week.height - y
         clip: week.sliding
+        // How far what has no day has come up to the names of the days: they are not its days, and give way.
+        readonly property real past: folds.visible ? Math.max(0, Math.min(1, (area.contentY - Math.max(0, folds.y - 40)) / 40)) : 0
         // Today has a ground of its own, from its name down.
         Rectangle {
             id: light
             visible: week.today >= 0 && week.inView(week.today)
             x: week.onDot(track.x + week.today * week.step) - 7; y: 0; width: week.columnWidth + 14
             height: Math.min(parent.height + 20, folds.visible ? Math.max(50, 50 + folds.y - 12 - area.contentY) : Infinity)       // it ends above what has no day
-            opacity: week.part(week.today * 55, 500)
+            opacity: week.part(week.today * 55, 500) * (1 - frame.past)
             radius: 14
             gradient: Gradient { GradientStop { position: 0; color: Theme.fade(Theme.accent, .13) } GradientStop { position: .5; color: Theme.fade(Theme.accent, .05) } GradientStop { position: 1; color: Theme.fade(Theme.accent, .02) } }
         }
@@ -281,6 +283,7 @@ FocusScope {
             id: track
             x: week.edge - week.offset * week.step
             width: 7 * week.step; height: 50; z: 3
+            visible: opacity > 0; opacity: 1 - frame.past
             Repeater {
                 model: 7
                 Item {
@@ -299,6 +302,14 @@ FocusScope {
                     Rectangle { y: 45; width: parent.width; height: name.on ? 2 : 1; radius: 1; color: name.on ? Theme.accent : "#1fffffff" }
                 }
             }
+        }
+        // In their place whose works these are, and the way to fold them again.
+        Fold {
+            objectName: "schedule-fold-top"
+            modelData: week.open_; index: 0
+            x: week.edge; y: 9; z: 3
+            visible: about !== null && opacity > 0; opacity: Math.max(0, Math.min(1, (area.contentY - folds.y) / 32))
+            focusPolicy: Qt.NoFocus; activeFocusOnTab: false
         }
         ScrollArea {
             id: area
@@ -414,6 +425,11 @@ FocusScope {
                     x: week.edge; y: folds.y + folds.height + 12; width: parent.width - x; height: room
                     visible: height > 0
                     transform: Translate { y: area.nudge }
+                    // The area scrolls no farther than its content reaches: once the shelf has grown to what is to be seen.
+                    property bool due: false
+                    readonly property real seen: Math.min(room, 2.4 * week.cardHeight)
+                    function show() { if (!due || height < seen) return; due = false; if (week.open_) area.reveal(folds.y, folds.height + 12 + seen, 10, 0) }
+                    onHeightChanged: show()
                     Behavior on height { enabled: week.settled && shelf.room === 0; NumberAnimation { duration: Theme.time(240, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } } }
                     FlowRepeater {
                         id: cards

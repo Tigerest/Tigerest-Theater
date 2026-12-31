@@ -242,7 +242,7 @@ internal class SlotCell(ink: Ink, private val wide: Int) : PlainCell(ink) {
 
 /** 「已播完 37 部」: a press puts its works under it, another takes them away. */
 internal class FoldCell(ink: Ink) : PlainCell(ink) {
-    private var title = ""; private var count = ""; private var open = false
+    private val mark = android.graphics.Path(); private var title = ""; private var count = ""; private var open = false
     fun show(title: String, count: Int, open: Boolean) {
         this.title = title; this.count = "$count 部"; this.open = open
         contentDescription = "$title，$count 部，" + if (open) "已展开" else "已收起"; invalidate()
@@ -251,7 +251,9 @@ internal class FoldCell(ink: Ink) : PlainCell(ink) {
         if (!isFocused) ink.box(canvas, 0f, 0f, width.toFloat(), height.toFloat(), 6, if (open) mix(Look.GROUND, Look.accent, .16f) else Look.SURFACE)
         ground(canvas); val top = (height - ink.slot.line) / 2; val low = top + ink.slot.line - ink.note.line - ink.px(.5)
         val x = canvas.write(title, ink.px(10).toFloat(), top, ink.slot, on(if (open) Look.accent else Look.TEXT)); canvas.write(count, x + ink.px(6), low, ink.note, on(Look.MUTED))
-        val mark = if (open) "▴" else "▾"; canvas.write(mark, width - ink.px(9) - ink.row.measureText(mark), (height - ink.row.line) / 2, ink.row, on(Look.MUTED))
+        val right = width - ink.px(10).toFloat(); val wide = ink.px(9).toFloat(); val half = ink.px(5) / 2f * if (open) -1 else 1; val middle = height / 2f
+        mark.rewind(); mark.moveTo(right - wide, middle - half); mark.lineTo(right, middle - half); mark.lineTo(right - wide / 2, middle + half); mark.close()
+        ink.fill.color = on(Look.MUTED); canvas.drawPath(mark, ink.fill)
     }
 }
 

@@ -56,6 +56,7 @@ internal class AnimeScheduleScreen(host: Host, private val wall: AnimeWall) : Sc
         head = WeekHead(ink, wide, gap)
         table = WeekAdapter(ink, wide, gap, model.images, column, wall::imageUrl, ::focused, ::pressed, ::step) { bare = true; info.show(null as AnimeScheduleEntry?) }
         grid = PartList(context, dp(62)).apply { setPadding(dp(Look.EDGE_X), dp(4), dp(Look.EDGE_X), dp(10)); setItemViewCacheSize(4); recycledViewPool.setMaxRecycledViews(WeekAdapter.WORKS, 10); adapter = table; visible(false) }
+        grid.addOnScrollListener(object : RecyclerView.OnScrollListener() { override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) = heading() })
         instead = Instead(context, scope); info = InfoBar(ink)
         val body = context.column {
             addView(head, linear(MATCH, dp(28)).apply { setMargins(dp(Look.EDGE_X), 0, dp(Look.EDGE_X), 0) })
@@ -102,6 +103,12 @@ internal class AnimeScheduleScreen(host: Host, private val wall: AnimeWall) : Sc
         else -> null
     }
     private fun onFold() = grid.findFocus() is FoldCell
+    /** The names of the days are not those of what has no day: when it comes up to them, its own name takes their place. */
+    private fun heading() {
+        val shelf = table.shelf; val line = shelf?.let { grid.findViewHolderForAdapterPosition(it)?.itemView }
+        val first = grid.getChildAt(0)?.let(grid::getChildAdapterPosition) ?: 0
+        head.past(when { shelf == null || table.lines == 0 -> 0f; line != null -> 1 - line.top / dp(40).toFloat(); else -> if (first > shelf) 1f else 0f }, table.heading)
+    }
     /** A step inside the week. null leaves it to the list: to the line above or below, in the same column. */
     private fun step(line: Int, from: Int, direction: Int): View? {
         val days = shown?.days ?: return null; val here = grid.findFocus()
@@ -154,9 +161,14 @@ internal class AnimeScheduleScreen(host: Host, private val wall: AnimeWall) : Sc
 
 /** The names of the days over their columns. */
 private class WeekHead(private val ink: Ink, private val wide: Int, private val gap: Int) : View(ink.context) {
-    private val name = ink.paint(13, bold = true); private var days: List<AnimeScheduleDay> = emptyList()
+    private val name = ink.paint(13, bold = true); private var days: List<AnimeScheduleDay> = emptyList(); private var instead: String? = null
+    /** [share] of the way from the days to [title]: one goes, then the other comes. */
+    fun past(share: Float, title: String?) {
+        val at = if (title == null) 0f else share.coerceIn(0f, 1f); val now = title.takeIf { at > .5f }; alpha = abs(1 - 2 * at)
+        if (now != instead) { instead = now; invalidate() }
+    }
     fun show(days: List<AnimeScheduleDay>) { this.days = days; contentDescription = days.firstOrNull { it.today }?.let { "今天${it.title} ${it.date}" }; invalidate() }
-    override fun onDraw(canvas: Canvas) = days.forEachIndexed { at, day ->
+    override fun onDraw(canvas: Canvas) = instead?.let { canvas.write(it, ink.px(6).toFloat(), ink.px(5).toFloat(), name, Look.accent); Unit } ?: days.forEachIndexed { at, day ->
         val left = at * (wide + gap).toFloat(); val foot = height - ink.px(if (day.today) 2 else 1).toFloat(); val top = ink.px(5).toFloat(); val low = top + name.line - ink.note.line - ink.px(.5)
         if (day.today) ink.box(canvas, left - gap / 2f, 0f, left + wide + gap / 2f, height.toFloat(), 0, mix(Look.GROUND, Look.accent, .09f))
         var x = canvas.write(day.title, left + ink.px(6), top, name, if (day.today) Look.accent else if (day.past) Look.MUTED else Look.TEXT)
@@ -177,6 +189,7 @@ private class WeekAdapter(
     /** The title of the one that is unfolded; it stays chosen while the week has nothing of the kind. */
     private var open = ""
     val unfolded get() = folds.indexOfFirst { it.title == open }
+    val heading get() = folds.getOrNull(unfolded)?.let { "${it.title} ${it.entries.size} 部" }
     private var all: List<Line> = emptyList(); private var today = -1
     /** How many lines the week itself has. */
     var lines = 0; private set
