@@ -18,6 +18,14 @@ button,input,select { touch-action:manipulation; }
 .tgw .tw-canvas, .tgw [data-sc], .tgw img { -webkit-touch-callout:none; }
 .tgw img { -webkit-user-drag:none; }
 .tgw .tw-canvas, .tgw [data-sc] { -webkit-user-select:none; user-select:none; }
+/* The two buttons under the schedule's days are as high on an iPad as the wall makes them on a phone: a finger
+   presses them there too. An iPad on its side is low, and the works behind the open button (38vh) left the days
+   not two works high: they take less there, and scroll by themselves as before. A phone on its side has no room
+   for them and the info strip: half of them lay under it. The strip makes way while a button is open; a tap on a
+   work opens it with or without. */
+.tgw .sc-folds .sc-fold { height:36px; border-radius:18px; font-size:13px; }
+@media (min-width:700px) and (max-height:860px) { .tgw .sc-beside .sc-shelf { max-height:29vh; } }
+@media (max-height:500px) { .tgw .sc:has(.sc-shelf) ~ .tw-strip { display:none; } }
 
 /* Blur in CSS pixels at full resolution, without magnifying a thumbnail. */
 html { --tigerest-motion-blur: 5px; }
