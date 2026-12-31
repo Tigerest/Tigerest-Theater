@@ -388,8 +388,11 @@ final class WebHostTests: XCTestCase {
         let address = app.textFields["服务器地址"]; address.tap(); address.typeText(base + "selection-old")
         app.buttons["连接服务器"].tap()
         XCTAssertTrue(app.staticTexts["事务页面 selection-old 就绪"].waitForExistence(timeout: 15))
-        app.webViews.buttons["设置专属启动测试"].tap()
-        XCTAssertTrue(app.staticTexts["专属启动设置就绪"].waitForExistence(timeout: 5))
+        app.webViews.buttons["切换服务器"].tap()
+        XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 5)); Thread.sleep(forTimeInterval: 0.8)
+        app.buttons["连接大河李斯特专属 EMBY 服务器"].tap()
+        XCTAssertTrue(app.staticTexts["事务页面 selection-delayed 就绪"].waitForExistence(timeout: 25))
+        Thread.sleep(forTimeInterval: 0.8) // The sheet is on its way out.
         app.webViews.buttons["切换服务器"].tap()
         XCTAssertTrue(app.buttons["管理配置档"].waitForExistence(timeout: 5)); Thread.sleep(forTimeInterval: 0.8)
         app.buttons["管理配置档"].tap()
@@ -400,6 +403,41 @@ final class WebHostTests: XCTestCase {
         XCTAssertTrue(app.buttons["默认配置"].waitForExistence(timeout: 5)); Thread.sleep(forTimeInterval: 0.8)
         app.buttons["默认配置"].tap()
         XCTAssertTrue(app.staticTexts["事务页面 selection-delayed 就绪"].waitForExistence(timeout: 25), "Dismissing the old profile chooser must not cancel the selected profile's dedicated startup")
+    }
+
+    /// The dedicated server is opened anew at every start. An empty page is told of as with any other server; one
+    /// refused at the start may be there again, and chosen in the list it is a server without a page.
+    @MainActor func testTheDedicatedServerWithoutAPageSaysSo() throws {
+        guard ProcessInfo.processInfo.environment["TIGEREST_TEST_PRESET_URL"] != nil else {
+            throw XCTSkip("Build the isolated validation app with a fixture-only server_defaults.json")
+        }
+        continueAfterFailure = false
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        func page(_ status: Int) { let done = expectation(description: "page"); URLSession.shared.dataTask(with: URL(string: base + "page/selection-delayed/\(status)")!) { _, _, _ in done.fulfill() }.resume(); wait(for: [done], timeout: 5) }
+        page(0); defer { page(0) }
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let address = app.textFields["服务器地址"]; XCTAssertTrue(address.waitForExistence(timeout: 5)); address.tap(); address.typeText(base + "selection-old")
+        tapOnceStill(app.buttons["连接服务器"])
+        XCTAssertTrue(app.staticTexts["事务页面 selection-old 就绪"].waitForExistence(timeout: 15))
+        app.webViews.buttons["切换服务器"].tap()
+        XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 5)); Thread.sleep(forTimeInterval: 0.8)
+        app.buttons["连接大河李斯特专属 EMBY 服务器"].tap()
+        XCTAssertTrue(app.staticTexts["事务页面 selection-delayed 就绪"].waitForExistence(timeout: 25))
+        Thread.sleep(forTimeInterval: 0.8) // The sheet is on its way out.
+        page(200)
+        app.terminate(); app.launchArguments.append("--ui-testing-keep-profile"); app.launch()
+        let failure = app.staticTexts["connection.failure"]
+        XCTAssertTrue(failure.waitForExistence(timeout: 20), app.debugDescription); XCTAssertEqual(failure.label, noPage)
+        page(403); app.buttons["重试"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '专属服务器暂时无法连接'")).firstMatch.waitForExistence(timeout: 15), app.debugDescription)
+        app.buttons["选择服务器"].tap()
+        XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 5)); Thread.sleep(forTimeInterval: 0.8)
+        app.buttons["连接大河李斯特专属 EMBY 服务器"].tap()
+        XCTAssertTrue(app.staticTexts["连接错误"].waitForExistence(timeout: 15)); XCTAssertEqual(app.staticTexts["连接错误"].label, noPage)
+        app.buttons["取消"].tap()
+        page(0); app.buttons["重试"].tap()
+        XCTAssertTrue(app.staticTexts["事务页面 selection-delayed 就绪"].waitForExistence(timeout: 25))
     }
 
     @MainActor func testSPAPageHideAndRealDocumentReplacementKeepBridgeLifecycleCorrect() {
