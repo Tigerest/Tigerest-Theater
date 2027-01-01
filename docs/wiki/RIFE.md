@@ -6,40 +6,40 @@ RIFE 在原视频帧之间生成中间帧，提高运动画面的输出帧率。
 
 | 平台 | 组件 | 支持输入 |
 | --- | --- | --- |
-| Windows x64，受支持的 NVIDIA GPU | NVIDIA 1.0.0 可选扩展，TensorRT | 最高逐行 4K / 60 fps，SDR、HDR10 与 HLG（HDR 3.3.5 起） |
-| Windows x64，支持 Vulkan 的显卡（NVIDIA、AMD、核显） | rife.cpp 可选扩展，Vulkan，见[下文](#rifecpp-扩展windows支持-vulkan-的显卡) | 同上 |
+| Windows x64，支持 Vulkan 的显卡（NVIDIA、AMD、Intel） | 默认用 [rife.cpp](#rifecpp-扩展windows支持-vulkan-的显卡)，受支持的 NVIDIA 显卡另有 TensorRT 备用 | 最高逐行 4K / 60 fps，SDR、HDR10 与 HLG（HDR 3.3.5 起） |
 | Windows x64，RTX 40／50 系（NVIDIA VFG，3.0.0 起） | 安装包自带的 NVIDIA 运行库和 VapourSynth，不需要 RIFE 扩展（3.1.0 起） | 逐行、恒定帧率的 SDR、HDR10 与 HLG（HDR 3.3.5 起），见[下文](#nvidia-vfg-帧生成windows-300-起) |
 | Apple Silicon Mac | 包内模型与插件，Core ML / Metal | 最高逐行 1080p / 30 fps、恒定帧率，SDR、HDR10 与 HLG（HDR 3.3.5 起） |
 | iPad | 包内原生滤镜，Core ML / Metal | 1920×1080、BT.709 SDR（8 位或 10 位）、23–30 fps，固定两倍 |
 | Mac、iPhone／iPad、Apple TV（系统原生补帧，3.0.0 起） | 系统自带的 VideoToolbox 帧处理器 | 逐行 1080p 以内、30 fps 以内的 SDR；Mac 的「画质优先」也补 HDR10 与 HLG（3.3.5 起），见[下文](#系统原生补帧maciphoneipadapple-tv-300-起) |
 | Android | 当前不提供 | 使用正常播放 |
 
-以上是格式门槛，不是所有设备都能实时达到的性能承诺。Windows 不自动缩小推理分辨率；3.5.1 起 4K 视频默认不补帧，见 [4K 视频](#4k-视频windows-351-起)。HDR10 和 HLG 从 3.3.5 起在 HDR 信号上直接补帧，不转成 SDR，色彩空间、母版亮度和 MaxCLL／MaxFALL 原样交给显示；判断镜头切换时按同一画面在 SDR 下的样子算（HDR 参考白 203 nits），和 SDR 片源切得一样多。杜比视界视频保持原帧播放，画面上会写明原因。以上 Windows 和 Mac 都一样。iPad 的 HDR，以及 Mac 和 iPad 的 4K、变帧率及色彩信息不完整的视频保持原帧播放。
+以上是格式门槛，不是所有设备都能实时达到的性能承诺。Windows 从 3.5.1 起 4K 视频默认不补帧，见 [4K 视频](#4k-视频windows-351-起)。HDR10 和 HLG 从 3.3.5 起在 HDR 信号上直接补帧，不转成 SDR，色彩空间、母版亮度和 MaxCLL／MaxFALL 原样交给显示；判断镜头切换时按同一画面在 SDR 下的样子算（HDR 参考白 203 nits），和 SDR 片源切得一样多。杜比视界视频保持原帧播放，画面上会写明原因。以上 Windows 和 Mac 都一样。iPad 的 HDR，以及 Mac 和 iPad 的 4K、变帧率及色彩信息不完整的视频保持原帧播放。
 
-Windows Intel／AMD 显卡不能使用 NVIDIA 扩展，补帧用 rife.cpp 扩展。Mac 使用自己的内置方案，不安装 Windows ZIP。
+Mac 使用自己的内置方案，不安装 Windows ZIP。
 
 ## Windows 在线安装
 
-1. 打开「设置 → 视频」。
-2. 找到「NVIDIA RIFE 扩展」，点击「下载扩展」。
-3. 客户端自动选显卡适配包；无法确定或没有匹配小包时使用完整兼容包。
-4. 等待下载、核验和安装。页面显示下载大小、状态和具体错误。
-5. 看到「请完全退出并重启客户端」后退出程序，包括托盘，再重新启动。
-6. 回到「视频」，开启「AI 补帧（RIFE）」，选择模型和目标帧率，然后重新打开视频。2.9.4 起不再需要选择 MPV 配置模式；mpv.conf 里与 RIFE 冲突的改帧率滤镜和 `interpolation=yes` 会在开启时自动暂停，关闭后恢复。
+1. 打开「设置 → 视频」，在「RIFE 补帧引擎」下查看下载大小，点击「下载扩展」。所有显卡默认选用「rife.cpp（推荐，速度更快）」。
+2. 客户端先下载 rife.cpp（约 12 MB），装好就能用。检测到 NVIDIA 驱动时，接着下载适合这张显卡的 TensorRT 扩展备用。已经安装的 TensorRT 会保留，在 rife.cpp 装好之前照常补帧，正在播放的影片不切换。
+3. 开启「AI 补帧（RIFE）」，选好目标帧率，重新打开视频。想固定使用 TensorRT 时，选「TensorRT（NVIDIA，备用）」。客户端会记住选择，直到你手动改回。
 
-架构适配包约 724–1040 MiB，完整兼容包约 2 GiB。下载临时文件、展开内容和引擎缓存都占空间，建议准备 10 GB 以上可用空间。扩展已带所需模型与私有运行库，无需另装 SVP、Python 或 CUDA Toolkit。
+rife.cpp 加载失败、画面校验未通过、播放中出错或只能使用处理器时，客户端会自动改用 TensorRT。播放中切换时，声音继续播放，准备好前先显示原帧。未安装 TensorRT 或显卡不支持时，这部影片按原帧率播放。设置里会保留本次切换的原因。
+
+下一部影片会再试 rife.cpp。同一版本和显卡驱动下连续失败两次，之后直接使用 TensorRT，更新 rife.cpp 或显卡驱动后再试。移除 TensorRT 后，rife.cpp 出错时将无法切换到备用引擎。
+
+TensorRT 架构适配包约 724–1040 MiB，完整兼容包约 2 GiB。下载临时文件、展开内容和引擎缓存都占空间，建议准备 10 GB 以上可用空间。扩展已带所需模型与私有运行库，无需另装 SVP、Python 或 CUDA Toolkit。
 
 下载来自 GitHub，先经下载加速镜像 gh-proxy.com，失败时依次换用 ghproxy.net 和 GitHub 原址；文件按客户端内置的 SHA-256 核验，镜像只负责传输。都不通时可用下面的离线导入；正在处理时按钮暂时禁用，可用「取消操作」停止。
 
 ## Windows 离线导入
 
-1. 在能下载的设备上取得原始扩展 ZIP：显卡架构适配包见 [v2.3.3 发行页](https://github.com/Tigerest/Tigerest-Theater/releases/tag/v2.3.3)；不确定时可选[完整 NVIDIA 1.0.0 包](https://github.com/Tigerest/Tigerest-Theater/releases/download/v2.2.0/Tigerest-RIFE-NVIDIA-1.0.0.zip)。
+1. 下载 [rife.cpp 0.2.3](https://github.com/playeriv65/rife.cpp/releases/download/v0.2.3/rife.cpp-0.2.3-mpv-windows-x64.zip)。装有 NVIDIA 驱动的电脑还要下载 TensorRT 扩展，显卡架构适配包见 [v2.3.3 发行页](https://github.com/Tigerest/Tigerest-Theater/releases/tag/v2.3.3)；不确定时可选[完整 NVIDIA 1.0.0 包](https://github.com/Tigerest/Tigerest-Theater/releases/download/v2.2.0/Tigerest-RIFE-NVIDIA-1.0.0.zip)。
 2. 把完整 ZIP 复制到这台电脑，不需要解压，也不需要放到程序目录。
-3. 在「视频 → NVIDIA RIFE 扩展」点击「导入离线包」，选中 ZIP。
-4. 等待校验和安装；完成后完全退出并重启。
+3. 在「视频 → RIFE 补帧引擎」点击「导入离线包」，选中 ZIP。
+4. 先导入 rife.cpp，再导入 TensorRT。更新已加载的扩展时，按提示完全退出并重启客户端。
 5. 回到「视频」开启补帧，重新打开视频。
 
-扩展名形如 `Tigerest-RIFE-NVIDIA-sm89-1.0.0.zip`，完整包为 `Tigerest-RIFE-NVIDIA-1.0.0.zip`。它们与 `TigerestTheater-版本-x64.zip` 客户端便携包不同。
+TensorRT 扩展名形如 `Tigerest-RIFE-NVIDIA-sm89-1.0.0.zip`，完整包为 `Tigerest-RIFE-NVIDIA-1.0.0.zip`。它们与 `TigerestTheater-版本-x64.zip` 客户端便携包不同。
 
 客户端检查哈希、清单、版本和运行库兼容性。自行修改或重新压缩的 ZIP 不会作为正式扩展接受。完整 1.0.0 包 SHA-256：
 
@@ -51,7 +51,7 @@ f7a7958b119b94b374df916b39ef36e9ed34f6df15eac4fb40153d30b2aab694
 
 ## 选择模型与目标
 
-Windows 提供 4.25 lite、4.25、4.25 heavy：
+Windows 的 TensorRT 扩展提供 4.25 lite、4.25、4.25 heavy：
 
 - lite 运算较轻，可从它和较低目标开始。
 - 4.25 用于日常均衡比较。
@@ -82,9 +82,9 @@ Windows 提供 4.25 lite、4.25、4.25 heavy：
 
 转码播放按转码后的尺寸算。Mac、iPhone／iPad 和 Apple TV 的补帧本来就只处理 1080p 以内的视频，没有这个开关。
 
-## 第一次准备引擎
+## 第一次准备 TensorRT 引擎
 
-第一次使用某个模型和输入尺寸时需要准备引擎。Windows 播放会暂时暂停，画面显示阶段、估算进度和已用时间；这可能持续数分钟。
+第一次使用某个模型和输入尺寸时需要准备引擎。开播时选择 TensorRT 会暂时暂停，画面显示阶段、估算进度和已用时间；这可能持续数分钟。
 
 完成后开始当前视频，用户主动暂停时不会强制播放。以后可以复用通过校验的缓存。进度是估算值，不是固定剩余时间；更换模型、尺寸、显卡或运行环境可能需要重新准备。
 
@@ -106,14 +106,11 @@ Windows 提供 4.25 lite、4.25、4.25 heavy：
 
 [rife.cpp](https://github.com/playeriv65/rife.cpp) 用 Vulkan 运行 RIFE，不需要 NVIDIA 显卡。扩展约 12 MB，跑在安装包自带的 VapourSynth 上，Apache 2.0 许可，许可文件在扩展包里。客户端下载扩展时依次尝试 GitHub 加速站和 GitHub 发行页，均失败后才从 [rife.cpp 官网](https://rifecpp.playeriv65.com/) 下载。
 
-1. 在「设置 → 视频」的 RIFE 扩展里，补帧引擎选「所有显卡（rife.cpp，Vulkan）」。没有找到 NVIDIA 驱动时默认就是它。
-2. 点击「下载扩展」，或用「导入离线包」选中 [rife.cpp-0.2.3-mpv-windows-x64.zip](https://github.com/playeriv65/rife.cpp/releases/download/v0.2.3/rife.cpp-0.2.3-mpv-windows-x64.zip)。
-3. 完全退出并重启客户端，开启「AI 补帧（RIFE）」，设好「RIFE 目标帧率」，重新打开视频。
+用 VapourSynth 把 24 fps 补到 60 fps，按生成一帧的平均耗时计算，rife.cpp 比 TensorRT [1080p 约快 9 倍，4K 约快 30 倍（Quadro RTX 6000，Linux）](https://github.com/playeriv65/rife.cpp/blob/main/docs/numbers.md)。
 
 - **模型：** 自带一个由 4.25 lite 微调的模型，不看「RIFE 模型」这一项。模型有几个速度档，按显卡实际速度选最好的一档；最快的一档也来不及时少补几帧，声音和画面保持同步。
 - **第一次播放：** 显卡驱动要先编译着色器，这段时间先放原帧，编译好后自动开始补帧。以后直接使用缓存。
 - **核对速度：** 专业模式（`F2`）的「补帧」页显示正在用的档位、每张新画面的耗时（P95）和每秒生成的帧数。
-- **换引擎：** 同一时间只有一个扩展生效，下载或导入另一个就切换过去，重启后生效。设置里会列出各个扩展占用的空间，可以移除不再使用的扩展。
 
 ## NVIDIA VFG 帧生成（Windows 3.0.0 起）
 

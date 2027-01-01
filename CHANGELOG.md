@@ -1,5 +1,9 @@
 # 更新记录
 
+## 尚未发布
+
+- **AI 补帧（Windows）：** 默认使用 rife.cpp，支持 NVIDIA、AMD 和 Intel 显卡。检测到 NVIDIA 驱动时，客户端还会下载 TensorRT 备用。rife.cpp 无法补帧时自动切换，设置里可以查看原因，也可以指定使用 TensorRT。
+
 ## v3.5.1 — 2027-01-01
 
 | 平台 | 安装包 | 系统要求 |
