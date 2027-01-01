@@ -98,7 +98,11 @@ QString displayDriverVersions(){
     QStringList versions;
     for(const auto& key:adapters.childGroups()){
         const auto version=adapters.value(key+"/DriverVersion").toString();
-        if(!version.isEmpty())versions<<adapters.value(key+"/MatchingDeviceId").toString()+"="+version;
+        // DEVPKEY_Device_MatchingDeviceId identifies the matching hardware or
+        // compatible ID. PCI IDs use the PCI bus prefix (Microsoft Learn:
+        // https://learn.microsoft.com/windows-hardware/drivers/install/identifiers-for-pci-devices).
+        const auto id=adapters.value(key+"/MatchingDeviceId").toString();
+        if(!version.isEmpty()&&id.startsWith("PCI\\",Qt::CaseInsensitive))versions<<id+"="+version;
     }
     versions.sort();
     return versions.join('|');

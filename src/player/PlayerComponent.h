@@ -72,6 +72,7 @@ public:
   // Both arguments originate in native startup code, never WebChannel.
   void initializeWindowsRife(const QString& extensionRoot,const QJsonObject& catalog);
   Q_INVOKABLE QVariantMap rifeExtensionStatus() const;
+  Q_INVOKABLE bool retryRifeCpp();
   Q_INVOKABLE bool downloadRifeExtension(const QString& packageId);
   Q_INVOKABLE bool importRifeExtension();
   Q_INVOKABLE void cancelRifeExtensionOperation();
@@ -553,6 +554,8 @@ private:
   // Ends the startup gate, activating the installed copy before mpv exists.
   void finishWindowsRifeStartup();
   void configureInstalledRife();
+  void updateRifeEnginePreference(bool failedTensorRT);
+  void clearRifeFailures();
   struct WindowsRecoveryLoad {
     QVariantList command,httpHeaders;
     QVariant audioStream,subtitleStream;

@@ -30,6 +30,10 @@ void RifePlaybackCoordinator::setEnginePreference(bool tensorRT,const QString& k
     if(!identity.isEmpty()&&settings.value("identity").toString()!=identity)settings.clear();
     failures=identity.isEmpty()?0:settings.value("failures").toInt();
 }
+void RifePlaybackCoordinator::clearFailures(){
+    failures=0;loadFailed=false;
+    if(!history.isEmpty())QSettings(history,QSettings::IniFormat).clear();
+}
 void RifePlaybackCoordinator::remember(int count){
     if(history.isEmpty()||identity.isEmpty()||count==failures)return;
     failures=count;
@@ -41,15 +45,14 @@ void RifePlaybackCoordinator::beginItem(bool enabled,bool systemConfig,double sp
     cancelPreparation();++serial;inItem=true;sourceSeen=false;cacheHit=false;source={};error.clear();
     QString failure;
     if(enabled&&!systemConfig&&!explicitTensorRT){
-        if(recovery)failure=QStringLiteral("rife.cpp 运行失败");
-        else if(failures>=2)failure=QStringLiteral("rife.cpp 连续两次失败，更新扩展或显卡驱动后将重试");
-        else if(loadFailed){failure=QStringLiteral("rife.cpp 加载失败");remember(failures+1);}
+        if(recovery)failure=QStringLiteral("filter-error");
+        else if(rifeCppStopped())failure=QStringLiteral("repeated-failure");
+        else if(loadFailed){failure=QStringLiteral("filter-error");remember(failures+1);}
     }
     controller.stop();
     const auto paths=selectEngine(!failure.isEmpty());
-    controller.setRuntimePaths(paths);controller.beginItem(enabled,systemConfig);
+    controller.setRuntimePaths(paths);controller.beginItem(enabled,systemConfig,failure);
     onPlaybackSpeed(speed);
-    if(!failure.isEmpty())controller.setFallbackNotice(failure+(paths.available?QStringLiteral("，改用 TensorRT"):QStringLiteral("，TensorRT 不可用")));
 }
 RuntimePaths RifePlaybackCoordinator::selectEngine(bool failed){
     auto paths=runtime.pathsFor({},explicitTensorRT||failed?Backend::TensorRT:Backend::RifeCpp);

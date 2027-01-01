@@ -210,7 +210,7 @@ int main(int argc,char**argv) {
         counters.write(R"({"new_frames": false, "error": "device lost"})");counters.close();
         vulkanController.poll(1000,false);
         assert(vulkanController.state()==State::DisabledForCurrentItem&&!vulkanController.ownsFilter());
-        assert(vulkanController.status().contains("补帧已停止")&&vulkan.notices==1);
+        assert(vulkanController.status()=="rife.cpp 画面校验或补帧失败，按原帧率播放"&&vulkan.notices==1);
         vulkanController.beginItem(true,false);vulkanController.onFormatChanged(film);
         vulkanController.poll(1500,false);
         assert(vulkanController.ownsFilter()); // the previous item's error does not apply
@@ -218,9 +218,9 @@ int main(int argc,char**argv) {
         counters.write(R"({"new_frames": true, "processor": true, "frames": 1})");counters.close();
         vulkanController.poll(2000,false);
         assert(vulkanController.state()==State::DisabledForCurrentItem&&!vulkanController.ownsFilter());
-        assert(vulkanController.status().contains("处理器")&&vulkan.notices==2);
+        assert(vulkanController.status()=="rife.cpp 只能使用处理器补帧，按原帧率播放"&&vulkan.notices==2);
         vulkan.failAdd=true;vulkanController.beginItem(true,false);vulkanController.onFormatChanged(film);
-        assert(vulkanController.status().contains("显卡")&&vulkanController.status().contains("处理器"));
+        assert(vulkanController.status()=="rife.cpp 加载或运行失败，按原帧率播放");
         vulkanPaths.factor=2.25;vulkanController.stop();assert(!vulkanController.setRuntimePaths(vulkanPaths));
     }
     auto windowsPaths=paths;windowsPaths.backend=Backend::TensorRT;windowsPaths.engine="prepared.engine";

@@ -30,7 +30,7 @@ public:
     FrameInterpolationController(MpvAccess access,RuntimePaths paths);
     ~FrameInterpolationController();
     bool setRuntimePaths(RuntimePaths paths);
-    void beginItem(bool enabled,bool systemConfig);
+    void beginItem(bool enabled,bool systemConfig,const QString& rifeCppFailure={});
     void onFormatChanged(const SourceInfo& source);
     void onSeek();
     void onPlaybackSpeed(double speed);
@@ -54,7 +54,7 @@ public:
     uint64_t generation()const{return serial;}
     QString status()const;
     std::function<RuntimePaths()> fallbackEngine;
-    void setFallbackNotice(const QString& notice);
+    void setTensorRTDownloadAvailable(bool available){tensorRTDownloadAvailable=available;}
     QVariantMap diagnostics()const;
     bool ownsDecoding()const{return hwdecOwned;}
     bool ownsFilter()const{return filterOwned;}
@@ -73,7 +73,7 @@ private:
     void requestClock(ClockStep step,const QString& value={});
     void failClock();
     void restoreVideoSync(bool asynchronous=false);
-    QString engineFailure()const;
+    bool tensorRTDownloadAvailable=false;
     void detachFilter();
     void detach();
     void disable(const QString& reason,bool bypass=false);

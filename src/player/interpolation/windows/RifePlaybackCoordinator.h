@@ -10,8 +10,11 @@ public:
                             ValidateRuntime validate={},QObject* parent=nullptr);
     ~RifePlaybackCoordinator() override;
     void setEnginePreference(bool tensorRT,const QString& identity,const QString& history,bool loadFailed);
+    void setTensorRTDownloadAvailable(bool available){controller.setTensorRTDownloadAvailable(available);}
     void beginItem(bool enabled,bool systemConfig,double speed,bool recovery=false);
     bool failedAtEnd();
+    bool rifeCppStopped()const{return failures>=2;}
+    void clearFailures();
     bool rifeCppFailed()const{
         return loadFailed||(failures>0&&(!inItem||backend!=Backend::RifeCpp));
     }

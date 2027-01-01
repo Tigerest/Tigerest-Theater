@@ -1,4 +1,5 @@
 #include "PlayerComponent.h"
+#include <QSettings>
 #include <QString>
 #include <Qt>
 #include <QDir>
@@ -297,6 +298,7 @@ void PlayerComponent::initializeWindowsRife(const QString& extensionRoot,const Q
   if(m_rifeExtension||m_mpv)return;
   m_windowsRifeStartupPending=true;
   m_rifeExtension=std::make_unique<rife::RifeExtensionManager>(extensionRoot,catalog,Version::GetCanonicalVersionString());
+  connect(m_rifeExtension.get(),&rife::RifeExtensionManager::packageChanged,this,&PlayerComponent::clearRifeFailures);
   connect(m_rifeExtension.get(),&rife::RifeExtensionManager::statusChanged,this,[this]{
     if(!m_windowsRifeStartupPending)configureInstalledRife();
     emit rifeExtensionStatusChanged(rifeExtensionStatus());
@@ -318,6 +320,7 @@ void PlayerComponent::initializeWindowsRife(const QString& extensionRoot,const Q
   });
   connect(&SettingsComponent::Get(),&SettingsComponent::sectionValueUpdate,this,
           [this](const QString& section,const QVariantMap& values){
+    if(section==SETTINGS_SECTION_VIDEO&&values.value("aiRifeEngine").toString()=="rife.cpp")retryRifeCpp();
     if(section!=SETTINGS_SECTION_VIDEO||!values.value("aiRife").toBool()||
        m_rifeExtension->status()["busy"].toBool()||
        SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO,"aiRifeEngine").toString()=="TensorRT")return;
@@ -369,10 +372,36 @@ void PlayerComponent::configureInstalledRife()
       m_windowsRifeError=QStringLiteral("TensorRT 扩展加载失败");
   }
 }
+void PlayerComponent::updateRifeEnginePreference(bool failedTensorRT)
+{
+  const auto paths=m_rifeExtension?m_rifeExtension->runtimePaths():QVariantMap{};
+  const auto status=m_rifeExtension?m_rifeExtension->status():QVariantMap{};
+  const auto version=paths.value("rifeCppVersionKey",status.value("rifeCppVersionKey")).toString();
+  const bool failed=!status.value("rifeCppError").toString().isEmpty()||
+      (paths.contains("rifeCpp")&&m_windowsRifeRuntime->pathsFor({}).backend!=rife::Backend::RifeCpp);
+  m_windowsRifePlayback->setEnginePreference(
+      failedTensorRT||SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO,"aiRifeEngine").toString()=="TensorRT",
+      version.isEmpty()?QString():version+rife::displayDriverVersions(),
+      ProfileManager::activeProfile().cacheDir("rife/failures.ini"),failed);
+  m_windowsRifePlayback->setTensorRTDownloadAvailable(m_rifeExtension&&rife::nvidiaDriverInstalled()&&
+      !m_rifeExtension->downloadPackageId(true).isEmpty());
+}
+void PlayerComponent::clearRifeFailures()
+{
+  if(m_windowsRifePlayback)m_windowsRifePlayback->clearFailures();
+  else QSettings(ProfileManager::activeProfile().cacheDir("rife/failures.ini"),QSettings::IniFormat).clear();
+}
+bool PlayerComponent::retryRifeCpp()
+{
+  clearRifeFailures();
+  emit rifeExtensionStatusChanged(rifeExtensionStatus());
+  return true;
+}
 QVariantMap PlayerComponent::rifeExtensionStatus() const
 {
   auto status=m_rifeExtension?m_rifeExtension->status():QVariantMap{{"state","notInstalled"},{"busy",false},{"packages",QVariantList{}}};
   status["runtime"]=windowsRifeStatus();
+  status["rifeCppStopped"]=m_windowsRifePlayback&&m_windowsRifePlayback->rifeCppStopped();
   status["nvidia"]=rife::nvidiaDriverInstalled();
   if(m_rifeExtension){
     const bool explicitTrt=SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO,"aiRifeEngine").toString()=="TensorRT";
@@ -720,6 +749,7 @@ void PlayerComponent::initializeMpv()
       m_rifeAccess->interface(),m_windowsRifeRuntime->pathsFor({}));
   m_windowsRifePlayback=std::make_unique<rife::RifePlaybackCoordinator>(*m_windowsRifeRuntime,*m_rife,
       [this](const rife::RuntimePaths&,QString* error){return rife::validateVSScriptRuntime(m_vapoursynthRoot,error);});
+  updateRifeEnginePreference(false);
   // Windowed and fullscreen presentation pace TensorRT playback differently.
   connect(&WindowManager::Get(),&WindowManager::fullScreenSwitched,this,
           &PlayerComponent::updateInterpolationPresentation,Qt::UniqueConnection);
@@ -3257,15 +3287,7 @@ void PlayerComponent::beginInterpolationItem()
   // TensorRT fallback during the single recovery reload.
   const bool failedTensorRT=m_windowsRifeReloaded&&!m_windowsCurrentLoad.failedRifeCpp;
   if(m_windowsRifePlayback){
-    const auto paths=m_rifeExtension?m_rifeExtension->runtimePaths():QVariantMap{};
-    const auto status=m_rifeExtension?m_rifeExtension->status():QVariantMap{};
-    const auto version=paths.value("rifeCppVersionKey",status.value("rifeCppVersionKey")).toString();
-    const bool failed=!status.value("rifeCppError").toString().isEmpty()||
-        (paths.contains("rifeCpp")&&m_windowsRifeRuntime->pathsFor({}).backend!=rife::Backend::RifeCpp);
-    m_windowsRifePlayback->setEnginePreference(
-        failedTensorRT||SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO,"aiRifeEngine").toString()=="TensorRT",
-        version.isEmpty()?QString():version+rife::displayDriverVersions(),
-        ProfileManager::activeProfile().cacheDir("rife/failures.ini"),failed);
+    updateRifeEnginePreference(failedTensorRT);
     m_windowsRifePlayback->beginItem(enabled&&!generation&&fits,false,
         m_mpv->getProperty("speed").toDouble(),m_windowsCurrentLoad.failedRifeCpp);
   }

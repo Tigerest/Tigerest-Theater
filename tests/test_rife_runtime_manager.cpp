@@ -3,6 +3,7 @@
 #endif
 #include "windows/RifeRuntimeManager.h"
 #include "windows/RifePlaybackCoordinator.h"
+#include "windows/RifeVSScriptRuntime.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
@@ -23,6 +24,8 @@ static bool until(const std::function<bool()>& predicate,int timeout=5000){QElap
 int main(int argc,char**argv){
     QCoreApplication app(argc,argv);
     QTemporaryDir temp;assert(temp.isValid());
+    for(const auto& adapter:displayDriverVersions().split('|',Qt::SkipEmptyParts))
+        assert(adapter.startsWith("PCI\\",Qt::CaseInsensitive));
     const auto root=temp.path()+"/中文 私有运行库";const auto cache=temp.path()+"/引擎 缓存";
     QDir().mkpath(root+"/python");QDir().mkpath(root+"/scripts");QDir().mkpath(root+"/plugins");
     write(root+"/monitor.dll","host monitor fixture");write(root+"/interpolate.vpy","host script fixture");
@@ -293,6 +296,10 @@ int main(int argc,char**argv){
     start("v1-driver1");assert(cpp());
     fail({{"processor",true}});assert(trt()&&controller.status().contains("处理器"));
     start("v1-driver1");assert(trt()&&controller.status().contains("连续"));
+    assert(playback.rifeCppStopped());
+    playback.clearFailures();
+    assert(!playback.rifeCppStopped());
+    start("v1-driver1");assert(cpp()&&!playback.rifeCppFailed());
     start("v2-driver1");assert(cpp()&&!playback.rifeCppFailed());
     controller.bypassCurrentItem("filter-error");playback.onFormatChanged(a);assert(trt());
     start("v2-driver1");fail({{"new_frames",false}});assert(trt());
@@ -319,6 +326,17 @@ int main(int argc,char**argv){
     start("v4-driver2");assert(cpp());
     manager.disableTensorRT("unsupported");
     fail({{"processor",true}});assert(playback.rifeCppFailed()&&!controller.ownsFilter()&&controller.status().contains("原帧"));
+    assert(controller.status()=="rife.cpp 只能使用处理器补帧，按原帧率播放");
+    start("load",false,true);
+    assert(controller.status()=="rife.cpp 加载或运行失败，按原帧率播放");
+    start("picture");fail({{"new_frames",false}});
+    assert(controller.status()=="rife.cpp 画面校验或补帧失败，按原帧率播放");
+    playback.setTensorRTDownloadAvailable(true);
+    start("missing",false,true);
+    const auto notice=controller.status();
+    assert(notice.contains("按原帧率播放")&&notice.contains("设置")&&notice.contains("下载 TensorRT"));
+    start("missing");controller.bypassCurrentItem("filter-error");
+    assert(controller.status()==notice);
     start("v2-driver2");assert(cpp());
     playback.endItem();
     RifeRuntimeManager empty;

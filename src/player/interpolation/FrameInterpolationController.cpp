@@ -20,6 +20,13 @@ QJsonObject rifeCppStatus(const QString& path){
     QFile file(path);
     return file.open(QIODevice::ReadOnly)?QJsonDocument::fromJson(file.readAll()).object():QJsonObject{};
 }
+QString failureNotice(const QString& reason){
+    if(reason=="rife-cpp-error"||reason=="inference-error")return QStringLiteral("rife.cpp 画面校验或补帧失败");
+    if(reason=="rife-cpp-processor")return QStringLiteral("rife.cpp 只能使用处理器补帧");
+    if(reason=="filter-error"||reason=="runtime-missing")return QStringLiteral("rife.cpp 加载或运行失败");
+    if(reason=="repeated-failure")return QStringLiteral("rife.cpp 连续两次失败，可在「设置 → 视频」中点击「重试」");
+    return {};
+}
 QString message(const QString& reason,Backend backend=Backend::CoreMLMetal){
     if(reason=="dolby-vision")return QStringLiteral("杜比视界视频保持原帧播放");
     if(reason=="system-config")return QStringLiteral("AI 补帧需要使用内置播放配置");
@@ -35,9 +42,6 @@ QString message(const QString& reason,Backend backend=Backend::CoreMLMetal){
     if(reason=="interlaced")return QStringLiteral("隔行视频保持原帧播放");
     if(reason=="unknown-color")return QStringLiteral("色彩信息不完整，保持原帧播放");
     if(reason=="runtime-missing")return QStringLiteral("补帧组件不可用，保持原帧播放");
-    if(reason=="rife-cpp-error")return QStringLiteral("补帧引擎出错，补帧已停止，视频将按原帧率播放");
-    if(reason=="rife-cpp-processor"||(reason=="filter-error"&&backend==Backend::RifeCpp))
-        return QStringLiteral("显卡补帧失败。为避免使用处理器补帧导致卡顿，已恢复原帧播放");
     if(reason=="filter-error")return QStringLiteral("补帧滤镜加载或运行失败，已恢复原帧播放");
     return QStringLiteral("补帧已停止，已恢复原帧播放");
 }
@@ -294,10 +298,11 @@ void FrameInterpolationController::stopOnEndFile(){
     hwdecOwned=false;guard.reset();displaySyncWatch.reset();preparingSince=-1;
     current=State::Off;reason.clear();fallbackNotice.clear();source={};latest={};
 }
-void FrameInterpolationController::beginItem(bool enabled,bool systemConfig){
+void FrameInterpolationController::beginItem(bool enabled,bool systemConfig,const QString& rifeCppFailure){
     stop();++itemSequence;clockTakenOver=false;displaySyncFallback=false;requested=enabled;notified=false;
     if(!enabled)return;
     if(systemConfig){disable("system-config",true);return;}
+    fallbackNotice=failureNotice(rifeCppFailure);
     if(!paths.available){disable("runtime-missing",true);return;}
     if(conflict()){disable("external-filter",true);return;}
     current=State::Preparing;
@@ -307,23 +312,22 @@ void FrameInterpolationController::beginItem(bool enabled,bool systemConfig){
         hwdecOwned=mpv.set("hwdec","auto-copy");
         if(!hwdecOwned)disable("decode-error");
     }
+    if(!fallbackNotice.isEmpty()&&!notified)mpv.command({"show-text",status(),"5000"});
 }
 void FrameInterpolationController::disable(const QString& why,bool bypass){
     ++serial;reason=why;
-    const auto failure=engineFailure();
-    if(fallbackEngine&&!failure.isEmpty()){
+    if(paths.backend==Backend::RifeCpp)fallbackNotice=failureNotice(why);
+    if(fallbackEngine&&!fallbackNotice.isEmpty()&&paths.backend==Backend::RifeCpp){
         const auto replacement=fallbackEngine();
         if(replacement.available){
             // Only replace vf. Keep the decoder, clock and pause state of this film.
             detachFilter();
             if(setRuntimePaths(replacement)){
                 latest={};reason.clear();current=State::Preparing;
-                setFallbackNotice(failure+QStringLiteral("，改用 TensorRT"));
+                mpv.command({"show-text",status(),"5000"});
                 return;
             }
         }
-        fallbackNotice=failure+QStringLiteral("，TensorRT 不可用，");
-        reason="runtime-missing";
     }
     detach();current=bypass?State::Bypassed:State::DisabledForCurrentItem;
     // The player says that one itself, once for each film.
@@ -456,24 +460,18 @@ void FrameInterpolationController::onMetrics(uint64_t generation,const Metrics&m
         mpv.command({"show-text",QStringLiteral("检测到持续丢帧或音画偏差，按 Ctrl+J 查看详细信息，并考虑降低性能开销"),"7000"});
     }
 }
-QString FrameInterpolationController::engineFailure()const{
-    if(paths.backend==Backend::RifeCpp){
-        if(reason=="rife-cpp-error"||reason=="inference-error")return QStringLiteral("rife.cpp 画面校验或补帧失败");
-        if(reason=="rife-cpp-processor")return QStringLiteral("rife.cpp 只能使用处理器补帧");
-        if(reason=="filter-error"||reason=="runtime-missing")return QStringLiteral("rife.cpp 加载或运行失败");
-    }
-    return {};
-}
-void FrameInterpolationController::setFallbackNotice(const QString& notice){
-    fallbackNotice=notice+QStringLiteral("，");
-    mpv.command({"show-text",status(),"5000"});
-}
 QString FrameInterpolationController::status()const{
     if(current==State::Off)return QStringLiteral("AI 补帧已关闭");
-    if(current==State::Preparing)return fallbackNotice+QStringLiteral("正在准备 AI 补帧");
-    if(current==State::Active){const double fps=double(source.fpsNum)/source.fpsDen;return fallbackNotice+QStringLiteral("补帧中：%1→%2 fps").arg(fps,0,'g',6).arg(fps*paths.factor,0,'g',6);}
-    if(!fallbackNotice.isEmpty()&&reason=="runtime-missing")return fallbackNotice+QStringLiteral("按原帧率播放");
-    return fallbackNotice+message(reason,paths.backend);
+    const bool switched=paths.backend==Backend::TensorRT&&paths.available;
+    if(!fallbackNotice.isEmpty()&&!switched){
+        auto notice=fallbackNotice+QStringLiteral("，按原帧率播放");
+        if(tensorRTDownloadAvailable)notice+=QStringLiteral("。可在「设置 → 视频」中下载 TensorRT 作为备用。");
+        return notice;
+    }
+    const auto prefix=fallbackNotice.isEmpty()?QString():fallbackNotice+QStringLiteral("，改用 TensorRT，");
+    if(current==State::Preparing)return prefix+QStringLiteral("正在准备 AI 补帧");
+    if(current==State::Active){const double fps=double(source.fpsNum)/source.fpsDen;return prefix+QStringLiteral("补帧中：%1→%2 fps").arg(fps,0,'g',6).arg(fps*paths.factor,0,'g',6);}
+    return prefix+message(reason,paths.backend);
 }
 QVariantMap FrameInterpolationController::diagnostics()const{
     QString model=paths.model;
