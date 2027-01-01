@@ -48,7 +48,7 @@ class RifeCppScriptTests(unittest.TestCase):
                 name, clip, options = core.calls[2]
                 self.assertEqual((name, clip.height, options['factor_num'], options['factor_den']), ('RIFE', 1080, num, den))
                 self.assertEqual(options['level'], 'quality')
-                self.assertNotIn('gpu_id', options)  # rife.cpp picks the best one
+                self.assertEqual(options['gpu_id'], 0)  # A failed GPU check must never start CPU inference.
                 self.assertEqual(options['status'], 'counters.json')
                 self.assertTrue(0 < options['realtime'] < 1)
                 self.assertEqual(core.calls[3][1].name, 'RIFE')

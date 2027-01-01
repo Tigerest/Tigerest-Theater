@@ -23,7 +23,7 @@ if not hasattr(core, 'tigerest'):
 large = max(video_in.width, video_in.height) >= 3200 or min(video_in.width, video_in.height) >= 1800
 # realtime: the share of the playing time the GPU may spend on new frames.
 output = core.rifecpp.RIFE(video_in, factor_num=factor.numerator, factor_den=factor.denominator,
-                           realtime=0.7, level='max-480/3' if large else 'quality',
+                           gpu_id=0, realtime=0.7, level='max-480/3' if large else 'quality',
                            status=options['counters_path'])
 core.tigerest.Monitor(output, session=int(options['session']), factor=factor.numerator,
                       factor_den=factor.denominator).set_output()
