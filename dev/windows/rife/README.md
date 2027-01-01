@@ -214,13 +214,14 @@ TensorRT SLA 在 licenses 中）。公开分发前还需补齐 CUDA/VC 运行库
 没有 NVIDIA 显卡时用的另一个扩展：[rife.cpp](https://github.com/playeriv65/rife.cpp) 的 VapourSynth
 插件和模型，跑在安装包自带的 VapourSynth 上，不用探测显卡，也不为每种尺寸编译引擎。归档就是它
 发行页上的原文件，里面没有 `extension.json`；可信目录逐个列出文件和 SHA256，安装时由目录条目生成
-清单，之后的核验、切换和卸载与 NVIDIA 扩展相同。同一时间只有一个扩展生效。升级时重新生成目录条目：
+清单，之后的核验、切换和卸载与 NVIDIA 扩展相同。同一时间只有一个扩展生效。
+下载时按 `DownloadProxies::sources(url)` 的顺序尝试加速站和 GitHub，均失败后才尝试官网地址 `siteUrl`。升级时重新生成目录条目：
 
 ```powershell
 python dev/windows/rife/catalog_rife_cpp.py rife.cpp-0.2.3-mpv-windows-x64.zip 0.2.3 发行版提交 最低客户端版本 不含的最高客户端版本
 ```
 
-Move the previous entry to `previousPackages` so installed copies can still be verified and removed.
+将旧版条目移至 `previousPackages`，以便客户端继续核验和移除已安装的旧版扩展。
 
 ## 扩展包开发工具
 

@@ -104,7 +104,7 @@ Windows 提供 4.25 lite、4.25、4.25 heavy：
 
 ## rife.cpp 扩展（Windows，支持 Vulkan 的显卡）
 
-[rife.cpp](https://github.com/playeriv65/rife.cpp) 用 Vulkan 运行 RIFE，不需要 NVIDIA 显卡。扩展约 12 MB，跑在安装包自带的 VapourSynth 上，引擎和模型从它的发行页原样下载，Apache 2.0 许可，许可文件在扩展包里。
+[rife.cpp](https://github.com/playeriv65/rife.cpp) 用 Vulkan 运行 RIFE，不需要 NVIDIA 显卡。扩展约 12 MB，跑在安装包自带的 VapourSynth 上，Apache 2.0 许可，许可文件在扩展包里。客户端下载扩展时依次尝试 GitHub 加速站和 GitHub 发行页，均失败后才从 [rife.cpp 官网](https://rifecpp.playeriv65.com/) 下载。
 
 1. 在「设置 → 视频」的 RIFE 扩展里，补帧引擎选「所有显卡（rife.cpp，Vulkan）」。没有找到 NVIDIA 驱动时默认就是它。
 2. 点击「下载扩展」，或用「导入离线包」选中 [rife.cpp-0.2.3-mpv-windows-x64.zip](https://github.com/playeriv65/rife.cpp/releases/download/v0.2.3/rife.cpp-0.2.3-mpv-windows-x64.zip)。

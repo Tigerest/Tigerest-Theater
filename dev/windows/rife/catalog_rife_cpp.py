@@ -34,6 +34,7 @@ def entry(archive, version, commit, min_app, max_app):
     return dict(item, downloadSize=len(data), unpackedSize=len(header) + sum(file['size'] for file in files),
                 fileCount=len(files) + 1, sha256=hashlib.sha256(data).hexdigest(),
                 manifestSha256=hashlib.sha256(header).hexdigest(),
+                siteUrl=f'https://rifecpp.playeriv65.com/files/v{version}/{archive.name}',
                 url=f'https://github.com/playeriv65/rife.cpp/releases/download/v{version}/{archive.name}')
 
 
