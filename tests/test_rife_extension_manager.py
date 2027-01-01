@@ -22,7 +22,7 @@ class NativeManagerTests(unittest.TestCase):
     def run_host(self,action=None,*,free='default',option='',catalog=None):
         value=dict(catalog or self.fixture.catalog,testArchive=str(self.fixture.archive))
         self.catalog.write_text(json.dumps(value),encoding='utf-8')
-        environment=dict(os.environ)
+        environment=dict(os.environ,QT_FORCE_STDERR_LOGGING="1")
         if 'testGpuReport' in value:
             environment.pop('CUDA_VISIBLE_DEVICES',None);environment.pop('CUDA_DEVICE_ORDER',None)
             environment.update(value.get('testGpuEnvironment',{}))
@@ -30,7 +30,30 @@ class NativeManagerTests(unittest.TestCase):
             str(self.data),'2.1.2',str(free),option],capture_output=True,timeout=25,env=environment)
         self.assertEqual(result.returncode,0,result.stderr.decode(errors='replace'))
         self.assertTrue(result.stdout.startswith(b'{'),repr((result.stdout,result.stderr)))
+        self.log=result.stderr
         return json.loads(result.stdout)
+
+    def test_only_successful_changes_notify_before_final_status(self):
+        changed=['packageChanged','finishedStatus']
+        self.assertEqual(self.run_host(free=0)['events'],['finishedStatus'])
+        installed=self.run_host()
+        self.assertEqual(installed['events'],changed)
+        self.assertEqual(self.run_host('initialize')['events'],['finishedStatus'])
+        removed=self.run_host('remove',option=installed['status']['installedVersion'])
+        self.assertEqual(removed['events'],changed)
+
+    def test_damaged_plugin_detail_only_in_log(self):
+        archive=self.rife_cpp()
+        plugin=Path(self.run_host(archive)['paths']['rifeCpp'])
+        plugin.write_bytes(b'broken')
+        for action in ('initialize',archive):
+            failed=self.run_host(action)
+            self.assertFalse(failed['ok'])
+            self.assertIn('核验失败',failed['error'])
+            self.assertEqual(failed['status']['error'],failed['error'])
+            self.assertNotIn('rifecpp.dll',str(failed['status']))
+            self.assertIn(b'Corrupt installed file hash',self.log)
+            self.assertIn(b'rifecpp.dll',self.log)
 
     def test_atomic_import_immediate_use_and_shared_single_copy(self):
         report=self.run_host()
@@ -111,6 +134,7 @@ class NativeManagerTests(unittest.TestCase):
         self.assertEqual(empty['rifeCppDownload'],'rife-cpp')
         self.assertEqual(empty['tensorRtDownload'],'rife-test-win64')
         report=self.run_host('downloadCpp')
+        self.assertEqual(report['events'],['packageChanged','finishedStatus'])
         self.assertTrue(report['ok'],report)
         self.assertIn('rifeCpp',report['paths'])
         self.assertNotIn('runtime',report['paths'])
@@ -325,11 +349,11 @@ class NativeManagerTests(unittest.TestCase):
         payload=runtime/'fixture.dll';original=payload.read_bytes()
         payload.write_bytes(b'x'*len(original))
         bad=self.run_host('initialize')
-        self.assertFalse(bad['ok']);self.assertIn('hash',bad['error']);self.assertEqual(bad['paths'],{})
+        self.assertFalse(bad['ok']);self.assertIn(b'hash',self.log);self.assertEqual(bad['paths'],{})
         payload.write_bytes(original)
         (runtime/'unlisted.py').write_bytes(b'bad')
         bad=self.run_host('initialize')
-        self.assertFalse(bad['ok']);self.assertIn('Unlisted',bad['error'])
+        self.assertFalse(bad['ok']);self.assertIn(b'Unlisted',self.log)
 
     def test_unchanged_warm_start_reuses_verified_files(self):
         self.assertTrue(self.run_host()['ok'])
@@ -350,7 +374,7 @@ class NativeManagerTests(unittest.TestCase):
         os.utime(payload,ns=(before.st_atime_ns,before.st_mtime_ns))
         failed=self.run_host('initialize')
         self.assertFalse(failed['ok'],failed)
-        self.assertIn('hash',failed['error'])
+        self.assertIn(b'hash',self.log)
         self.assertEqual(failed['paths'],{})
 
     def test_modified_receipt_requires_full_verification(self):
@@ -374,7 +398,7 @@ class NativeManagerTests(unittest.TestCase):
                 view.flush()
         failed=self.run_host('initialize')
         self.assertFalse(failed['ok'],failed)
-        self.assertIn('hash',failed['error'])
+        self.assertIn(b'hash',self.log)
         self.assertEqual(failed['paths'],{})
 
     def test_live_mapped_writer_cannot_create_or_reuse_receipts(self):

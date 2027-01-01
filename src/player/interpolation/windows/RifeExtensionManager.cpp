@@ -2,6 +2,7 @@
 #include "RifeExtensionDownload.h"
 #include "RifeGpuArchitecture.h"
 #include <QCryptographicHash>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -43,6 +44,11 @@ QString deviceCapabilityReport() {
 #endif
 }
 QString versionKey(const QJsonObject& item){return item["id"].toString()+"-"+item["version"].toString()+"-"+item["sha256"].toString().left(16);}
+QString verificationError(const QJsonObject& item,const QString& detail) {
+    const auto engine=RifeExtensionArchive::isRifeCpp(item)?QStringLiteral("rife.cpp"):QStringLiteral("TensorRT");
+    qWarning().noquote()<<engine<<detail;
+    return QStringLiteral("%1 扩展核验失败，请移除后重新安装。").arg(engine);
+}
 QString rifeCppPlugin(const QJsonObject& item) {
     for(const auto& value:item["files"].toArray()) {
         const auto path=value.toObject()["path"].toString();
@@ -160,7 +166,6 @@ void RifeExtensionManager::start(const QString& state,std::function<OperationRes
     auto* worker=QThread::create([result,work=std::move(work)]{*result=work();});
     m_worker=worker;worker->setParent(this);
     connect(worker,&QThread::finished,this,[this,worker,result,state]{
-        m_worker=nullptr;worker->deleteLater();
         if(result->status.contains("gpuArchitecture"))m_architecture=result->status["gpuArchitecture"].toString();
         if(result->ok){
             m_leases.append(result->leases);
@@ -172,6 +177,8 @@ void RifeExtensionManager::start(const QString& state,std::function<OperationRes
         if(!result->ok){finalStatus["state"]=m_cancelled?"cancelled":"error";finalStatus["error"]=result->error;}
         finalStatus["busy"]=false;
         finalStatus["downloadingPackageId"]="";
+        if(result->ok&&state!="checking")emit packageChanged();
+        m_worker=nullptr;worker->deleteLater();
         publish(finalStatus); // A direct slot may start the next operation here.
         // No state writes after the final publish: reentrant work owns it now.
         emit operationFinished(result->ok,result->error);
@@ -260,7 +267,7 @@ RifeExtensionManager::OperationResult RifeExtensionManager::install(const QStrin
     auto options=archiveOptions();
     if(QFileInfo::exists(destination)) {
         const auto verified=RifeExtensionArchive::verifyInstalled(destination,item,options);
-        if(!verified.ok)return fail(verified.error);
+        if(!verified.ok)return fail(m_cancelled?verified.error:verificationError(item,verified.error));
     } else {
         QTemporaryDir stage(m_root+"/staging/install-XXXXXX");if(!stage.isValid())return fail("Cannot create extension staging directory");
         const auto extracted=RifeExtensionArchive::extract(path,item,stage.path(),options);
@@ -379,7 +386,8 @@ RifeExtensionManager::OperationResult RifeExtensionManager::loadVersion(const QJ
         return fail(QStringLiteral("Installed RIFE extension (%1) does not match a verified single GPU. Install the matching extension or the full offline package.").arg(requiredArchitecture));
     const auto root=m_root+"/versions/"+key;
     auto options=archiveOptions();options.verificationCachePath=m_root+"/verification/"+key+".bin";
-    const auto verified=RifeExtensionArchive::verifyInstalled(root,item,options);if(!verified.ok)return fail(verified.error);
+    const auto verified=RifeExtensionArchive::verifyInstalled(root,item,options);
+    if(!verified.ok)return fail(m_cancelled?verified.error:verificationError(item,verified.error));
     if(m_cancelled)return fail("Extension operation cancelled");
     result=leasePackage(item);
     result.status["verificationHashedBytes"]=verified.hashedBytes;

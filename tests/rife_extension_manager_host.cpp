@@ -39,6 +39,11 @@ int main(int argc,char** argv) {
         fwrite(bytes.constData(),1,static_cast<size_t>(bytes.size()),stdout);return 0;
     }
     bool done=false,ok=false;QString error;int completions=0;
+    QStringList events;
+    QObject::connect(&manager,&rife::RifeExtensionManager::packageChanged,[&]{events.append("packageChanged");});
+    QObject::connect(&manager,&rife::RifeExtensionManager::statusChanged,[&](const QVariantMap& status){
+        if(!status["busy"].toBool())events.append("finishedStatus");
+    });
     const int wanted=args[6]=="reenter"?2:1;
     QObject::connect(&manager,&rife::RifeExtensionManager::operationFinished,[&](bool success,const QString& text){done=++completions>=wanted;ok=success;error=text;});
     bool reentered=false,busyLost=false;int rejections=0;
@@ -75,6 +80,7 @@ int main(int argc,char** argv) {
     while(!done&&timer.elapsed()<budget){QCoreApplication::processEvents();QThread::msleep(1);}
     if(!done)return 4;
     QVariantMap result{{"ok",ok},{"error",error},{"status",manager.status()},{"paths",manager.runtimePaths()},{"busyLostWhileInstalling",busyLost},{"completions",completions},{"rejections",rejections}};
+    result["events"]=events;
     result["rifeCppDownload"]=manager.downloadPackageId(false);
     result["tensorRtDownload"]=manager.downloadPackageId(true);
     QDirIterator leases(args[3]+"/leases",{"*.lock"},QDir::Files,QDirIterator::Subdirectories);

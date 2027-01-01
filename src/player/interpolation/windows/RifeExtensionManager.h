@@ -30,6 +30,7 @@ public:
     void setTrustedCertificateForTest(QByteArray certificate){m_testCertificate=std::move(certificate);}
     void setDownloadSourcesForTest(QList<QUrl> sources){m_testSources=std::move(sources);}
 signals:
+    void packageChanged();
     void statusChanged(const QVariantMap& status);
     void operationFinished(bool ok,const QString& error);
     void operationRejected(const QString& error);
