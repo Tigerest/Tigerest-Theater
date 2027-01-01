@@ -18,8 +18,12 @@ if not hasattr(core, 'rifecpp'):
     core.std.LoadPlugin(path=options['rife_cpp_path'])
 if not hasattr(core, 'tigerest'):
     core.std.LoadPlugin(path=options['plugin_path'])
+# The plugin sees only its own time. At 4K (the same limits as the player's) the
+# player needs much of the GPU to draw, so the best level stays a fast one.
+large = max(video_in.width, video_in.height) >= 3200 or min(video_in.width, video_in.height) >= 1800
 # realtime: the share of the playing time the GPU may spend on new frames.
 output = core.rifecpp.RIFE(video_in, factor_num=factor.numerator, factor_den=factor.denominator,
-                           realtime=0.7, status=options['counters_path'])
+                           realtime=0.7, level='max-480/3' if large else 'quality',
+                           status=options['counters_path'])
 core.tigerest.Monitor(output, session=int(options['session']), factor=factor.numerator,
                       factor_den=factor.denominator).set_output()

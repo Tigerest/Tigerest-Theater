@@ -24,14 +24,14 @@ class Core:
 
 
 class RifeCppScriptTests(unittest.TestCase):
-    def run_script(self, core, factor):
+    def run_script(self, core, factor, clip=types.SimpleNamespace(width=1920, height=1080)):
         module = types.ModuleType('vapoursynth')
         module.core = core
         known = sys.modules.get('vapoursynth')
         sys.modules['vapoursynth'] = module
         try:
             exec(compile(SCRIPT.read_text(encoding='utf-8'), str(SCRIPT), 'exec'),
-                 {'video_in': 'film', 'user_data': json.dumps({'factor': factor, 'session': 7, 'plugin_path': 'app/tigerest-rife-vs.dll',
+                 {'video_in': clip, 'user_data': json.dumps({'factor': factor, 'session': 7, 'plugin_path': 'app/tigerest-rife-vs.dll',
                   'rife_cpp_path': '扩展/rifecpp.dll', 'counters_path': 'counters.json'})})
         finally:
             if known is None:
@@ -46,13 +46,21 @@ class RifeCppScriptTests(unittest.TestCase):
                 self.run_script(core, factor)
                 self.assertEqual(core.calls[:2], [('load', '扩展/rifecpp.dll'), ('load', 'app/tigerest-rife-vs.dll')])
                 name, clip, options = core.calls[2]
-                self.assertEqual((name, clip, options['factor_num'], options['factor_den']), ('RIFE', 'film', num, den))
+                self.assertEqual((name, clip.height, options['factor_num'], options['factor_den']), ('RIFE', 1080, num, den))
+                self.assertEqual(options['level'], 'quality')
                 self.assertNotIn('gpu_id', options)  # rife.cpp picks the best one
                 self.assertEqual(options['status'], 'counters.json')
                 self.assertTrue(0 < options['realtime'] < 1)
                 self.assertEqual(core.calls[3][1].name, 'RIFE')
                 self.assertEqual(core.calls[3][2], {'session': 7, 'factor': num, 'factor_den': den})
                 self.assertEqual(core.calls[4], ('output', 'Monitor'))
+
+    def test_4k_leaves_the_gpu_time_to_draw(self):
+        for width, height, level in ((3840, 2160, 'max-480/3'), (3840, 1600, 'max-480/3'), (2560, 1440, 'quality')):
+            with self.subTest(width=width, height=height):
+                core = Core()
+                self.run_script(core, 2.5, types.SimpleNamespace(width=width, height=height))
+                self.assertEqual(core.calls[2][2]['level'], level)
 
     def test_loaded_plugins_are_not_loaded_again(self):
         core = Core()
