@@ -3,10 +3,17 @@
  {"eval": "page.menuFor('a1', page, null)"}, {"until": "Ui.openMenu && Ui.openMenu.items.map(one => one.text).join(' ')", "is": "打开专辑 播放 随机播放 删除"}, {"eval": "Ui.closeMenu(false)"},
 
  {"eval": "page.visit('p1', null)"}, {"until": "page.rows.map(row => row.id).join(' ')", "is": "t3 t1 t2"}, {"eval": "page.order", "is": "list"}, {"eval": "JSON.parse(Ui.last.asked.slice(12)).order", "is": "list"},
+ {"eval": "[JSON.parse(Ui.last.asked.slice(12)).direction, page.controls.direction].join('|')", "is": "|"}, {"eval": "page.directoryCall('sort', {value: 'list', turn: true})"}, {"until": "page.reading", "is": false}, {"eval": "JSON.parse(Ui.last.asked.slice(12)).direction", "is": ""},
  {"eval": "handleBack()", "is": true}, {"eval": "[page.order, page.selected, page.rows.length].join(' ')", "is": "name p1 2"},
 
+ {"eval": "page.directoryCall('sort', {value: 'added', turn: true})"}, {"until": "page.reading", "is": false}, {"eval": "(asked => [asked.order, asked.direction, page.controls.direction].join(' '))(JSON.parse(Ui.last.asked.slice(12)))", "is": "added desc desc"},
+ {"eval": "page.directoryCall('sort', {value: 'added', turn: true})"}, {"until": "page.reading", "is": false}, {"eval": "(asked => [asked.order, asked.direction, page.controls.direction].join(' '))(JSON.parse(Ui.last.asked.slice(12)))", "is": "added asc asc"},
+ {"eval": "page.visit('p1', null)"}, {"until": "page.order", "is": "list"}, {"until": "page.reading", "is": false}, {"eval": "handleBack()", "is": true}, {"eval": "[page.order, page.controls.direction].join(' ')", "is": "added asc"},
+ {"eval": "page.directoryCall('sort', {direction: 'desc'})"}, {"until": "page.reading", "is": false}, {"eval": "[page.order, page.aside, page.controls.direction].join(' ')", "is": "added  desc"},
+ {"eval": "page.directoryCall('sort', {direction: 'asc'})"}, {"until": "page.reading", "is": false}, {"eval": "page.directoryCall('sort', {value: 'name'})"}, {"until": "page.reading", "is": false}, {"eval": "[page.order, page.aside, page.controls.direction].join(' ')", "is": "name  asc"},
+
  {"eval": "page.visit('a1', null)"}, {"until": "page.rows.length", "is": 60}, {"wait": 500}, {"eval": "[page.next, page.total].join(' ')", "is": "60 70"},
- {"eval": "page.visit('t3', null)"}, {"wait": 60}, {"eval": "Ui.last.asked", "is": "wall.playFrom {\"filter\":\"\",\"id\":\"a1\",\"kind\":\"folder\",\"offset\":2,\"order\":\"name\",\"song\":\"t3\",\"state\":\"\",\"text\":\"\",\"type\":\"MusicAlbum\"}"},
+ {"eval": "page.visit('t3', null)"}, {"wait": 60}, {"eval": "Ui.last.asked", "is": "wall.playFrom {\"direction\":\"asc\",\"filter\":\"\",\"id\":\"a1\",\"kind\":\"folder\",\"offset\":2,\"order\":\"name\",\"song\":\"t3\",\"state\":\"\",\"text\":\"\",\"type\":\"MusicAlbum\"}"},
  {"eval": "(page.directoryCall('sort', {value: 'added'}), page.focusRow('t9'), page.rows.length + ' ' + page.selected)", "is": "60 t9"}, {"until": "page.selected", "is": "t1"}, {"eval": "page.rows.length", "is": 60},
  {"send": ["library", {"added": [], "updated": [], "removed": ["t1", "nobody"], "folders": []}]}, {"until": "page.rows.length", "is": 59}, {"eval": "[page.next, page.total, page.selected, page.cards.total].join(' ')", "is": "59 69 t2 59"},
  {"eval": "page.directoryCall('random')"}, {"wait": 300}, {"eval": "page.detail === null || handleBack()", "is": true}, {"eval": "page.focusRow('t2')"},

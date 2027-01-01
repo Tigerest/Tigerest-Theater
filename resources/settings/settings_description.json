@@ -455,6 +455,13 @@
         "input_type": "number"
       },
       {
+        "value": "aiRife4k",
+        "display_name": "4K 视频也用 RIFE 补帧",
+        "help": "4K 补帧的显卡开销极高，几乎没有显卡跟得上：打开后画面多半会越来越慢，和声音对不上。关闭时 4K 视频按原帧率播放，其他视频照常补帧。重新打开视频后生效。",
+        "default": false,
+        "platforms": "windows"
+      },
+      {
         "value": "nativeInterpolation",
         "display_name": "系统原生补帧",
         "help": "用 Apple VideoToolbox 在显卡和神经引擎上补帧，不需要下载模型。「画质优先」用帧率转换，鬼影最少；「低功耗」用低延迟插帧，更省电，只有 2 倍和 4 倍。处理 1080p 以内、30 fps 以内的视频：「画质优先」包括 HDR10 和 HLG，「低功耗」只处理 SDR；杜比视界、其他片源和倍速播放保持原帧；镜头切换和停住的画面不补。开启后由它代替 RIFE。重新打开视频后生效，也可以在播放时用专业模式（F2）切换。",
@@ -480,7 +487,7 @@
       {
         "value": "vfg",
         "display_name": "NVIDIA 帧生成（VFG）",
-        "help": "用 NVIDIA 的帧生成模型（Video Effects SDK）补帧，开启后由它代替 RIFE 处理视频；输出倍数见下一项。档位越高画质越好、显卡开销越大。需要 RTX 40 或 50 系显卡（驱动 570.65 或更新），以及「硬解后复制回显」或软件解码；不需要 RIFE 扩展。重新打开视频后生效，也可以在播放时用专业模式（F2）切换。NVIDIA 的运行库和它用的 VapourSynth 都随客户端安装，NVIDIA 的部分按 NVIDIA 的许可条款使用（安装目录下 licenses\\nvidia-vfx）。",
+        "help": "用 NVIDIA 的帧生成模型（Video Effects SDK）补帧，开启后由它代替 RIFE 处理视频；输出倍数见下一项。档位越高画质越好、显卡开销越大。需要 RTX 40 或 50 系显卡（驱动 570.65 或更新），以及「硬解后复制回显」或软件解码；不需要 RIFE 扩展。重新打开视频后生效，也可以在播放时用专业模式（F2）切换。4K 视频开销极高，不会自动开启，可以在播放时点控制栏的设置，打开「NVIDIA 帧生成」；画面跟不上声音时会自动关闭。NVIDIA 的运行库和它用的 VapourSynth 都随客户端安装，NVIDIA 的部分按 NVIDIA 的许可条款使用（安装目录下 licenses\\nvidia-vfx）。",
         "default": "off",
         "platforms": "windows",
         "possible_values": [["off", "关闭"], ["low", "低"], ["medium", "中"], ["high", "高"]]

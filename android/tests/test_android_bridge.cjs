@@ -83,6 +83,13 @@ test('a Jellyfin view change keeps the bridge, and leaving the page still closes
  await assert.rejects(api.system.hello(),/页面已关闭/);
  assert.equal(pagehideListeners(),0,'the page lifecycle listener is released');
 });
+test('a film that was asked for is told to the player before it is loaded',()=>{
+ const {bridge,sent}=setup();
+ // mpvVideoPlayer.js shows the page's own spinner when the player does not take this.
+ assert.equal(typeof bridge.api.player.expectPlayback,'function');
+ bridge.api.player.expectPlayback(true).catch(()=>{});bridge.api.player.expectPlayback(false).catch(()=>{});
+ assert.deepEqual(sent.map(m=>[m.component,m.method,m.args]),[['player','expectPlayback',[true]],['player','expectPlayback',[false]]]);bridge.close();
+});
 test('skip intro and seeking are bridged as on the desktop',async()=>{
  const {bridge,sent}=setup();
  // mpvVideoPlayer.js publishes the intro marker only when the player has setIntroSkip.

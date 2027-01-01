@@ -1,14 +1,11 @@
 package top.tigerest.tv.ui.settings
 
 import android.annotation.SuppressLint
-import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
-import android.media.MediaCodecList
-import android.os.Build
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -25,6 +22,8 @@ import top.tigerest.theater.PlayerAccent
 import top.tigerest.tv.core.HomeOrder
 import top.tigerest.tv.core.HomeSummary
 import top.tigerest.tv.ui.*
+import top.tigerest.tv.ui.report.DeviceFacts
+import top.tigerest.tv.ui.report.ReportScreen
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -70,9 +69,11 @@ class SettingsScreen(host: Host) : Screen(host) {
             switch("获取番剧资料", "向大河后端发送片库里作品的 TMDB 编号和季号，取回中文标签、评分、制作和播出时间；不发送账号和观看记录。关掉后只用媒体服务器的数据。", prefs::animeMetadata) { prefs.animeMetadata = it },
         )),
         Section("诊断与关于", listOf(
-            Line("版本", "大河影院 TV 测试版", { BuildConfig.VERSION_NAME + if (BuildConfig.GIT_REVISION.isEmpty()) "" else "（${BuildConfig.GIT_REVISION}）" }) { host.open(TextScreen(host, "测试版说明") { BETA }) },
-            Line("测试版说明", "哪些地方还没有试过，遇到问题怎样反馈。") { host.open(TextScreen(host, "测试版说明") { BETA }) },
-            Line("诊断日志", "这台电视的解码能力和最近 10 分钟的播放记录，不含服务器地址和账号。只显示在屏幕上，不会发送。") { host.open(TextScreen(host, "诊断日志", fixed = true) { diagnostics(context) }) },
+            Line("版本", "大河影院 TV", { BuildConfig.VERSION_NAME + if (BuildConfig.GIT_REVISION.isEmpty()) "" else "（${BuildConfig.GIT_REVISION}）" }) { host.open(TextScreen(host, "关于电视版") { ABOUT }) },
+            Line("关于电视版", "暂时没有的功能，遇到问题怎样反馈。") { host.open(TextScreen(host, "关于电视版") { ABOUT }) },
+            Line("诊断日志", "这台电视的解码能力和最近 10 分钟的播放记录，不含服务器地址和账号。只显示在屏幕上；上报问题时才会附带，发送前可以取消。") { host.open(TextScreen(host, "诊断日志", fixed = true) { diagnostics(context) }) },
+            Line("上报问题", "播放、字幕、弹幕或应用出了问题，在这里告诉管理员。描述可以直接选，会附上脱敏的诊断日志。") { host.open(ReportScreen(host, own = false)) },
+            Line("我的报错", "这个账号提交过的报错，以及管理员的处理结果。") { host.open(ReportScreen(host, own = true)) },
             Line("开源许可", "这个应用使用的开源软件和它们的许可证。", ok = ::licences),
         )),
     )
@@ -150,40 +151,23 @@ class SettingsScreen(host: Host) : Screen(host) {
 
     private companion object {
         const val TOP = 68
-        val BETA = """
-            这是大河影院的电视版，目前是测试版。
+        val ABOUT = """
+            这是大河影院的电视版，用遥控器操作，和手机上的 Android 版不是同一个应用。
 
-            已经试过的：在 Android 9 和 Android 14 的电视模拟器上浏览和播放。
+            电视和盒子的芯片差别很大：硬件解码、HDR、环绕声和遥控器上的特殊按键，不同机器可能不一样，我们试过的机器还不多。
 
-            还没有试过的：真实的电视和电视盒子。不同芯片的硬件解码、HDR 输出、环绕声和遥控器的特殊按键都可能和模拟器不一样。
+            暂时没有的功能：把杜比或 DTS 音轨原样交给功放、画面增强滤镜、补帧。
 
-            没有的功能：把杜比或 DTS 音轨原样交给功放、画面增强滤镜、补帧。
+            遇到问题时：播放中按下键打开菜单，选最后的「上报问题」；播放失败的页面和「设置 → 诊断与关于」里也有。描述可以直接选，不用打字。
 
-            遇到问题时：先打开「设置 → 诊断与关于 → 诊断日志」拍一张照片，再到 GitHub 的 Tigerest/Tigerest-Theater 提交 Issue，写上电视或盒子的型号、片源的格式和当时的操作。
+            如果当前服务器不能直接上报：打开「设置 → 诊断与关于 → 诊断日志」拍一张照片，再到 GitHub 的 Tigerest/Tigerest-Theater 提交 Issue，写上电视或盒子的型号、片源的格式和当时的操作。
         """.trimIndent()
 
         fun diagnostics(context: Context): String {
-            val memory = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
-            val display = context.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(android.view.Display.DEFAULT_DISPLAY)
             val now = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault()).format(Instant.now())
-            // The same decoder under two names is one; what Android runs on the processor itself is not hardware.
-            val decoders = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder && !it.name.startsWith("OMX.google.") && !it.name.startsWith("c2.android.") && !it.name.startsWith("c2.google.") }
-            val formats = listOf("H.264" to "video/avc", "HEVC" to "video/hevc", "VP9" to "video/x-vnd.on2.vp9", "AV1" to "video/av01", "杜比视界" to "video/dolby-vision").joinToString("\n") { (name, type) ->
-                val found = decoders.filter { codec -> codec.supportedTypes.any { it.equals(type, true) } }
-                val size = found.mapNotNull { codec -> runCatching { codec.getCapabilitiesForType(type).videoCapabilities?.run { "${supportedWidths.upper}×${supportedHeights.upper}" } }.getOrNull() }.firstOrNull()
-                "  $name：${if (found.isEmpty()) "没有硬件解码器" else found.map { it.name }.distinct().joinToString() + (size?.let { "，最大 $it" } ?: "")}"
-            }
-            @Suppress("DEPRECATION") // The mode's own HDR types are Android 14's.
-            val hdr = display?.hdrCapabilities?.supportedHdrTypes?.joinToString { mapOf(1 to "杜比视界", 2 to "HDR10", 3 to "HLG", 4 to "HDR10+")[it] ?: "$it" }.orEmpty().ifEmpty { "不支持" }
-            val log = DiagnosticsLog.app.collect().optString("logText").ifBlank { "最近 10 分钟没有播放记录。" }
-            return """
-                时间：$now
-                版本：${BuildConfig.VERSION_NAME} ${BuildConfig.GIT_REVISION}
-                设备：${Build.MANUFACTURER} ${Build.MODEL}，Android ${Build.VERSION.RELEASE}（API ${Build.VERSION.SDK_INT}），${Build.SUPPORTED_ABIS.joinToString()}
-                内存：${memory.totalMem shr 20} MB，可用 ${memory.availMem shr 20} MB
-                画面：${display?.mode?.run { "$physicalWidth×$physicalHeight @ ${"%.2f".format(refreshRate)} Hz" }}，HDR：$hdr
-                视频解码：
-            """.trimIndent() + "\n$formats\n\n—— 播放记录（时间为 UTC）——\n$log"
+            // The lines about the device are above already, once.
+            val log = DiagnosticsLog.app.collect().optString("logText").lineSequence().filterNot { " - Device: " in it || it.isBlank() }.joinToString("\n").ifEmpty { "最近 10 分钟没有播放记录。" }
+            return "时间：$now\n" + DeviceFacts.lines(context).joinToString("\n") + "\n\n—— 播放记录（时间为 UTC）——\n$log"
         }
     }
 }

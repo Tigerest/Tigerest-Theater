@@ -7,6 +7,8 @@ from quality_resources import sync_quality
 ROOT = Path(__file__).resolve().parents[1]
 # The banners the TV home draws (EmbyHomeData.libraryArtwork). The web home's decorations stay out of the app.
 HOME_ART = ('anime', 'favorites', 'movies', 'series')
+# 妹抖酱, who waits for the film: two pictures for each line of the opening (AppleCore/WaitingFigure.swift).
+WAIT_ART = tuple(f'wait/{name}-{part}' for name in ('bbq', 'oven', 'carry', 'curtain', 'run', 'popcorn') for part in 'ab')
 
 def generate(fixture_media=None):
     g.objects.clear()
@@ -32,8 +34,8 @@ def generate(fixture_media=None):
         shutil.copyfile(ROOT.parent/'resources/mpv'/shader,target)
     catalog.write_text(json.dumps([*presets,light],ensure_ascii=False,indent=2)+'\n')
     art=ROOT/'Generated/TV/home-art'
-    shutil.rmtree(art,ignore_errors=True);art.mkdir(parents=True)
-    for name in HOME_ART:shutil.copyfile(ROOT.parent/f'native/home-art/{name}.png',art/f'{name}.png')
+    shutil.rmtree(art,ignore_errors=True);(art/'wait').mkdir(parents=True)
+    for name in HOME_ART+WAIT_ART:shutil.copyfile(ROOT.parent/f'native/home-art/{name}.png',art/f'{name}.png')
     fonts=ROOT/'Generated/TV/SubtitleFonts';fonts.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(ROOT/'Resources/SubtitleFonts/SourceHanSansSC-Regular.otf', fonts/'SourceHanSansSC-Regular.otf')
     licenses=web/'licenses';licenses.mkdir(parents=True,exist_ok=True)
@@ -43,7 +45,7 @@ def generate(fixture_media=None):
                        for path in sorted(web.rglob('*')) if path.is_file() and path.name != 'manifest.json'}}
     (web/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     files=[];sources=[]
-    shared=[ROOT/'App/Playback/MPVEngine.swift', ROOT/'App/ServerPresets.swift']
+    shared=[ROOT/'App/Playback/MPVEngine.swift', ROOT/'App/Playback/StartCurtainView.swift', ROOT/'App/ServerPresets.swift']
     shared += [ROOT/'App/Danmaku'/name for name in ['DanmakuHost.swift','DanmakuRepository.swift','DanmakuOverlay.swift']]
     # Keep Xcode's paths, sorting and object IDs identical on both build hosts.
     for path in sorted((ROOT/'TV').glob('*.swift'),key=lambda p:p.name) + shared:

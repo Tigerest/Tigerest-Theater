@@ -18,6 +18,9 @@ namespace OSXUtils
   // (XDR, Pro Display XDR, HDR external monitors with HDR enabled).
   bool ScreenSupportsEDR(const QScreen* screen);
 
+  // 减弱动态效果, as it is set now.
+  bool ReducesMotion();
+
   // The application menu's 设置…, ⌘, : it opens the settings window of the page in this window.
   void InstallSettingsMenuItem(QWindow* page);
 };

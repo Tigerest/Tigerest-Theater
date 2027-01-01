@@ -58,7 +58,7 @@ struct TVSettingSection: Identifiable {
             TVSettingDefinition(key: "video.aspect", title: "画面比例", help: nil,
                                 choices: choices([("normal", "保持原始比例"), ("zoom", "缩放填充"), ("force_4_3", "强制 4:3"), ("force_16_9", "强制 16:9"), ("force_16_9_if_4_3", "仅将 4:3 强制为 16:9"), ("stretch", "拉伸填满"), ("noscaling", "不缩放")]), defaultValue: "normal"),
             TVSettingDefinition(key: "video.deinterlace", title: "视频去隔行", help: nil, choices: choices([("no", "关闭"), ("yes", "开启")]), defaultValue: "no"),
-            TVSettingDefinition(key: "mpv.toneMapping", title: "HDR 色调映射", help: "HDR 片源转成电视当前画面时使用的曲线。",
+            TVSettingDefinition(key: "mpv.toneMapping", title: "HDR 色调映射", help: "Apple TV 版不输出 HDR：HDR 和杜比视界片源都会转成普通画面，这里选转换用的曲线。",
                                 choices: choices([("", "自动（默认）"), ("bt.2446a", "BT.2446A（自然耐看）"), ("bt.2390", "BT.2390（高光保留）"), ("mobius", "莫比乌斯曲线"), ("reinhard", "莱因哈德曲线"), ("hable", "Hable 电影曲线"), ("clip", "直接裁切高光")]), defaultValue: ""),
     ])
     private static let cacheSection = TVSettingSection(title: "缓存", settings: [
@@ -96,7 +96,32 @@ struct TVSettingSection: Identifiable {
                             help: "一集播完后，从头播放同一季的下一集。按返回退出、播放失败或没有下一集时停止。只影响这台 Apple TV。",
                             choices: choices([("no", "关闭"), ("yes", "开启")]), defaultValue: "no")
     ])
-    static let sections: [TVSettingSection] = [interpolationSection, episodeSection, videoSection, cacheSection, audioSection, subtitleSection]
+    /// What can be changed over the running film.
+    static var danmakuLook: [TVSettingDefinition] { ["danmaku.displayarea", "danmaku.fontsize", "danmaku.opacity", "danmaku.scrolltime"].compactMap { key in all.first { $0.key == key } } }
+    /// The choice beside the one set; `wraps`: after the last comes the first.
+    func beside(_ definition: TVSettingDefinition, by step: Int, wraps: Bool = false) -> TVSettingChoice? {
+        guard let at = definition.choices.firstIndex(where: { $0.value == value(definition.key) }) else { return definition.choices.first }
+        if definition.choices.indices.contains(at + step) { return definition.choices[at + step] }
+        return wraps ? definition.choices.first : nil
+    }
+    static var subtitleSize: TVSettingDefinition? { all.first { $0.key == "subtitles.size" } }
+    /// Plain-text subtitles are a little larger than mpv's own size, for the distance to a television.
+    var subtitleScale: String { String((Double(value("subtitles.size")) ?? 32) / 32 * 1.15) }
+    /// How danmaku look. Whether they are shown is asked in the player, and kept there for each account.
+    private static let danmakuSection = TVSettingSection(title: "弹幕", settings: [
+            TVSettingDefinition(key: "danmaku.fontsize", title: "弹幕字号", help: "是否显示弹幕在播放时的「弹幕」里开关，会记住。字号、速度、不透明度和显示范围也可以在那里边看边调。",
+                                choices: choices([("30", "30（小）"), ("40", "40"), ("50", "50（默认）"), ("60", "60"), ("70", "70"), ("80", "80（大）")]), defaultValue: "50"),
+            TVSettingDefinition(key: "danmaku.scrolltime", title: "弹幕速度", help: "一条弹幕从右边滚到左边用的时间，越短越快。",
+                                choices: choices([("5", "5 秒（很快）"), ("8", "8 秒"), ("10", "10 秒"), ("12", "12 秒"), ("15", "15 秒（默认）"), ("20", "20 秒"), ("25", "25 秒"), ("30", "30 秒（很慢）")]), defaultValue: "15"),
+            TVSettingDefinition(key: "danmaku.opacity", title: "弹幕不透明度", help: "数值越小越透明。",
+                                choices: choices([("0.3", "30%"), ("0.4", "40%"), ("0.5", "50%"), ("0.6", "60%"), ("0.7", "70%（默认）"), ("0.8", "80%"), ("0.9", "90%"), ("1", "100%")]), defaultValue: "0.7"),
+            TVSettingDefinition(key: "danmaku.displayarea", title: "弹幕显示范围", help: "弹幕最多占画面顶部多高。同屏太密时调小这一项，放不下的弹幕不显示。",
+                                choices: choices([("0.1", "10%"), ("0.2", "20%（默认）"), ("0.25", "25%"), ("0.33", "33%"), ("0.5", "50%"), ("0.67", "67%"), ("0.75", "75%")]), defaultValue: "0.2"),
+            TVSettingDefinition(key: "danmaku.outline", title: "弹幕描边", help: nil,
+                                choices: choices([("0", "0（关闭）"), ("0.5", "0.5"), ("1", "1（默认）"), ("1.5", "1.5"), ("2", "2"), ("3", "3"), ("4", "4")]), defaultValue: "1"),
+            TVSettingDefinition(key: "danmaku.bold", title: "弹幕粗体", help: nil, choices: choices([("no", "关闭"), ("yes", "开启")]), defaultValue: "yes"),
+    ])
+    static let sections: [TVSettingSection] = [interpolationSection, episodeSection, videoSection, cacheSection, audioSection, subtitleSection, danmakuSection]
     static var all: [TVSettingDefinition] { sections.flatMap(\.settings) }
 
     @Published private(set) var values: [String: String] = [:]
@@ -124,6 +149,14 @@ struct TVSettingSection: Identifiable {
         save()
     }
     private func save() { if persistent { UserDefaults.standard.set(values, forKey: Self.storageKey) } }
+
+    /// The look of danmaku by the names the danmaku host keeps them under.
+    var danmaku: [String: JSONValue] {
+        Dictionary(uniqueKeysWithValues: Self.danmakuSection.settings.map { definition in
+            let text = value(definition.key)
+            return (String(definition.key.dropFirst("danmaku.".count)), Double(text).map(JSONValue.number) ?? .bool(text == "yes"))
+        })
+    }
 
     /// The interpolation filter for these settings, nil when off. tvOS has
     /// only the efficient processor, and a 60 Hz television shows twice the
@@ -153,7 +186,7 @@ struct TVSettingSection: Identifiable {
         set("audio-normalize-downmix", value("audio.normalize"))
         set("audio-delay", String((Double(value("video.audio_delay.normal")) ?? 0) / 1000))
         // 1.15: plain text a little larger than mpv's size for viewing distance.
-        set("sub-scale", String((Double(value("subtitles.size")) ?? 32) / 32 * 1.15))
+        set("sub-scale", subtitleScale)
         set("sub-color", value("subtitles.color").isEmpty ? nil : value("subtitles.color"))
         let border = Int(value("subtitles.border_size")) ?? -1
         set("sub-border-size", border >= 0 ? String(border) : nil)
@@ -173,8 +206,9 @@ struct TVSettingSection: Identifiable {
     }
 
     /// The aspect ratio, once the video's own is known (as the iPad does).
-    func applyAspect(to engine: MPVEngine) throws {
-        let mode = value("video.aspect")
+    /// `mode`: another than the one set, for the film that plays.
+    func applyAspect(to engine: MPVEngine, mode: String? = nil) throws {
+        let mode = mode ?? value("video.aspect")
         let sourceAspect = engine.sourceAspect
         let force = mode == "force_4_3" ? "4:3" : (mode == "force_16_9" || (mode == "force_16_9_if_4_3" && abs(sourceAspect - 4 / 3) < 0.1) ? "16:9" : "no")
         try engine.set("video-unscaled", mode == "noscaling" ? "yes" : "no")

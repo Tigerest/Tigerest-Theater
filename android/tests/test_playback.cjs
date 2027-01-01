@@ -14,7 +14,7 @@ async function test(){
    const total=fs.statSync(media).size,m=/bytes=(\d+)-(\d*)/.exec(req.headers.range||''),start=m?+m[1]:0,end=m&&m[2]?+m[2]:total-1;
    res.writeHead(m?206:200,{'Content-Type':'video/mp4','Accept-Ranges':'bytes','Content-Length':end-start+1,...(m?{'Content-Range':`bytes ${start}-${end}/${total}`}:{})});fs.createReadStream(media,{start,end}).pipe(res);return;
   }
-  res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#101010;color:white"><h1>安卓播放器验收</h1></body>');
+  res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><script src="apploader.js" defer></script><body style="background:#101010;color:white"><h1>安卓播放器验收</h1></body>');
  });
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port;let c,restoreDanmaku;
  try{

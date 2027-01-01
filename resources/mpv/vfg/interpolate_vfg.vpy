@@ -14,8 +14,10 @@ mpv loads this file with vf=vapoursynth and hands over `video_in` and the
   scene_threshold   mean absolute RGB difference (0..1) from which two source frames
                     count as a shot change even when the SDK does not report one;
                     default 0.25, the RIFE script's rule; 0 leaves it to the SDK
-  threads           VapourSynth worker threads (default 4)
-  cache_mb          VapourSynth frame cache budget in MiB (default 1024)
+  threads           VapourSynth worker threads (default 4; 8 for a 4K picture)
+  cache_mb          VapourSynth frame cache budget in MiB (default 1024; 2048
+                    for a 4K picture, whose frames take 25 MB and 50 MB as RGB:
+                    with 1024 they are thrown out and converted again)
   streaming         true (default): the input is mpv's eof-aware stream
   monitor           true attaches the client's Monitor filter as the RIFE script
                     does; it then also needs plugin_path and session
@@ -201,7 +203,7 @@ class LiveStats:
 
     {t, output_fps, generated_fps, ms, repeats, disabled}: t is time.time()
     when it was written, the two rates are frames a second of wall-clock time,
-    ms is the mean time the plugin spent on one generated frame, repeats counts
+    ms is the mean time one generated frame kept the effect busy, repeats counts
     the repeated frames by reason, disabled is the reason generation stopped
     for the rest of the graph, or empty.
     """
@@ -413,8 +415,9 @@ try:
     for relative in ('python', 'python/Lib/site-packages/vapoursynth'):
         dll_directories.enter_context(os.add_dll_directory(str(runtime / relative)))
     dll_directory_cleanup = weakref.finalize(dll_directories, dll_directories.pop_all().close)
-    vs.core.num_threads = int(options.get('threads', 4))
-    vs.core.max_cache_size = int(options.get('cache_mb', 1024))
+    large = video_in.width >= 3200 or video_in.height >= 1800
+    vs.core.num_threads = int(options.get('threads', 8 if large else 4))
+    vs.core.max_cache_size = int(options.get('cache_mb', 2048 if large else 1024))
     if not hasattr(vs.core, 'tigerest_vfg'):
         vs.core.std.LoadPlugin(path=options['vfg_plugin_path'])
     build_vfg_filter(video_in, options).set_output()

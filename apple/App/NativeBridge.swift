@@ -71,7 +71,7 @@ import AppleCore
             case "hello": return .string("大河影院 Universal")
             case "getUserAgent": return .string(model.web.view.customUserAgent ?? "TigerestTheater/\(AppVersion.current)")
             case "finishServerSelection": return .bool(await model.finishServerSelection(arg(0).string ?? "", mode: arg(1).string ?? "", target: arg(2).string ?? "", history: arg(3).string))
-            case "takeServerSelectionError": return .bool(model.takeServerSelectionError())
+            case "takeServerSelectionError": return model.takeServerSelectionError()
             case "openServerSettings": model.openServerSettings(); return .null
             case "openQualitySettings": model.showQuality = true; return .null
             // Asked for from the settings over a video: it waits for the sheet as it did for the settings.

@@ -4,13 +4,13 @@ import XCTest
 @testable import TVHomeModel
 
 @MainActor final class TVHomeModelTests: XCTestCase {
-    private func model() async throws -> TVAppModel {
+    private func model(homeRounds: RetryRounds? = nil) async throws -> TVAppModel {
         _ = URLProtocol.registerClass(HomeFixtureProtocol.self)
         HomeFixtureProtocol.reset()
         let session = EmbySession(serverURL: "https://home-fixture.invalid", userID: "user", accessToken: "fixture", deviceID: "fixture", serverID: "fixture")
         // The choices these tests make stay out of the machine's own defaults.
         let suite = "tv-home-model-tests-" + UUID().uuidString
-        let model = TVAppModel(fixtureMode: false, store: TVSessionStore(initialSession: session), defaults: UserDefaults(suiteName: suite)!)
+        let model = TVAppModel(fixtureMode: false, store: TVSessionStore(initialSession: session), defaults: UserDefaults(suiteName: suite)!, homeRounds: homeRounds)
         await model.start()
         try await eventually { model.homeCards.count == 2 }
         addTeardownBlock { URLProtocol.unregisterClass(HomeFixtureProtocol.self); UserDefaults.standard.removePersistentDomain(forName: suite) }
@@ -177,6 +177,26 @@ import XCTest
         XCTAssertEqual(model.focusTarget, "tv.item.show")
     }
 
+    /// The server goes away while the home page is open: its row comes by itself later, the works that are there stay,
+    /// and a film that could not be started is not started behind the viewer's back.
+    func testTheRowOfTheHomePageComesOnceTheServerIsThere() async throws {
+        var now = 0.0
+        let model = try await model(homeRounds: RetryRounds(watchesNetwork: false, now: { now }, sleep: { now += $0; try await Task.sleep(for: .milliseconds(5)) }))
+        HomeFixtureProtocol.down = true; defer { HomeFixtureProtocol.down = false }
+        await model.play(HomeFixtureProtocol.movie("old"), resume: true)
+        XCTAssertNotNil(model.error); XCTAssertFalse(model.rounds.active)
+        await model.refresh()
+        XCTAssertNotNil(model.error); XCTAssertFalse(model.rounds.active, "The page is there: nothing takes it away later")
+        model.previewLibrary("series-library")
+        try await eventually { model.homeError == RetryRounds.words(.waiting) }
+        model.homeRounds.watched = true
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertNotNil(model.homeError); XCTAssertEqual(model.homeCards, [])
+        HomeFixtureProtocol.down = false
+        try await eventually { model.homeError == nil && !model.homeLoading && !model.homeCards.isEmpty }
+        XCTAssertEqual(model.homeLibraryID, "series-library"); XCTAssertFalse(model.homeRounds.active)
+    }
+
     func testUnavailableReturnWallDoesNotBlockDetailAndCanRetry() async throws {
         let model = try await model()
         HomeFixtureProtocol.enablePosterWall()
@@ -302,10 +322,11 @@ private final class HomeFixtureProtocol: URLProtocol, @unchecked Sendable {
     static func reset() { lock.withLock { stopped = false; posterWall = false; failedWallOffset = nil } }
     static func finishStop() { lock.withLock { stopped = true } }
     static func enablePosterWall() { lock.withLock { posterWall = true } }
+    nonisolated(unsafe) static var down = false
     static func failWall(at offset: Int?) { lock.withLock { failedWallOffset = offset } }
     static func series() -> JSONValue { .object(["Id": .string("show"), "Name": .string("Show"), "Type": .string("Series")]) }
     static func movie(_ id: String) -> JSONValue {
-        .object(["Id": .string(id), "Name": .string(id), "Type": .string("Movie"), "DateCreated": .string("2026-01-01T00:00:00Z"),
+        .object(["Id": .string(id), "Name": .string(id), "SortName": .string(String(id.prefix { !$0.isNumber }) + String(format: "%03d", Int(id.drop { !$0.isNumber }) ?? 0)), "Type": .string("Movie"), "DateCreated": .string("2026-01-01T00:00:00Z"),
                  "RunTimeTicks": .number(1_000_000_000), "UserData": .object(["PlaybackPositionTicks": .number(0), "PlayedPercentage": .number(0), "Played": .bool(false)])])
     }
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "home-fixture.invalid" }
@@ -313,6 +334,7 @@ private final class HomeFixtureProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let url = request.url!, path = url.path
         let query = Dictionary((URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { _, new in new })
+        if Self.down { client?.urlProtocol(self, didFailWithError: URLError(.timedOut)); return }
         let (afterStop, posterWall) = Self.lock.withLock { (Self.stopped, Self.posterWall) }
         if query["SortBy"] == "SortName", query["ParentId"] == "library",
            let failedOffset = Self.lock.withLock({ Self.failedWallOffset }), Int(query["StartIndex"] ?? "0") == failedOffset {

@@ -12,7 +12,8 @@ iPad and Apple TV packages are. Earlier releases are read from the GitHub API
 ``inline`` (default) is for CHANGELOG.md. ``ref`` is for docs/releases/*.md, the GitHub
 release body: the table rows stay short and the links go in reference definitions that
 belong at the end of the notes, before the ``tigerest-mirrors`` marker. The in-app update
-window shows the body as plain text, so long URLs at the top would push the notes down.
+window of clients up to 3.5.0 shows the body as plain text, so long URLs at the top would
+push the notes down (from 3.5.1 on it lays the Markdown out).
 """
 
 import argparse
@@ -31,8 +32,9 @@ SLOTS = {
         ("Windows 便携版", "x64.zip", "ZIP", "同上；完整解压后运行", "dl-win-zip"),
     ]],
     "android": [[("Android", "android.apk", "APK", "Android 15+，arm64-v8a / x86_64", "dl-android")]],
-    # Its own app; the file name says beta until the edition leaves it.
-    "androidtv": [[("Android TV（测试版）", "androidtv-beta.apk", "APK", "Android TV 9+ 的电视或盒子，arm64-v8a / armeabi-v7a", "dl-androidtv")]],
+    # Its own app. It was a beta, in name and file name, on the page of 3.5.0 only.
+    "androidtv": [[("Android TV", "androidtv.apk", "APK", "Android TV 9+ 的电视或盒子，arm64-v8a / armeabi-v7a", "dl-androidtv")],
+                  [("Android TV（测试版）", "androidtv-beta.apk", "APK", "Android TV 9+ 的电视或盒子，arm64-v8a / armeabi-v7a", "dl-androidtv")]],
     "mac": [[("Apple Silicon Mac", "arm64.dmg", "DMG", "macOS 26+，M 系列芯片", "dl-mac")]],
     # 2.9.4 renamed the iPad package to the iPhone/iPad universal one.
     "ios": [[("iPad / iPhone", "universal.ipa", "IPA", "iPadOS / iOS 26+，须自行签名安装", "dl-ios")],

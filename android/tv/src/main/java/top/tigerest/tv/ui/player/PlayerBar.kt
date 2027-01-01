@@ -10,7 +10,7 @@ import android.widget.LinearLayout
 import top.tigerest.tv.ui.*
 
 /** The controls of the bar, in their order. */
-enum class Control(val title: String) { PLAY("暂停"), PREVIOUS("上一集"), NEXT("下一集"), EPISODES("选集"), SUBTITLES("字幕"), AUDIO("音轨"), DANMAKU("弹幕"), SPEED("倍速"), CHAPTERS("章节"), PICTURE("画面"), INFO("信息") }
+enum class Control(val title: String) { PLAY("暂停"), PREVIOUS("上一集"), NEXT("下一集"), EPISODES("选集"), SUBTITLES("字幕"), AUDIO("音轨"), DANMAKU("弹幕"), SPEED("倍速"), CHAPTERS("章节"), PICTURE("画面"), INFO("信息"), REPORT("上报问题") }
 
 /** Title, timeline and controls at the lower edge of the picture. */
 class PlayerBar(context: Context, private val onControl: (Control) -> Unit) : LinearLayout(context) {
@@ -46,20 +46,23 @@ class NextCard(context: Context, onClick: () -> Unit) : FocusCard(context, grow 
     companion object { const val PICTURE = 144; const val WIDTH = 360 }
 }
 
-/** Words in the middle with one or two ways on: an error, the end of a film. */
+/** Words in the middle with the ways on: an error, the end of a film. */
 class MessageBox(context: Context) : FrameLayout(context) {
     private val title = context.label(size = 20, bold = true, lines = 2).apply { gravity = Gravity.CENTER }
     private val text = context.label(size = 15, color = Look.MUTED, lines = 5).apply { gravity = Gravity.CENTER }
-    private var act: () -> Unit = {}; private var leave: () -> Unit = {}
+    private var act: () -> Unit = {}; private var leave: () -> Unit = {}; private var report: (() -> Unit)? = null
     private val yes = TvButton(context, "", primary = true) { act() }; private val no = TvButton(context, "返回") { leave() }
+    private val tell = TvButton(context, Control.REPORT.title) { report?.invoke() }
     init {
         visible(false); isClickable = true; isFocusable = false; setBackgroundColor(0xE6080A0E.toInt())
-        addView(context.column(14) { gravity = Gravity.CENTER_HORIZONTAL; addView(title); addView(text); addView(context.row(12) { addView(yes); addView(no) }, linear().apply { topMargin = dp(6) }) }, frame(dp(560), WRAP, Gravity.CENTER))
+        addView(context.column(14) { gravity = Gravity.CENTER_HORIZONTAL; addView(title); addView(text); addView(context.row(12) { addView(yes); addView(tell); addView(no) }, linear().apply { topMargin = dp(6) }) }, frame(dp(560), WRAP, Gravity.CENTER))
     }
-    fun show(title: String, text: String, yes: String, act: () -> Unit, leave: () -> Unit) {
+    fun show(title: String, text: String, yes: String, act: () -> Unit, leave: () -> Unit, report: (() -> Unit)? = null) {
         if (this.title.text != title) this.title.text = title; if (this.text.text != text) this.text.text = text; if (this.yes.text != yes) this.yes.text = yes
-        this.act = act; this.leave = leave
+        this.act = act; this.leave = leave; this.report = report; tell.visible(report != null)
         if (visibility != View.VISIBLE) { visible(true); this.yes.requestFocus() }
     }
     fun hide() = visible(false)
+    /** A page over it is gone: back to the button that opened it. */
+    fun focusReport() = tell.requestFocus()
 }

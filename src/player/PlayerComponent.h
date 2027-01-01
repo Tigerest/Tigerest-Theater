@@ -35,6 +35,9 @@ class SystemLoad;
 #include "QtHelper.h"
 #include "MpvConfDocument.h"
 #include "PlaybackShortcuts.h"
+#include "FilmEnd.h"
+#include "StartSign.h"
+#include "StartCurtain.h"
 
 #include <mpv/client.h>
 
@@ -186,6 +189,17 @@ public:
   // Files of this computer for what is playing: subtitles, of which the last one is shown, and danmaku (XML or JSON),
   // which the plugin adds to those it has.
   void addDroppedFiles(const QStringList& subtitles, const QStringList& danmaku);
+  // The page asks the server about a film that the viewer chose, or that comes to nothing. From here
+  // to its first picture the screen is black and tells how far it is (startBlackChanged, startSignChanged).
+  // follows: it is the episode after the one that plays or has just ended.
+  Q_INVOKABLE void expectPlayback(bool coming, bool follows = false);
+  // Esc and the ways back in that time: ends the start as a stop in the player does. A film the page
+  // has only asked for cannot be stopped: startLeft tells the page not to begin with it.
+  // False when there is nothing to end.
+  Q_INVOKABLE bool leaveStart();
+  // How large the pages draw the sign of a start, in pixels of the screen for one of its own, and
+  // that nothing is to move: the system's own switch, as the page knows it. calm: less of it.
+  Q_INVOKABLE void setStartLook(double unit, bool still, bool calm = false);
   // Whether the plugin was loaded, once, at the start.
   bool danmakuLoaded() const { return m_shortcutFeatures.danmaku; }
 
@@ -387,6 +401,8 @@ Q_SIGNALS:
   void paused();                  // paused (covers all sub-states)
   void finished();                // playback finished successfully
   void canceled();                // playback was stopped (by user/via API)
+  // Told before canceled() of a film that broke off in the middle: the words for the viewer.
+  void endedEarly(const QString& notice);
   void error(const QString& msg); // playback stopped due to external error
   // To be phased out. Raised on finished() and canceled().
   void stopped();                 // playback finished successfully, or was stopped with stop()
@@ -396,9 +412,19 @@ Q_SIGNALS:
   // false if nothing is loaded, playback is paused, during seeking, or media is being loaded
   void videoPlaybackActive(bool active);
   void windowVisible(bool visible);
+  // What to say on the black over the pages until the first picture; an empty title for nothing.
+  // {title, progress, detail, leave, opening}, as StartWords; empty: nothing is said.
+  void startSignChanged(const QVariantMap& said);
+  // The pages go to black within ms, or come out of it.
+  void startBlackChanged(bool black, int ms);
+  // The viewer went back before the page had an answer about the film it asked for, or there was none for too long.
+  void startLeft(bool unanswered);
   // Raised by the bundled UOSC quality menu. JavaScript deliberately performs
   // the switch through Emby Web so position, track choices and session survive.
   void streamingBitrateRequested(qint64 bitrate);
+  // A subtitle file of the server's, by its number there, chosen in the player's
+  // own menu. The page's playback manager takes it, so the server remembers it.
+  void subtitleStreamRequested(int index);
   // A setting change paused or restored lines of the user's mpv.conf (for
   // example RIFE conflicts); the settings page shows the message.
   void mpvConfMessage(const QString& message);
@@ -508,6 +534,7 @@ private:
 private:
   friend class RifePlayerPlayback;
   friend class TestPlayerAsyncMpv;
+  friend class TestStartBlack;
   friend class TestWindowManager;
   // A command line for mpv, from the client's input map (host:player) and userCommand.
   bool runMpvCommand(const QString& command);
@@ -530,6 +557,8 @@ private:
     QVariant audioStream,subtitleStream;
     QVariant restoreAudioId,restoreSubtitleId;
     bool recovery=false;
+    QSize mediaSize;
+    QString mediaId;
   };
   QHash<qint64,WindowsRecoveryLoad> m_windowsRecoveryLoads;
   WindowsRecoveryLoad m_windowsCurrentLoad;
@@ -548,6 +577,7 @@ private:
   QElapsedTimer m_rifeClock;
   bool m_rifeSuppressedSvp=false;
   void beginInterpolationItem();
+  bool playsNoPicture() const;
   void pollInterpolation();
 #endif
 #ifdef Q_OS_MAC
@@ -627,7 +657,7 @@ private:
   void holdPreloadedHook(std::function<void()> resume);
   void completeStreamAdd(uint64_t reply, int error);
   void finishPreloadedStreams();
-  void startWithoutPendingStreams(quint64 hold);
+  void startWithoutPendingStreams(quint64 hold, MediaType target);
   void resumePreloadedHook();
   QString sanitizeMediaUrl(const QString& url, bool retainExistingCredential = false);
   void applyMediaAccessToken(const QString& token);
@@ -717,6 +747,7 @@ private:
   QString m_playbackError;
   // The last connection error of the file being opened, and where it was to come from (ConnectionCheck.h).
   QString m_networkError;
+  FilmEnd m_filmEnd;
   QElapsedTimer m_viewerTold;
   QUrl m_loadedUrl;
   int m_bufferingPercentage;
@@ -744,18 +775,76 @@ private:
     QString streamID;
     QString streamName;
     bool stale = false;
-    // Playback started without waiting for this add any longer.
+    // Playback started without waiting for this add any longer, and the
+    // viewer was told so.
     bool late = false;
+    bool told = false;
+    // Chosen in the player's menu, which has closed by now.
+    bool asked = false;
   };
   QHash<uint64_t, PendingStreamAdd> m_pendingStreamAdds;
   uint32_t m_streamAddSerial = 0;
+  // Subtitles the server keeps in files of their own, as uosc is told of them:
+  // {index, title, lang, file}, the address without its query.
+  QVariantList m_subtitleFiles;
+  void readSubtitleFiles(const QVariantList& given);
+  QVariantMap subtitleFile(const QString& url) const;
+  bool m_subtitleAsked = false;
   // Continues the on_preloaded hook once the item's stream adds have answered.
   std::function<void()> m_preloadedResume;
-  // How long on_preloaded waits for those answers. Emby extracts an embedded
-  // subtitle of a large file for minutes; the item starts without the track
-  // after this and takes it when it arrives.
-  int m_preloadedStreamWaitMs = 10000;
+  // How long on_preloaded waits for those answers. A subtitle that is there at
+  // once is in the first picture; a later one is taken when it arrives (Emby
+  // can need minutes for one it has to read out of a large file). Without its
+  // sound a film is not begun as soon.
+  int m_subtitleWaitMs = 1000;
+  int m_soundWaitMs = 10000;
   quint64 m_preloadedHold = 0;
+  // Told together once the first picture is out: a message before that is
+  // over before anybody can see it, and mpv has room for one only.
+  QStringList m_startNotices;
+  QString m_startNoticeKept;
+  QElapsedTimer m_startNoticeSince;
+  void tellStartNotices();
+
+  // The server's name for the film.
+  QString m_mediaId;
+  // The time from the click to the first picture. It goes by in black: over the pages, and in mpv's
+  // own window by m_startCurtain. Another stream of the film that plays has a card over its last picture.
+  static constexpr int StartCloseMs = 350, StartOpenMs = 400, StartLeaveMs = 200, StartStillMs = 100;
+  StartSign* m_startSign = nullptr;
+  StartCurtain* m_startCurtain = nullptr;
+  bool m_startSignLoaded = false;     // mpv has begun with the file it is about
+  bool m_startBlack = false;
+  bool m_startDark = false;           // the film before it left the pages black
+  bool m_startStill = false, m_startCalm = false;
+  QString m_startTransfer;
+  double m_startWhite = 0;
+  double m_startUnit = 1;
+  bool m_pictureOut = false;          // of the file that plays the first picture is there
+  QElapsedTimer m_startBlackSince;
+  StartWords m_startWords;
+  QTimer m_startGuard;                // the film plays, and nothing said that its picture is there
+  QTimer m_startLinger;               // after a film that ran to its end: the next one may follow at once
+  QHash<uint64_t, QImage> m_curtainPictures;
+  uint32_t m_curtainSerial = 0;
+  bool startStill() const;
+  int startMs(int ms) const;
+  void beginStart(bool black, StartSign::Stage stage);
+  // How far mpv is with the film whose start is still going on. It may have ended, or be about another one.
+  void startStage(StartSign::Stage stage);
+  void closeCurtain();
+  void placeCurtain();
+  void pictureOut();
+  void endStart();
+  bool m_filmAsked = false;           // asked for while something else plays
+  bool m_filmFollows = false;         // it is the episode after that
+  QElapsedTimer m_filmAskedSince;
+  bool m_songPlays = false;           // that is no film: a song, or what moves behind a page
+  bool m_localPlayback = false;
+  QTimer m_startSignTurn;
+  int m_startSignTurns = 0;
+  void showStartSign();
+  void drawStartSign();
   // Quality profiles queued to mpv. Requests run in order, so the shader
   // count read last in a batch answers after all of its options.
   struct ProfileApplication {
@@ -812,6 +901,24 @@ private:
 #ifdef Q_OS_WIN
   class SystemLoad* m_proLoadSampler = nullptr;
   int m_proVfgMode = -1;
+  // The size the server gives for the picture, before mpv has opened it.
+  QSize m_mediaSize;
+  // What was said once about a film is not said again.
+  QSet<QString> m_largePictureTold;
+  bool m_largePicture = false, m_pictureUnchecked = false;
+  // The first picture is out: a 4K one is not interpolated by itself.
+  void checkPictureSize();
+  // Whether RIFE may take the item, by its size.
+  bool rifeTakesSize(int width, int height) const;
+  rife::LagGuard m_vfgLag;
+  double m_vfgLagDelay = 0;
+  qint64 m_vfgLagFrom = 0;
+  qint64 m_vfgGaveUpAt = -1;
+  void watchFrameGeneration();
+  // For the player's own menus: user-data/tigerest/vfg {available, mode, factor}.
+  bool m_vfgOffered = false;
+  void publishVfg();
+  void vfgFailed(const QString& reason);
   // The factor asked for (0 follows the target frame rate) and the one in use.
   double m_proVfgFactor = 0;
   double m_proVfgEffectiveFactor = 0;
@@ -819,6 +926,12 @@ private:
   QString m_vfgStatsPath;
   void startConfiguredVfg();
   bool m_vfgStartPending = false;
+  // The film stands at its first picture for it: until it is sent to mpv, until mpv has taken it in, and until the
+  // picture has come through it (Awaited again: nothing more to wait for).
+  enum class VfgStart { None, Awaited, Sent, Taken };
+  VfgStart m_vfgStart = VfgStart::None;
+  qint64 m_vfgStartSince = -1;
+  void releaseVfgStart();
   // Why frame generation cannot run (files, RIFE runtime, GPU), empty if it can.
   QString vfgUnavailable() const;
   QString vfgComputeCapability() const;

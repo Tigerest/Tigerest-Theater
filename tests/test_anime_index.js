@@ -259,6 +259,31 @@ test('orders leave no two cards equal', () => {
     same(plain(A.SORTS.map(rule => rule.value)), ['recent', 'premiere', 'rank', 'score', 'collects', 'played', 'added', 'name']);
 });
 
+// What each platform's port is held to as well.
+test('every order in both directions', () => {
+    const table = require('./fixtures/anime-index/make.cjs'), all = JSON.parse(fs.readFileSync(table.FILE, 'utf8'));
+    assert.equal(fs.readFileSync(table.FILE, 'utf8').replace(/\r\n/g, '\n'), table.serialize(table.make()), 'a rule changed: run node tests/fixtures/anime-index/make.cjs and commit the file');
+    const indexes = all.indexes.map(one => A.build(A.assemble(all.libraries[one.library].view, all.libraries[one.library].lists), one.works ? all.works : null, A.clockAt(all.now, A.zoneTime(one.zone))));
+    for (const {index: at, selection, sorts} of all.queries) {
+        const index = indexes[at], list = A.query(index, selection).list, by = (value, direction) => A.sort(list.slice().reverse(), value, {enriched: index.enriched, selection, direction});
+        const value = {recent: 'lastAdded', played: 'lastPlayed', added: 'created', collects: 'collects', name: 'sortName'};
+        for (const [order, {own, asc, desc}] of Object.entries(sorts)) {
+            const said = entries => plain(entries.map(entry => order === 'premiere' ? [entry.card.id, entry.premiere, A.groupOf(entry.premiere)] : entry.card.id)), name = order + ' of index ' + at + ' ' + JSON.stringify(selection);
+            same(said(by(order, 'asc')), asc, name + ' ascending');
+            same(said(by(order, 'desc')), desc, name + ' descending');
+            same(said(by(order, '')), own === 'desc' ? desc : asc, name + ' in its own direction');
+            same(said(by(order, 'sideways')), own === 'desc' ? desc : asc, 'anything else is the order\'s own direction');
+            // The works without the value are the same ones, in the same places, both ways.
+            if (value[order]) { const without = by(order, 'asc').filter(entry => !entry.card[value[order]]).length; same(asc.slice(asc.length - without), desc.slice(desc.length - without), name); }
+        }
+    }
+    const films = all.queries[0].sorts;
+    same([films.score.asc.slice(-5), films.score.desc.slice(-5)], [['314', '315', '319', '316', '317'], ['314', '315', '319', '316', '317']], 'too few votes, whatever the score, then none at all');
+    same([films.premiere.asc.at(-1)[2], films.premiere.desc.at(-1)[2]], ['时间不明', '时间不明'], 'its heading stands last both ways');
+    same(A.SORTS.map(rule => A.directionOf(rule.value, '')), ['desc', 'desc', 'asc', 'desc', 'desc', 'desc', 'desc', 'asc']);
+    same([A.directionOf('rank', 'desc'), A.directionOf('recent', 'asc'), A.directionOf('recent', 'x')], ['desc', 'asc', 'desc']);
+});
+
 test('what a card says', () => {
     same(shown(anime, '星海旅团'), {title: '星海旅团', score: {text: '7.8', tmdb: false, top: false}, ribbon: '更新至 09 / 12', kind: 'airing', unwatched: 2, fresh: true, progress: 7 / 9,
         meta: '2026 秋 · 周三 22:00', tags: '奇幻 · 战斗', done: false, poster: {id: card(anime, '星海旅团').id, tag: 'tag' + card(anime, '星海旅团').id}});
@@ -303,7 +328,13 @@ test('the weekly schedule', () => {
     assert.equal(saturday.items[1].timeTitle, '次日 00:30');
     same(plain(everything.totals), {all: 10, library: 6, mine: 3});
     same(plain([everything.finished, everything.later]), [['旅猫', '歌岛', '已播完丁'], ['未开播戊 12/25']]);
-    same(plain(everything.entries.map(entry => entry.at)), everything.entries.map((entry, at) => at));
+    same(plain(everything.all.map(entry => entry.at)), everything.all.map((entry, at) => at));
+    // The same works as entries: what finished last and what begins first in front, and how far one is with them.
+    const beside = one => plain(one.map(entry => [entry.title, entry.time, entry.state, entry.card?.id || entry.image, entry.mine]));
+    same(beside(everything.beside.finished), [['歌岛', '12/6 播完', ['in', '已入库'], '1024', false], ['旅猫', '12/5 播完', ['wait', '还有 4 集没看'], '1023', true],
+        ['已播完丁', '11/19 播完', ['', '片库里没有'], everything.beside.finished[2].image, false]]);
+    same(beside(everything.beside.later), [['未开播戊', '12/25 开播', ['', '片库里没有'], everything.beside.later[0].image, false]]);
+    same(plain(everything.all.slice(everything.entries.length)), plain([...everything.beside.finished, ...everything.beside.later]));
     // By default only what the library has; "mine" only what is followed.
     const library = model({});
     assert.equal(library.entries.length, 6);
@@ -312,6 +343,16 @@ test('the weekly schedule', () => {
     same(plain(library.finished), ['旅猫', '歌岛']);
     same(names(model({mine: true}).entries).sort(), ['星海旅团', '花城物语', '雨镜'].sort());
     same(plain(model({mine: true}).finished), ['旅猫'], 'followed, and over for this quarter');
+    same(names(model({mine: true}).beside.finished), ['旅猫']);
+    // A season in two parts is one work: while it goes on, or more of it is to come, it has not finished.
+    const split = (airdate, ...parts) => {
+        const owner = anime.cards.find(card => card.name === '旅猫').seasons[0], [match] = owner.matches, index = Object.assign(Object.create(Object.getPrototypeOf(anime)), anime);
+        index.cards = anime.cards.map(card => card.name !== '旅猫' ? card : Object.assign({}, card, {seasons: [Object.assign({}, owner, {matches: [match, ...parts.map(part => Object.assign({}, match, {id: part}))]})]}));
+        const first = data.schedule.items.find(item => String(item.subject) === match.id);
+        return A.schedule(index, {quarter: data.schedule.quarter, items: [...data.schedule.items, ...parts.map(part => Object.assign({}, first, {subject: part, episodes: [{sort: 1, airdate}]}))]}, {});
+    };
+    const count = week => ['finished', 'later'].map(kind => names(week.beside[kind]).filter(name => name === '旅猫').length).concat(names(week.entries).filter(name => name === '旅猫').length);
+    same([count(split('2026-11-20', 'p2')), count(split('2027-01-06', 'p2')), count(split('2027-01-06', 'p2', 'p3'))], [[1, 0, 0], [0, 1, 0], [0, 1, 0]]);
     assert.equal(library.entries.find(entry => entry.title === '歌岛'), undefined);
     // An hour and a half later tonight's episode has gone out and is not in the library yet.
     const later = A.schedule(A.build(libraryOf(0), data.works, A.clockAt(data.now + 110 * 60e3, shanghai)), data.schedule, {});

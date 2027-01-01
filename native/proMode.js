@@ -1253,6 +1253,7 @@ function createProMode(player) {
         }
     }
     let vfgFactorChoice = null;               // the factor chosen here while the filter is off
+    let vfgOff = false;                       // switched off here, not by the client
     // What the script counted in its last half second, while that is fresh.
     const vfgLive = () => load?.vfg && Math.abs(Date.now() / 1000 - Number(load.vfg.t)) < 3 ? load.vfg : null;
     const vfgFactor = () => vfg.mode >= 0 ? Number(vfg.factor) || 0 : vfgFactorChoice ?? (Number(vfg.settingFactor) || 0);
@@ -1279,6 +1280,7 @@ function createProMode(player) {
     }
     async function applyVfg(mode, factor) {
         vfgFactorChoice = factor;
+        vfgOff = mode < 0;
         const result = await player.proSetVfg(mode, factor);
         if (!result?.ok) notify(`VFG 没有启动：${result?.error || '未知原因'}`, true);
         await refreshVfg();
@@ -1653,7 +1655,8 @@ function createProMode(player) {
         }
         if (vfg?.configured) {
             const stored = String(vfg.setting), storedFactor = String(Number(vfg.settingFactor) || 0);
-            if (String(vfg.mode) !== stored) {
+            // Off for a 4K film, or because the card did not keep up, is nobody's choice to save.
+            if (String(vfg.mode) !== stored && (vfg.mode >= 0 || vfgOff)) {
                 list.push({key: 'vfg-mode', other: true, before: stored, now: String(vfg.mode),
                     def: {title: 'VFG 档位', kind: 'choice', choices: VFG_MODES, save: 'setting', setting: ['video', 'vfg'],
                         store: text => VFG_SETTING[Number(text) + 1]}});
@@ -2299,7 +2302,7 @@ function createProMode(player) {
         generated = null; generatedRate = null;
         mirror.clear(); pending.clear(); touched.clear(); baseline.values.clear(); baseline.shaders = [];
         history.length = 0; shaderRows = []; shadersTouched = false; frozenUntil = 0; rebaselineUntil = 0;
-        paceSamples.length = lateSamples.length = 0; rateHistory.length = 0; pace = {dropRate: 0, decoderRate: 0, missed: null}; vfgFactorChoice = null; rtxWanted = null;
+        paceSamples.length = lateSamples.length = 0; rateHistory.length = 0; pace = {dropRate: 0, decoderRate: 0, missed: null}; vfgFactorChoice = null; vfgOff = false; rtxWanted = null;
         hideTip();
         // Emby's page stays loaded underneath; it must not take focus or keys.
         inerted = [...document.body.children].filter(node => node !== host && !node.inert);

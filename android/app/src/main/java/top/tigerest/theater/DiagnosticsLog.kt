@@ -93,7 +93,7 @@ class DiagnosticsLog(private val clock: () -> Long = System::currentTimeMillis) 
         val safeLevel = level.takeIf { it in setOf("debug","info","warning","error","fatal") } ?: "info"
         val clean = ReportLogSanitizer.sanitize(message)
         if(message.length > ReportLogSanitizer.MAX_RECORD_CHARS) truncated = true
-        val text = "${Instant.ofEpochMilli(time)} [$safeLevel] Android - $clean\n"
+        val text = "${Instant.ofEpochMilli(time)} [$safeLevel] ${BuildConfig.CLIENT_PLATFORM} - $clean\n"
         val size = text.toByteArray(Charsets.UTF_8).size
         records.addLast(Record(time,text,size)); bytes += size
         while(bytes > MAX_BYTES || records.size > MAX_RECORDS) { bytes -= records.removeFirst().bytes; truncated = true }

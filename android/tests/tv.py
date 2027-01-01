@@ -2,7 +2,7 @@
 
 python tv.py <serial> <command…> [, <command…>]…
   start [url]          (re)starts the app; with url signed in to tests/tv_server.py
-  keys DOWN OK 2xLEFT  presses keys: UP DOWN LEFT RIGHT OK BACK MENU PLAY (play/pause) FF REW NEXT PREV HOME; 1.5s waits; long:OK holds
+  keys DOWN OK 2xLEFT  presses keys: UP DOWN LEFT RIGHT OK BACK MENU PLAY (play/pause) FF REW NEXT PREV HOME INFO CC (subtitles); 1.5s waits; long:OK holds
   text <words>         types (letters and digits only)
   wait <words> [s]     until these words are on the screen
   tree                 the texts on the screen, the focused view marked with >>
@@ -11,7 +11,7 @@ python tv.py <serial> <command…> [, <command…>]…
 """
 import io, pathlib, re, subprocess, sys, time, xml.etree.ElementTree as ET
 ADB = 'D:/CodexDeps/TigerestTheater/android/sdk/platform-tools/adb.exe'; APP = 'top.tigerest.theater.tv.debug'
-KEYS = dict(UP=19, DOWN=20, LEFT=21, RIGHT=22, OK=23, BACK=4, MENU=82, PLAY=85, FF=90, REW=89, NEXT=87, PREV=88, HOME=3, ENTER=66, INFO=165)
+KEYS = dict(UP=19, DOWN=20, LEFT=21, RIGHT=22, OK=23, BACK=4, MENU=82, PLAY=85, FF=90, REW=89, NEXT=87, PREV=88, HOME=3, ENTER=66, INFO=165, CC=175)
 class Tv:
     def __init__(self, serial): self.serial = serial
     def adb(self, *args, binary=False):

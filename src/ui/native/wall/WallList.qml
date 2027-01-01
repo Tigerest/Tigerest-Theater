@@ -71,6 +71,7 @@ FocusScope {
     // ---- What is in it ---------------------------------------------------------------------
     readonly property var works: data ? data.works : ({})
     readonly property string sorted: data && data.controls.sort || ""
+    readonly property string way: data && data.controls.direction || ""       // "asc" or "desc"; "" for an order without a direction
     property bool placed: false
     property real begun: -1                        // the view it was made with, whose fed() may still come
     function take(change) {
@@ -134,7 +135,7 @@ FocusScope {
 
     // Item's default property is hidden by `data`, so what is in here has to be named.
     children: [
-        // ---- The head: a press orders the wall by that column
+        // ---- The head: a press orders the wall by that column, another turns the order round
         Item {
             id: head
             x: list.edge; width: list.width - list.edge * 2; height: 38
@@ -154,7 +155,7 @@ FocusScope {
                     x: at ? at.x - 8 : 0; width: Math.min(at ? at.width + 16 : 0, words.implicitWidth + 34); height: head.height - 4
                     reach: [0, 4, 0, 4]; radius: 7; give: .97
                     text: modelData[1]
-                    tip: order.length && !on ? "按" + text + "排" : ""
+                    tip: !order.length ? "" : !on ? "按" + text + "排" : list.way === "asc" ? "改为降序" : list.way ? "改为升序" : ""
                     Accessible.role: Accessible.ColumnHeader
                     onClicked: list.sortBy(order)
                     Keys.onDownPressed: list.focusLines(true)
@@ -173,6 +174,8 @@ FocusScope {
                         Icon {
                             x: words.x + words.width + 3; anchors.verticalCenter: parent.verticalCenter
                             width: 13; height: 13; name: "down"; color: Theme.accent
+                            rotation: title.on && list.way === "asc" ? 180 : 0
+                            Behavior on rotation { enabled: title.on; NumberAnimation { duration: Theme.time(260, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } } }
                             opacity: title.on ? 1 : 0; visible: opacity > 0
                             transform: Translate { y: title.on ? 0 : -7; Behavior on y { NumberAnimation { duration: Theme.time(320, "move"); easing { type: Easing.BezierSpline; bezierCurve: Theme.ease } } } }
                             Behavior on opacity { NumberAnimation { duration: Theme.time(Theme.quick) } }

@@ -572,35 +572,42 @@
     }
     const groupOf = premiere => premiere.length >= 10 ? quarterOf(premiere).label : premiere.slice(0, 4) || '时间不明';
 
+    // descending: the direction an order has by itself. The other one can be asked for (sort).
     const SORTS = [
         {value: 'recent', label: '最近更新', key: entry => entry.card.lastAdded, descending: true},
         {value: 'premiere', label: '开播时间', descending: true, grouped: true},
-        {value: 'rank', label: 'Bangumi 排名', key: entry => (entry.season?.rank || entry.card.rank) || 1e9, enriched: true},
+        {value: 'rank', label: 'Bangumi 排名', key: entry => entry.season?.rank || entry.card.rank, enriched: true},
         {value: 'score', label: '评分', descending: true},
         {value: 'collects', label: '收藏人数', key: entry => entry.card.collects, descending: true, enriched: true},
         {value: 'played', label: '最近观看', key: entry => entry.card.lastPlayed, descending: true},
         {value: 'added', label: '入库时间', key: entry => entry.card.created, descending: true},
         {value: 'name', label: '片名', key: entry => entry.card.sortName, text: true},
     ];
-    // Too few votes sorts below every counted score and above none at all.
-    const sortScore = (entry, enriched) => !enriched ? entry.card.tmdbRating : !entry.card.score ? 0 : entry.card.votes >= VOTES ? (entry.season?.score || entry.card.score) : 0.01;
+    const FEW = -1;                         // the key of a score with too few votes
+    const sortScore = (entry, enriched) => !enriched ? entry.card.tmdbRating : !entry.card.score ? 0 : entry.card.votes >= VOTES ? (entry.season?.score || entry.card.score) : FEW;
+    // The direction an order stands in: 'asc' or 'desc'. direction: '' for the order's own.
+    const directionOf = (value, direction) => direction === 'asc' || direction === 'desc' ? direction : SORTS.find(rule => rule.value === value)?.descending ? 'desc' : 'asc';
 
-    // Equal keys fall back to the sort name and then the id, so the order is
-    // the same everywhere. Only the order by name depends on the platform:
-    // it uses the platform's own Chinese collation.
-    function sort(list, value, {enriched = false, selection = {}} = {}) {
-        const rule = SORTS.find(candidate => candidate.value === value) || SORTS[0];
+    // direction: 'asc', 'desc', or '' for the order's own. It turns only what has
+    // a value: works without one (no rank, no score, no date, never watched) come
+    // last both ways, and before them those whose score has too few votes. Equal
+    // keys fall back to the sort name and then the id, ascending both ways, so
+    // the order is the same everywhere. Only the order by name depends on the
+    // platform: it uses the platform's own Chinese collation.
+    // tests/fixtures/anime-index/sort-directions.json has the cases every
+    // platform's port is checked against.
+    function sort(list, value, {enriched = false, selection = {}, direction = ''} = {}) {
+        const rule = SORTS.find(candidate => candidate.value === value) || SORTS[0], turn = directionOf(rule.value, direction) === 'desc' ? -1 : 1;
         const key = rule.value === 'premiere' ? entry => (entry.premiere = premiereOf(entry, selection)) : rule.value === 'score' ? entry => sortScore(entry, enriched) : rule.key;
-        const keyed = list.map(entry => [key(entry), entry]);
         const collator = rule.text && typeof Intl !== 'undefined' ? new Intl.Collator('zh-CN') : null;
-        keyed.sort((a, b) => {
-            const order = collator ? collator.compare(a[0], b[0]) : text(a[0], b[0]);
-            return (rule.descending ? -order : order) || text(a[1].card.sortName, b[1].card.sortName) || text(a[1].card.id, b[1].card.id);
-        });
-        return keyed.map(pair => pair[1]);
+        // [0 with a value, 1 with too few votes, 2 without; the value; the entry]
+        const keyed = list.map(entry => { const own = key(entry); return [!own ? 2 : own === FEW ? 1 : 0, own, entry]; });
+        keyed.sort((a, b) => a[0] - b[0] || (a[0] ? 0 : turn * (collator ? collator.compare(a[1], b[1]) : text(a[1], b[1])))
+            || text(a[2].card.sortName, b[2].card.sortName) || text(a[2].card.id, b[2].card.id));
+        return keyed.map(one => one[2]);
     }
 
-    // The shortcuts above the wall, each with how many cards it leaves.
+    // The shortcuts above the wall, each with how many cards it leaves. An order one names stands in its own direction.
     function presets(index) {
         const list = [], today = index.clock.today, series = index.type === 'tvshows';
         if (series) {
@@ -680,11 +687,16 @@
         return day.today && label ? ['wait', `今天 ${label} 播出`] : ['', '还没播出'];
     }
 
+    // How far the viewer is with a season that has finished.
+    const seenOf = season => !season.watched ? ['in', '已入库'] : season.unwatched ? ['wait', `还有 ${season.unwatched} 集没看`] : ['in', '看完了'];
+
     // schedule: the backend's answer for the quarter ({quarter, items}), or
     // null when there is only Emby to go by. mine: only what the user follows.
     // all: also this quarter's shows the library does not have.
+    // finished, later: the titles that have no day this week. beside: the same works as entries, what finished last and
+    // what begins first in front. all: every entry by its `at`, those of the week before those beside it.
     function schedule(index, answer, {mine = false, all = false} = {}) {
-        const clock = index.clock, week = weekOf(clock), days = new Map(week.map(one => [one.weekday, one])), entries = [], finished = [], later = [];
+        const clock = index.clock, week = weekOf(clock), days = new Map(week.map(one => [one.weekday, one])), entries = [], finished = [], later = [], beside = {finished: [], later: []};
         const totals = {all: 0, library: 0, mine: 0};
         const following = card => card.my.includes('following') || card.my.includes('new');
         const shown = (card, isMine) => (all || Boolean(card)) && (!mine || isMine);
@@ -712,8 +724,13 @@
                 const place = dated.map((episode, at) => ({at, off: Math.abs(daysBetween(episode.airdate, day.day))})).filter(one => one.off <= 1).sort((a, b) => a.off - b.off || a.at - b.at)[0];
                 if (!place) {
                     const listed = shown(found?.card, Boolean(found) && following(found.card));
-                    if (dated.length && dated[dated.length - 1].airdate < week[0].day) { if (listed) finished.push(title); continue; }
-                    if (dated.length && dated[0].airdate > week[6].day) { if (listed) later.push(title + ' ' + dated[0].airdate.slice(5).replace('-', '/')); continue; }
+                    const aside = (kind, date, said, state) => {
+                        beside[kind].push({title, day: date, minutes: 0, time: `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} ${said}`, timeTitle: '', number: 0, state: found ? state : ['', '片库里没有'],
+                            card: found?.card || null, season: found?.season || null, mine: Boolean(found) && following(found.card), carried: Boolean(item.carried),
+                            poster: found ? posterOf(found.card, found.season) : null, image: found ? '' : item.image || '', subjectId: String(item.subject)});
+                    };
+                    if (dated.length && dated[dated.length - 1].airdate < week[0].day) { if (listed) { finished.push(title); aside('finished', dated[dated.length - 1].airdate, '播完', found && seenOf(found.season)); } continue; }
+                    if (dated.length && dated[0].airdate > week[6].day) { if (listed) { later.push(title + ' ' + dated[0].airdate.slice(5).replace('-', '/')); aside('later', dated[0].airdate, '开播', ['', '还没播出']); } continue; }
                 }
                 const aired = Boolean(place) && dayAt(day.day) / 6e4 + slot.minutes <= nowMinutes;
                 // Bangumi numbers on across seasons; Emby's number is counted from where the match starts.
@@ -735,7 +752,16 @@
             }
         }
         for (const one of week) one.items.sort((a, b) => a.minutes - b.minutes || text(a.title, b.title) || text(a.subjectId, b.subjectId) || text(a.card?.id || '', b.card?.id || '') || (a.season?.i || 0) - (b.season?.i || 0));
-        return {week, entries, finished, later, totals, enriched: Boolean(answer), quarter: answer?.quarter || ''};
+        // Two parts of one season are one work here: where it goes on, or what is to come of it, is what counts.
+        const once = (list, ...others) => list.filter((one, at) => !one.season || ![...list.slice(0, at), ...others.flat()].some(other => other.season === one.season));
+        const byTitle = (a, b) => text(a.title, b.title) || text(a.subjectId, b.subjectId);
+        beside.finished.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0) || byTitle(a, b));
+        beside.later.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0) || byTitle(a, b));
+        beside.later = once(beside.later, entries);
+        beside.finished = once(beside.finished, entries, beside.later);
+        const every = [...entries, ...beside.finished, ...beside.later];
+        every.forEach((entry, at) => { entry.at = at; });
+        return {week, entries, finished, later, beside, all: every, totals, enriched: Boolean(answer), quarter: answer?.quarter || ''};
     }
 
     // Whether the library is one that new episodes come to: something of it is on the air, is about to begin or was
@@ -1289,7 +1315,7 @@
         }
     }
 
-    window.TigerestAnimeIndex = {rows, strays, assemble, build, query, sort, SORTS, presets, view, posterOf, schedule, keepsUp, quarterOf, quarterShown, premiereOf, groupOf, slotOf,
+    window.TigerestAnimeIndex = {rows, strays, assemble, build, query, sort, directionOf, SORTS, presets, view, posterOf, schedule, keepsUp, quarterOf, quarterShown, premiereOf, groupOf, slotOf,
         clockAt, zoneTime, daysBetween, day, minute, WEEKDAYS, WEEK_ORDER, SEASON_NAMES, DAY_STARTS, AnimeStore, instance: null};
     window._animeIndexPlugin = class extends AnimeStore {
         constructor(options) { super(options); window.TigerestAnimeIndex.instance = this; }

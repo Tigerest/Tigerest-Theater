@@ -24,7 +24,8 @@
     const SERVER_PROBE_BYTES = 65536;
     const SERVER_PROBE_TIMEOUT_MS = 15000;
     const SERVER_PROBE_INTERVAL_MS = 20000;
-    const SLOW_NOTICE = '服务器传来的数据很慢，还在继续等视频打开';
+    // As every client says it (tests/fixtures/wait-words.json).
+    const SLOW_NOTICE = '影片送得很慢，请检查一下网络和服务器。可以再等等，或者按 Esc 就能开溜';
 
     // Asking for a transcode, a playlist or a live channel would start work on
     // the server, so only plain files are asked for.
@@ -152,8 +153,102 @@
         return start >= 0 && end > start ? {start: start / 1e7, end: end / 1e7} : null;
     }
 
+    // The start of a film on the desktop. From the click to the first picture the screen is black and says how far it
+    // is (PlayerComponent::expectPlayback), and the viewer can go back at every moment: also while only the page's
+    // playback manager knows of the film, which cannot be told to let it be. So it is remembered here until play() comes.
+    // The players of the phone and the iPad start in black as well and do most of it themselves: the phone's only hears
+    // that a film comes, and the iPad's not even that (it has no expectPlayback).
+    const start = window.TigerestStart = (() => {
+        const DIALOG = '.dialogContainer,dialog,.MuiModal-root,[role="dialog"],[role="alertdialog"]';
+        let film = {}, left = null, heard = null, watch = null;
+        let black = false, over = -Infinity, shown = false, style = null;
+        // The episode that plays, or that has just run to its end: the one after it has a line of its own.
+        let last = null;
+        const place = item => item?.Type === 'Episode' && item.SeriesId && item.IndexNumber > 0
+            ? {series: item.SeriesId, season: Number(item.ParentIndexNumber) || 0, first: item.IndexNumber, last: item.IndexNumberEnd || item.IndexNumber, over: 0} : null;
+        function follows(item) {
+            const next = place(item);
+            return !!next && !!last && next.series === last.series && (!last.over || Date.now() - last.over < 15000) &&
+                (next.season === last.season ? next.first === last.last + 1 : next.season === last.season + 1 && next.first === 1);
+        }
+        // The page's own ring (Emby and Jellyfin have the same) would turn beside this one until the page is dark.
+        function hideRing(on) {
+            if (on && !style && document.head) {
+                style = document.createElement('style');
+                style.textContent = 'html.tigerest-starting .docspinner { visibility: hidden !important; }';
+                document.head.appendChild(style);
+            }
+            document.documentElement?.classList.toggle('tigerest-starting', on);
+        }
+        // From the beginning on: a local file starts without a word of the page, and its black takes the buttons too.
+        function listen() {
+            const player = window.api?.player;
+            if (typeof player?.expectPlayback !== 'function') return null;
+            if (heard === player) return player;
+            heard = player;
+            player.startLeft?.connect(unanswered => {
+                api.onLeft?.();
+                // Its address is on the way to mpv: as if it had been there a moment earlier.
+                if (film.begun) player.stop();
+                else left = film;
+                if (unanswered === true) window.TigerestLocalPlayer?.notify?.('服务器一直没有回应，请稍后再试');
+            });
+            player.startBlackChanged?.connect(on => { black = Boolean(on); if (!black) over = Date.now(); hideRing(black); });
+            player.windowVisible?.connect(visible => { shown = Boolean(visible); });
+            return player;
+        }
+        function tell(coming, item) {
+            const player = listen();
+            if (!player) return false;
+            watch?.disconnect();
+            watch = null;
+            // It came to nothing after the viewer had left it. What is played next is not that one.
+            if (!coming && left === film) { left = null; film = {}; }
+            // Only the desktop says when its black is over.
+            hideRing(coming && !!player.startBlackChanged);
+            player.expectPlayback(coming, coming && follows(item));
+            // A question or an error of the page about the film has to be seen. Once mpv has it, this ends nothing.
+            if (coming && typeof MutationObserver === 'function' && document.body) {
+                watch = new MutationObserver(changes => {
+                    if (changes.some(change => [...change.addedNodes].some(node => node.matches?.(DIALOG)))) tell(false);
+                });
+                watch.observe(document.body, {childList: true});
+            }
+            return true;
+        }
+        const api = {
+            listen, tell,
+            // A remote's or gamepad's buttons are for the black then, which takes them itself (onHostInput in webview.qml).
+            // Back ends it, and the page may hear of that before it hears of the button.
+            takesInput: () => !shown && (black || Date.now() - over < 300),
+            // Pressed on a page of the client, which does not know yet what it leads to.
+            click() { film = {}; return tell(true); },
+            // The playback manager asks the server for this one now.
+            request(id, item) {
+                // It is what the viewer has turned away from already.
+                if (left && left === film && !film.id) { film.id = id; return; }
+                if (left?.id === id) left = null;
+                if (film.id || film.begun || left === film) film = {};
+                film.id = id;
+                tell(true, item);
+            },
+            // It is on its way to mpv, or has come to its end. The viewer who ended it starts anew.
+            plays(item) { last = place(item); },
+            ended(whole) { if (!whole) last = null; else if (last) last.over = Date.now(); },
+            // play() brings the film. Whether the viewer has left it: 'now', or 'before' when another was asked for since.
+            wasLeft(id) {
+                const gone = left && (left === film ? 'now' : left.id && left.id === id ? 'before' : '');
+                if (gone) left = null;
+                if (gone === 'now' || film.begun) film = {};
+                if (!gone) film.begun = true;
+                return gone;
+            }
+        };
+        return api;
+    })();
+
     class mpvVideoPlayer {
-        constructor({ events, loading, appRouter, globalize, appHost, appSettings, confirm, dashboard, connectionManager, ServerConnections, playbackManager }) {
+        constructor({ events, loading, appRouter, globalize, appHost, appSettings, confirm, dashboard, connectionManager, ServerConnections, playbackManager, requests }) {
             this.events = events;
             // Passed by Jellyfin's plugin manager only.
             this.playbackManager = playbackManager;
@@ -166,6 +261,20 @@
             this.appSettings = appSettings;
 
             this.setTransparency = dashboard.default.setBackdropTransparency.bind(dashboard);
+
+            // Emby's playback manager, for these two alone: it asks the server about a film before it calls play().
+            if (requests) {
+                events.on(requests, 'playbackrequest', (event, player, state) => {
+                    // A trailer of the web has no number: it plays in the page, with the page's own player. Nothing here would
+                    // hear of it, and the sign would stay over the picture.
+                    const item = state?.NowPlayingItem;
+                    const elsewhere = !!player && player !== this && (player.isLocalPlayer === false || !!player.canPlayMediaType?.('Video'));
+                    if (item?.MediaType === 'Video' && item.Id && !state.IsBackgroundPlayback && !elsewhere) start.request(String(item.Id), item);
+                });
+                events.on(requests, 'playbackcancelled', () => start.tell(false));
+            }
+            start.onLeft = () => this.loading.hide();
+            start.listen();
 
             /**
              * @type {string}
@@ -294,6 +403,7 @@
              * @private
              */
             this.onEnded = () => {
+                start.ended(true);
                 // MPV has already ended the file. Emby's synchronous stopped
                 // handlers can call stop() again while this signal is being
                 // delivered, which deadlocks a native macOS VO teardown.
@@ -306,6 +416,7 @@
 
             this.onCanceled = () => {
                 console.log('[MPV Signal] canceled');
+                start.ended(false);
                 // CLOSE_WIN/Escape/q already issued stop inside mpv. Mark it
                 // before notifying Emby so its cleanup cannot send a second
                 // synchronous stop into the terminating native VO.
@@ -447,6 +558,7 @@
             };
             this.handleError = async (error) => {
                 window.TigerestWatch?.failed?.();
+                start.tell(false);
                 this.clearStartupTimer();
                 this.loading.hide();
                 this._sessionActive = false;
@@ -505,6 +617,7 @@
                 if (this._sessionId !== session || elsewhere()) return {over: true};
                 // The page asks for another stream of the same film now, as when the viewer takes another quality.
                 this._handedOver = true;
+                start.click();
                 // Both servers show a text for their own name of it only.
                 this.events.trigger(this, 'error', [{type: jellyfin ? 'MEDIA_DECODE_ERROR' : 'mediadecodeerror'}]);
             };
@@ -529,6 +642,11 @@
                 try { await previousStop; }
                 finally { if (this._nativeStopPromise === previousStop) this._nativeStopPromise = null; }
             }
+            // The last moment at which it can still be left out: from here on the address is on its way.
+            const left = options.fullscreen && start.wasLeft(String(options.item?.Id));
+            if (left === 'now') return this.declineLeft(options);
+            // The other film has the playback manager by now: a word about this one would be taken for one about that.
+            if (left) return new Promise(() => {});
             this.clearStartupTimer();
             this.loading.hide();
             this._started = false;
@@ -556,8 +674,10 @@
 
             window.TigerestCommunityAccount?.current?.keepUser();
             this.resetSubtitleOffset();
+            // The desktop has a sign of its own for the time until the first picture; two would turn side by side.
             if (options.fullscreen) {
-                this.loading.show();
+                if (!start.tell(true, options.item)) this.loading.show();
+                start.plays(options.item);
             }
             window.TigerestFaultReports?.setPlayback({
                 itemId: options.item?.Id, serverId: options.item?.ServerId, mediaSourceId: options.mediaSource?.Id
@@ -577,6 +697,25 @@
                 if (answer?.over) return answer.answered ? undefined : new Promise(() => {});
                 throw error;
             }
+        }
+
+        /**
+         * The viewer went back to the page while the server was being asked for
+         * this film. It does not begin then: for the page's playback manager it
+         * is stopped at the moment it starts, where it would have begun.
+         * @private
+         */
+        async declineLeft(options) {
+            console.log('[MPV] The viewer had left before the server answered');
+            this.loading.hide();
+            this._started = this._timeUpdated = this._handedOver = false;
+            this._sessionActive = true;
+            this._nativeStopRequested = true;
+            const session = ++this._sessionId;
+            this._currentPlayOptions = options;
+            this._currentSrc = options.url;
+            this._currentTime = (options.playerStartPositionTicks || 0) / 10000 || null;
+            setTimeout(() => { if (this._sessionId === session) this.onCanceled(); });
         }
 
         clearStartupTimer() {
@@ -609,10 +748,11 @@
                 // Another quality of what plays, or a file whose first picture is out:
                 // the page cannot be seen. Lasts until the next time the server is asked.
                 this._slowOsd = true;
-                player.showOsdText(`${SLOW_NOTICE}，按 Esc 不等了`, SERVER_PROBE_INTERVAL_MS + SERVER_PROBE_TIMEOUT_MS);
+                player.showOsdText(SLOW_NOTICE, SERVER_PROBE_INTERVAL_MS + SERVER_PROBE_TIMEOUT_MS);
                 return;
             }
-            if (this._slowNotice) return;
+            // On the desktop the page is black: what is awaited, how fast it comes and how to leave stands there already.
+            if (this._slowNotice || typeof player.expectPlayback === 'function') return;
             const notice = this._slowNotice = document.createElement('div');
             notice.className = 'tigerest-slow-start';
             notice.setAttribute('role', 'status');
@@ -622,7 +762,8 @@
                 'padding:10px 10px 10px 18px;border-radius:12px;background:#141d2bee;border:1px solid #3a4b62;' +
                 'color:#e9eff8;font-size:14px;line-height:1.5;box-shadow:0 12px 40px #0008';
             const text = document.createElement('span');
-            text.textContent = SLOW_NOTICE;
+            // The button beside it is the way out.
+            text.textContent = SLOW_NOTICE.split('。')[0];
             const button = document.createElement('button');
             button.type = 'button';
             button.textContent = '不等了';
@@ -858,6 +999,18 @@
         }
 
         /**
+         * How large the picture is that arrives; nothing for a transcode, which
+         * can be smaller. A 4K film is not interpolated by itself.
+         * @private
+         */
+        tryGetVideoSize(options) {
+            const source = options.mediaSource;
+            if (!source || options.playMethod === 'Transcode' || source.TranscodingUrl || options.url?.includes('/master.m3u8')) return {};
+            const {Width: videoWidth, Height: videoHeight} = (source.MediaStreams || []).find(stream => stream.Type === 'Video') || {};
+            return videoWidth > 0 && videoHeight > 0 ? {videoWidth, videoHeight} : {};
+        }
+
+        /**
          * @private
          */
         getStreamByIndex(mediaStreams, jellyIndex) {
@@ -870,20 +1023,30 @@
         }
 
         /**
+         * mpv's number for a stream inside the file: its place among those of
+         * its type, from 1. Files beside the video do not count, wherever the
+         * server lists them.
          * @private
          */
         getRelativeIndexByType(mediaStreams, jellyIndex, streamType) {
-            let relIndex = 1;
-            for (const source of mediaStreams) {
-                if (source.Type != streamType || source.IsExternal) {
-                    continue;
-                }
-                if (source.Index == jellyIndex) {
-                    return relIndex;
-                }
-                relIndex += 1;
-            }
-            return null;
+            const inside = mediaStreams.filter(stream => stream.Type == streamType && !stream.IsExternal);
+            if (!inside.some(stream => stream.Index == jellyIndex)) return null;
+            return 1 + inside.filter(stream => Number(stream.Index) < Number(jellyIndex)).length;
+        }
+
+        /**
+         * The address of a subtitle that has to be fetched as a file; empty for
+         * one that mpv finds in the stream it plays. The server says "External"
+         * of a text subtitle inside the video as well, because it could hand it
+         * out as a file: it would have to read the whole video for that first
+         * (27 GB in a report, and the start waited for it). Only a transcode has
+         * none of the video's own subtitles in it.
+         * @private
+         */
+        getSubtitleFileUrl(stream, playMethod) {
+            if (!stream || stream.DeliveryMethod !== 'External' || !stream.DeliveryUrl) return '';
+            if (!stream.IsExternal && playMethod !== 'Transcode') return '';
+            return this.getExternalSubtitleUrl(stream.DeliveryUrl, stream);
         }
 
         /** Resolve Emby's root-relative external subtitle URL for libmpv. */
@@ -931,6 +1094,9 @@
                     streamdata.frameRate = fps;
                 }
                 streamdata.dynamicRange = this.tryGetDynamicRange(options);
+                Object.assign(streamdata, this.tryGetVideoSize(options));
+                // The video behind a page that is read (theme videos): nobody waits for it.
+                if (options.fullscreen === false) streamdata.background = true;
 
                 const player = window.api.player;
 
@@ -947,6 +1113,16 @@
                     // Which of them it begins with, by the same numbers; -1 is none. Of a converted stream mpv cannot tell.
                     streamdata.media.audioStreamIndex = this._audioTrackIndexToSetOnPlaying ?? -1;
                     streamdata.media.subtitleStreamIndex = this._subtitleTrackIndexToSetOnPlaying;
+                } else {
+                    // The desktop player lists what mpv has opened, and mpv opens a subtitle in a file of its own only
+                    // once it is chosen. So it is told of those too.
+                    const files = streams.filter(stream => stream.Type === 'Subtitle').map(stream => ({
+                        index: stream.Index,
+                        title: stream.DisplayTitle || stream.Title || stream.Language || '字幕',
+                        language: stream.Language || '',
+                        url: this.getSubtitleFileUrl(stream, options.playMethod)
+                    })).filter(file => file.url);
+                    if (files.length) streamdata.media.subtitleFiles = files;
                 }
 
                 // Handle audio
@@ -954,21 +1130,7 @@
                     ? this.getAudioTrack(streams, this._audioTrackIndexToSetOnPlaying)
                     : 1;
 
-                // Handle subtitle - check for external first
-                let subtitleParam;
-                if (this._subtitleTrackIndexToSetOnPlaying >= 0) {
-                    const subStream = this.getStreamByIndex(streams, this._subtitleTrackIndexToSetOnPlaying);
-                    if (subStream && subStream.DeliveryMethod === 'External' && subStream.DeliveryUrl) {
-                        subtitleParam = '#,' + this.getExternalSubtitleUrl(subStream.DeliveryUrl, subStream);
-                        console.log('[MPV] External subtitle stream selected');
-                    } else {
-                        const relIndex = this.getRelativeIndexByType(streams, this._subtitleTrackIndexToSetOnPlaying, 'Subtitle');
-                        subtitleParam = relIndex != null ? relIndex : -1;
-                        console.log('[MPV] Mapped subtitle index:', this._subtitleTrackIndexToSetOnPlaying, '->', subtitleParam);
-                    }
-                } else {
-                    subtitleParam = -1;
-                }
+                const subtitleParam = this.getSubtitleSelection(streams, this._subtitleTrackIndexToSetOnPlaying);
 
                 console.log('[MPV] Mapped audio index:', this._audioTrackIndexToSetOnPlaying, '->', audioRelIndex);
 
@@ -1056,31 +1218,31 @@
             }
         }
 
+        /**
+         * What the native player is told for one of the item's subtitles: a file
+         * to fetch, the number of a track inside the stream, or -1 for none.
+         * @private
+         */
+        getSubtitleSelection(streams, index) {
+            if (!(index >= 0)) return -1;
+            const file = this.getSubtitleFileUrl(this.getStreamByIndex(streams, index), this._currentPlayOptions?.playMethod);
+            if (file) {
+                console.log('[MPV] Subtitle stream', index, 'comes as a file of its own');
+                return '#,' + file;
+            }
+            const track = this.getRelativeIndexByType(streams, index, 'Subtitle') ?? -1;
+            console.log('[MPV] Mapped subtitle index:', index, '->', track);
+            return track;
+        }
+
         setSubtitleStreamIndex(index) {
             console.log('[MPV] setSubtitleStreamIndex called with index:', index);
             this._subtitleTrackIndexToSetOnPlaying = index;
             // For the mark in the menus of the native players: whoever chose it, by the server's number.
             window.api.player.trackChosen?.('Subtitle', index);
 
-            if (index < 0) {
-                window.api.player.setSubtitleStream(-1);
-                return;
-            }
-
             const streams = this._currentPlayOptions?.mediaSource?.MediaStreams || [];
-            const stream = this.getStreamByIndex(streams, index);
-
-            // Handle external subtitle URL
-            if (stream && stream.DeliveryMethod === 'External' && stream.DeliveryUrl) {
-                console.log('[MPV] Loading external subtitle stream');
-                window.api.player.setSubtitleStream('#,' + this.getExternalSubtitleUrl(stream.DeliveryUrl, stream));
-                return;
-            }
-
-            // Handle embedded subtitle via relative index
-            const relIndex = this.getRelativeIndexByType(streams, index, 'Subtitle');
-            console.log('[MPV] Mapped subtitle index:', index, '->', relIndex);
-            window.api.player.setSubtitleStream(relIndex != null ? relIndex : -1);
+            window.api.player.setSubtitleStream(this.getSubtitleSelection(streams, index));
         }
 
         setSecondarySubtitleStreamIndex(index) {

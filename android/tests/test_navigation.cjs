@@ -2,7 +2,7 @@ const assert=require('node:assert/strict'),http=require('node:http');
 const {run,delay}=require('./cdp.cjs');
 const withBrowser=require('./android_browser.cjs');
 (async()=>{
- const target=http.createServer((req,res)=>{if(req.url==='/slow')return;if(req.url==='/broken')res.statusCode=500;res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body><header class="skinHeader"><div class="headerTop"><div class="headerRight"><button class="headerUserButton">账户</button></div></div></header><main>服务器登录页</main></body>');});
+ const target=http.createServer((req,res)=>{if(req.url==='/slow')return;if(req.url==='/broken')res.statusCode=500;res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body><header class="skinHeader"><div class="headerTop"><div class="headerRight"><button class="headerUserButton">账户</button></div></div></header><main>服务器登录页</main><script src="apploader.js" defer></script></body>');});
  await new Promise(r=>target.listen(0,'127.0.0.1',r));const port=target.address().port;
  try {
   run('reverse','tcp:'+port,'tcp:'+port);

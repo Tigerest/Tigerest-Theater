@@ -24,7 +24,7 @@ withBrowser({
  await evaluate(`emit({status:'available',version:'2.7.0',message:'当前开发签名版请通过 Xcode 更新。',notes:'<img src=x onerror=alert(1)>',releaseUrl:'https://github.com/Tigerest/Tigerest-Theater/releases/tag/v2.7.0'});`);
  assert.equal(await evaluate('document.querySelector("[data-update-dot]").hidden'),false);
  assert.equal(await evaluate('!!document.querySelector("[data-update-action=download],[data-update-action=install]")'),false);
- assert.equal(await evaluate('!!document.querySelector("#tigerest-update-dialog pre img")'),false);
+ assert.equal(await evaluate('!!document.querySelector("#tigerest-update-dialog img")'),false);
  await evaluate('document.querySelector("[data-update-action=release]").click();');
  assert.ok((await evaluate('calls')).some(x=>x[0]==='openExternalUrl'&&x[1].endsWith('/v2.7.0')));
  await evaluate('document.querySelector("[data-update-action=skip]").click();');

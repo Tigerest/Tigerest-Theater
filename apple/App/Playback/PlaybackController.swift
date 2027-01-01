@@ -72,9 +72,90 @@ import AppleCore
     #endif
     /// The file is not open yet: the wait is for the server, not for the cache.
     @Published private(set) var opening = false
-    /// A jump that takes longer than a moment: the picture stands still, and says why.
-    @Published private(set) var seekingSlowly = false
-    private var seekingSince: Double?, pausedSince: Double?, resumeAskedAt: Double?, justLoaded = false
+    /// The black a film starts from, over the page or the film before.
+    @Published private(set) var curtain = StartCurtain()
+    /// What is waited for, in words. While a film starts there is always something.
+    @Published private(set) var waiting: PlaybackWait.Words?
+    private var wait = PlaybackWait(leave: .phone), speed = TransferSpeed()
+    private var waitTimer: Timer?
+    /// The page asks the server about a film: it says so before it calls `load`. Or it does not know of one yet
+    /// (`announced` is false): the episode before has ended, and another was chosen or follows by itself.
+    private var asked: (until: Double, announced: Bool)?
+    /// Another entry of the queue was chosen. The page stops this film first and asks for that one afterwards.
+    private var chosenAt: Double?
+    /// The first picture of this film has been on the screen.
+    private var pictured = false
+    private var movedAt = 0.0, movedTo = 0.0
+    /// The page never came back to it, as when its server hangs. A page that asks fails after a minute itself.
+    private static let askedLimit = 75.0
+    /// How long black stands between two episodes for a page that says nothing: after a choice, and after an end,
+    /// where the page may not go on at all.
+    private static let chosenLimit = 10.0, followingLimit = 1.5
+    private var uptime: Double { ProcessInfo.processInfo.systemUptime }
+
+    /// The page's word that a film comes, or that it does not (mpvVideoPlayer.js).
+    /// With a film on the screen black waits for `load`, which alone can tell
+    /// another film from another quality of the same.
+    private func expect(_ coming: Bool) {
+        guard coming else { asked = nil; look(); return }
+        asked = (uptime + Self.askedLimit, true)
+        guard !presented, !showingPictureInPicture else { return }
+        fall()
+    }
+    private func fall(gone: Bool = false) {
+        var next = curtain; next.fall(now: uptime, gone: gone); if next != curtain { curtain = next }
+        look()
+        if waitTimer == nil { waitTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in Task { @MainActor in self?.look() } } }
+    }
+    /// What keeps the picture from the screen, or from going on.
+    private func waitStep(_ now: Double) -> PlaybackWait.Step? {
+        guard presented, let engine else { return asked == nil ? nil : .server }
+        if !loaded { return .file }
+        if resumeAskedAt != nil { return .place }
+        if !pictured { return .picture }
+        // A jump is waited for in a pause as well.
+        if engine.flag("seeking") { return .jump }
+        if paused { return nil }
+        return engine.flag("paused-for-cache") || now - movedAt >= PlaybackWait.still && backgroundVideoTrack == nil ? .data : nil
+    }
+    /// Five times a second while a film is on the screen or on its way: what is
+    /// waited for, and that black never outlives it.
+    private func look() {
+        let now = uptime
+        if let late = asked, now > late.until {
+            // A film that begins after all, minutes later over the page, is not what the viewer was told.
+            if late.announced, !presented { leaveStart(); model.say("服务器一直没有回应，请稍后再试"); return }
+            asked = nil
+        }
+        let step = waitStep(now)
+        var next = curtain; next.look(now: now, starting: step?.opens == true, alive: presented || asked != nil)
+        if next != curtain { curtain = next }
+        var ahead: Double?, percent: Int?
+        if step == .picture { ahead = engine.map { max(0, $0.number("demuxer-cache-duration")) } }
+        if step == .data, engine?.flag("paused-for-cache") == true { percent = engine.flatMap { Int(exactly: $0.number("cache-buffering-state").rounded()) } }
+        let coming = step?.opens == true ? speed.look(now: now, bytesPerSecond: engine?.number("cache-speed")) : nil
+        let words = wait.look(now: now, at: curtain.stage == .leaving ? nil : step, place: startSeconds >= 1 ? Self.clock(startSeconds) : nil,
+                              percent: percent, dry: ahead.map { $0 < PlaybackWait.dry } ?? false, speed: coming)
+        if waiting != words { waiting = words }
+        if !curtain.shown, !presented { waitTimer?.invalidate(); waitTimer = nil }
+    }
+    /// The picture is taken as shown: the old one has just been there.
+    private func sameFilm() {
+        var next = curtain; next.fall(now: uptime); next.look(now: uptime, starting: false, alive: true)
+        if curtain.stage == .away { curtain = next }
+        if waitTimer == nil { waitTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in Task { @MainActor in self?.look() } } }
+    }
+    private static func clock(_ seconds: Double) -> String {
+        let s = Int(min(1_000_000_000, max(0, seconds)))
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+    }
+    /// The button on the black. While only the page knows of the film it cannot be stopped here:
+    /// the page keeps in mind that it was left, and declines it when the server answers (mpvVideoPlayer.js).
+    func leaveStart() {
+        asked = nil
+        if presented { leaveFilm(); orientation.end(now: true) } else { look(); emit("startLeft") }
+    }
+    private var pausedSince: Double?, resumeAskedAt: Double?, justLoaded = false
     /// Whether the pause is the room's, that waits for somebody, and not this viewer's; nil until the page has said.
     private var roomWaits: Bool?, roomAskedAt = -Double.infinity
     private func askWhetherTheRoomWaits(at uptime: Double) {
@@ -118,7 +199,7 @@ import AppleCore
         NotificationCenter.default.addObserver(self, selector: #selector(applicationEnteringForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
         let center = MPRemoteCommandCenter.shared()
         func bind(_ command: MPRemoteCommand, _ method: String) {
-            let target = command.addTarget { [weak self] _ in Task { @MainActor in _ = try? self?.dispatch(method, []) }; return .success }
+            let target = command.addTarget { [weak self] _ in Task { @MainActor in if method == "stop" { self?.chosenAt = nil }; _ = try? self?.dispatch(method, []) }; return .success }
             remoteTargets.append((command, target))
         }
         // A headset with one button sends neither play nor pause.
@@ -168,9 +249,13 @@ import AppleCore
         }
         if ["load", "stop", "play", "pause", "seekTo"].contains(method) { model.diagnostics.record("info", "Player command: " + method) }
         switch method {
+        case "expectPlayback": expect(arg(0).bool == true)
         case "load":
             guard let url = arg(0).string else { throw CoreError.invalidAddress }; try validateMedia(url)
-            stop(notify: false); pageLost = false
+            let before = presented ? metadata["metadata"]["Id"].string : nil
+            asked = (uptime + Self.askedLimit, true) // Until the player is there; the film before it ends in between.
+            defer { asked = nil; chosenAt = nil; look() }
+            stop(notify: false, replaced: true); pageLost = false
             let served = ["http", "https"].contains(URL(string: url)?.scheme?.lowercased() ?? "")
             metadata = arg(2); let video = PlaybackContract.isVideo(metadata["type"].string); title = metadata["title"].string ?? PlaybackContract.title(metadata["metadata"]) ?? "正在播放"
             let session = AVAudioSession.sharedInstance()
@@ -218,6 +303,7 @@ import AppleCore
                 try next.command(["loadfile", url, "replace"])
             } catch { next.close(); engine = nil; throw error }
             backgroundVideoTrack = nil; foregroundCheckTask?.cancel()
+            pictured = false; movedAt = 0; movedTo = 0; speed = TransferSpeed()
             model.diagnostics.record("info", "Player load requested"); state.begin(); active = true; presented = video; opening = video; locked = false; loaded = false; dynamicRangeReported = false; resetValidationTimeline(); dynamicRangeNotice = ""; performanceNotice = ""; rifeGuard.reset(); rifeWarned = false; nativeNoticeShown = ""; nativePolledAt = 0; position = startSeconds; duration = 0; watchdog = PlaybackWatchdog()
             // The page waits for a video from a server to open: after 75 seconds it asks a slow one
             // whether it still sends, for 5 minutes at most (mpvVideoPlayer.js), and stops the player.
@@ -225,6 +311,9 @@ import AppleCore
             openingUntil = video && served ? ProcessInfo.processInfo.systemUptime + 360 : 0
             UIApplication.shared.isIdleTimerDisabled = video
             timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in Task { @MainActor in self?.tick() } }
+            // Another quality of the same film goes on where it was, without black.
+            if video, !showingPictureInPicture, before == nil || before != metadata["metadata"]["Id"].string { fall() }
+            else if video { sameFilm() }
             refreshPictureInPicture()
             if video { orientation.begin() }
             if video { model.danmaku.autoMatch(metadata["metadata"],mediaURL:URL(string:url)) }
@@ -376,13 +465,20 @@ import AppleCore
         if nextRate > 0, nextRate != rate { rate = nextRate; emit("playbackRateChanged", [.number(rate)]) }
         let clock = Double(engine.string("time-pos"))
         let uptime = ProcessInfo.processInfo.systemUptime
-        if let asked = resumeAskedAt, let clock, clock >= startSeconds - 0.5 || restarted && !justLoaded || uptime - asked > 5 { resumeAskedAt = nil }
-        justLoaded = false
+        // In the poll that opened the file `restarted` is its beginning, and the clock may stand at the target before the picture is there.
+        let jumped = justLoaded; justLoaded = false
+        if !jumped, let asked = resumeAskedAt, let clock, clock >= startSeconds - 0.5 || restarted || uptime - asked > 5 { resumeAskedAt = nil }
         // Until the jump to where a video was left has happened, that is the place: whoever leaves by then would
         // find the video at its beginning the next time.
         let waitsForStart = startSeconds > 0 && (!loaded || resumeAskedAt != nil)
         let nextPosition = waitsForStart ? startSeconds : max(0, clock ?? 0), nextBuffering = engine.flag("paused-for-cache") || !loaded
         let nextTracks = engine.json("track-list").array ?? []
+        if loaded, let clock, resumeAskedAt == nil {
+            let ran = clock != movedTo && movedAt > 0
+            if ran || movedAt == 0 || nextPaused || engine.flag("seeking") { movedAt = uptime; movedTo = clock }
+            // The player says so when the first picture is there; a clock that runs says the same. Without a picture there is none to wait for.
+            if !pictured, restarted || ran || !nextTracks.isEmpty && !nextTracks.contains(where: { $0["type"].string == "video" }) { pictured = true; movedAt = uptime; look() }
+        }
         if nextPosition != position { position = nextPosition }
         if nextBuffering != buffering { buffering = nextBuffering }
         // The screen stays on for a video that plays, and for two minutes of a pause.
@@ -391,9 +487,6 @@ import AppleCore
         if !rests { roomWaits = nil; roomAskedAt = -.infinity } else if uptime - roomAskedAt > 20 { askWhetherTheRoomWaits(at: uptime) }
         let awake = !rests || roomWaits != false
         if presented, UIApplication.shared.isIdleTimerDisabled != awake { UIApplication.shared.isIdleTimerDisabled = awake }
-        seekingSince = loaded && engine.flag("seeking") ? seekingSince ?? uptime : nil
-        let slowly = seekingSince.map { uptime - $0 > 0.4 } ?? false
-        if slowly != seekingSlowly { seekingSlowly = slowly }
         if nextTracks != tracks { tracks = nextTracks; refreshPictureInPicture() }
         if loaded, resumeAskedAt == nil, hasPlaybackClock, presented, let clock, clock.isFinite, !engine.flag("seeking") {
             let target = restarted ? intro.restarted(clock) : intro.decide(clock)
@@ -513,8 +606,9 @@ import AppleCore
         if let cutShort { stop(notify: true); model.say(cutShort); return }
         guard state.finish(generation: generation) else { return }
         // Watched to the end: an offline copy starts from the beginning next time.
-        if let (coordinator,id)=model.offlinePlayback { coordinator.saveProgress(id,seconds:0); model.offlinePlayback=nil }
-        stop(notify: false)
+        let offline = model.offlinePlayback
+        if let (coordinator,id)=offline { coordinator.saveProgress(id,seconds:0); model.offlinePlayback=nil }
+        stop(notify: false, follows: offline == nil && adjacentID(1) != nil)
         #if NATIVE_PIP
         pictureInPicture.playbackEnded()
         #endif
@@ -577,13 +671,26 @@ import AppleCore
     /// choose, mpv chooses from its own tracks until the next video.
     func pageGone() {
         if active { pageLost = true }
+        // What it was asking the server for does not come any more.
+        if !presented { asked = nil; look() }
         if settingsShown { settingsShown = false; turnBack() }
     }
     /// The page tells a failure of music itself; an alert would interrupt it for a theme song.
-    private func fail(_ message: String) { let video = presented; stop(notify: false); closePictureInPicture(); emit("error", [.string(message)]); emit("stopped"); if video { model.error = message } }
-    func stop(notify: Bool) {
+    private func fail(_ message: String) { let video = presented; chosenAt = nil; stop(notify: false); closePictureInPicture(); emit("error", [.string(message)]); emit("stopped"); if video { model.error = message } }
+    /// The viewer leaves the film, whatever was chosen a moment before.
+    func leaveFilm() { chosenAt = nil; _ = try? dispatch("stop", []) }
+    /// `replaced`: another film takes its place now. `follows`: one may come by itself.
+    func stop(notify: Bool, replaced: Bool = false, follows: Bool = false) {
+        defer {
+            // The page stops one film and starts the next: black takes the first one's place, and not the page.
+            let chosen = chosenAt.map { uptime - $0 < Self.chosenLimit } == true || follows
+            chosenAt = nil
+            if !replaced, asked == nil, chosen, curtain.stage == .film, !showingPictureInPicture { asked = (uptime + (follows ? Self.followingLimit : Self.chosenLimit), false) }
+            if !replaced, curtain.stage == .film, asked != nil { fall(gone: true) }
+            if !replaced, asked == nil { var next = curtain; next.leave(now: uptime); if next != curtain { curtain = next }; look() }
+        }
         intro.clear(); showSkipIntro = false; hasPlaybackClock = false; lastViewerInput = nil
-        message = nil; opening = false; soundEnds = nil; readsAgain = false; goingTo = nil; seekingSlowly = false; seekingSince = nil; pausedSince = nil; resumeAskedAt = nil
+        message = nil; opening = false; soundEnds = nil; readsAgain = false; goingTo = nil; pausedSince = nil; resumeAskedAt = nil
         turningBack = nil
         if turnedAway != nil { turnedAway = nil; model.web.view.evaluateJavaScript("window.TigerestWatch?.covered?.(false)") }
         // Held to the end, the finger's speed must not become the page's, which the next one starts with.
@@ -777,6 +884,7 @@ import AppleCore
     }
     func selectQueueItem(_ id: String) {
         guard queue.contains(where: { $0["PlaylistItemId"].string == id }) else { return }
+        chosenAt = uptime
         model.bridge.emit("input", "playlistItemRequested", [.string(id)])
     }
     func updateNowPlaying() { guard active else { return }; MPNowPlayingInfoCenter.default().nowPlayingInfo = [MPMediaItemPropertyTitle: title, MPMediaItemPropertyPlaybackDuration: duration, MPNowPlayingInfoPropertyElapsedPlaybackTime: position, MPNowPlayingInfoPropertyPlaybackRate: paused ? 0 : rate] }

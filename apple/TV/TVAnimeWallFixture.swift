@@ -13,18 +13,26 @@ import Foundation
     /// With 获取番剧资料 off the wall has Emby's data alone (design, section 10).
     let backend: Bool
     var changed: (() -> Void)?
+    /// So many readings of the library fail before one succeeds.
+    private var failures: Int
+    var load: TVAnimeWallLoad { failures > 0 ? .failed("服务器没有回答") : .ready }
+    func retry() { failures -= 1; Task { changed?() } }
     private let works: [Work]
     private let absent: [Work]
 
     /// `item`: what every card opens, the fixture having one series and one film.
     /// `poster`: a picture for a card from --tv-fixture-art, by the card's id.
     /// `showcase` (--tv-fixture-showcase): the first row as hard as cards come.
-    init(name: String, kind: AnimeLibraryKind, backend: Bool, item: JSONValue, poster: @MainActor (String) -> URL? = { _ in nil }, showcase: Bool = false) {
-        libraryName = name; self.kind = kind; self.backend = backend
+    init(name: String, kind: AnimeLibraryKind, backend: Bool, item: JSONValue, poster: @MainActor (String) -> URL? = { _ in nil }, showcase: Bool = false, fails: Int = 0) {
+        libraryName = name; self.kind = kind; self.backend = backend; failures = fails
         let all = kind == .series ? Self.series : Self.films
         works = all.map { work in
             var work = work
             work.card.item = item
+            // Marks as a server keeps them, for the menu of a card.
+            if var object = item.object, item["UserData"] == .null {
+                object["UserData"] = .object(["Played": .bool(work.card.finished), "IsFavorite": .bool(false)]); work.card.item = .object(object)
+            }
             if !backend { work = Self.embyOnly(work) }
             if showcase { work = Self.crowded(work) }
             work.card.poster = poster(work.card.id)
@@ -84,6 +92,7 @@ import Foundation
     }
 
     func arrange(_ query: TVAnimeQuery) -> TVAnimeArrangement {
+        guard failures <= 0 else { return TVAnimeArrangement() }
         // Choosing a second score drops the first.
         var filters = query.filters
         for group in Self.single {
@@ -115,7 +124,8 @@ import Foundation
         result.chosen = result.groups.flatMap { $0.options.filter(\.selected) }
             + (query.search.isEmpty ? [] : [TVAnimeOption(id: TVAnimeWallModel.searchCondition, title: "搜索：" + query.search, selected: true)])
 
-        let sorted = shown.sorted { Self.before($0, $1, order) }
+        let sorted = shown.sorted { Self.before($0, $1, order, up: way(order, query) == .ascending) }
+        result.way = way(order, query)
         if order == "premiere" {
             // By first broadcast the wall is in quarters, each under its name.
             var names: [String] = [], cards: [String: [TVAnimeCard]] = [:]
@@ -130,11 +140,14 @@ import Foundation
         return result
     }
 
-    private static func before(_ a: Work, _ b: Work, _ order: String) -> Bool {
+    private static func own(_ order: String) -> SortDirection { ["name", "rank"].contains(order) ? .ascending : .descending }
+    private func way(_ order: String, _ query: TVAnimeQuery) -> SortDirection { query.direction.inForce(descending: Self.own(order) == .descending) }
+    func kept(_ direction: SortDirection, sort: String) -> SortDirection { direction.kept(descending: Self.own(sort) == .descending) }
+    private static func before(_ a: Work, _ b: Work, _ order: String, up: Bool) -> Bool {
         func key(_ work: Work) -> Double {
             switch order {
             case "premiere": work.premiere
-            case "rank": -work.rank
+            case "rank": work.rank
             case "score": work.score
             case "collected": work.collected
             case "played": work.played
@@ -142,8 +155,8 @@ import Foundation
             default: work.updated
             }
         }
-        if order == "name" { return a.card.title.localizedStandardCompare(b.card.title) == .orderedAscending }
-        return key(a) == key(b) ? a.card.id < b.card.id : key(a) > key(b)
+        if order == "name" { return a.card.title.localizedStandardCompare(b.card.title) == (up ? .orderedAscending : .orderedDescending) }
+        return key(a) == key(b) ? a.card.id < b.card.id : (key(a) < key(b)) == up
     }
 
     // MARK: The schedule
@@ -153,19 +166,32 @@ import Foundation
         let quarter = quarters.contains { $0.0 == query.quarter } ? query.quarter! : "2026 秋"
         var page = TVAnimeSchedulePage(quarters: quarters.map { TVAnimeOption(id: $0.0, title: $0.1, selected: $0.0 == quarter) })
         page.canShowEverything = backend
-        let listed = (works + (query.everything ? absent : [])).filter { $0.card.quarter == quarter && (!query.following || $0.following) }
+        func shown(_ works: [Work]) -> [Work] { works.filter { !query.following || $0.following } }
+        let all = works + (query.everything ? absent : []), listed = shown(all.filter { $0.card.quarter == quarter })
         func entry(_ work: Work) -> TVAnimeScheduleEntry {
             TVAnimeScheduleEntry(card: work.card, time: backend ? work.time : nil, episode: work.episode,
                                  state: work.week ?? (work.card.item == .null ? .absent : .watched), following: work.following)
         }
         // The fixture's week: Monday the 7th to Sunday the 13th of December 2026, today the Wednesday.
         let names = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
-        page.days = quarter != "2026 秋" ? [] : (1...7).map { day in
-            TVAnimeScheduleDay(id: day, title: names[day - 1], date: "12/" + String(format: "%02d", 6 + day), today: day == 3,
+        let now = quarter == "2026 秋"
+        page.days = (1...7).map { day in
+            TVAnimeScheduleDay(id: day, title: names[day - 1], date: "12/" + String(format: "%02d", 6 + day), today: now && day == 3,
                                entries: listed.filter { $0.weekday == day }.sorted { ($0.time ?? "") < ($1.time ?? "") }.map(entry))
         }
-        page.ended = listed.filter { $0.weekday == nil && $0.facets.contains("air.ended") }.map(entry)
-        page.upcoming = listed.filter { $0.facets.contains("air.upcoming") }.map(entry)
+        // Emby alone does not know the dates of what is over or to come.
+        guard backend else { return page }
+        // This quarter as at its end: every work of the library that is over stands for one that finished in it, more than a
+        // row of them, and what begins next is known. The summer before has nothing left in the week.
+        func beside(_ works: [Work], _ time: (Int) -> String) -> [TVAnimeScheduleEntry] {
+            shown(works).enumerated().map { at, work in
+                let card = work.card, state: TVAnimeScheduleState = card.item == .null ? .absent
+                    : .words(work.facets.contains("air.upcoming") ? "还没播出" : card.finished ? "看完了" : card.unwatched.map { "还有 \($0) 集没看" } ?? "已入库")
+                return TVAnimeScheduleEntry(card: card, time: time(at), state: state, following: work.following)
+            }
+        }
+        page.ended = beside((now ? all : listed).filter { $0.facets.contains("air.ended") } + (now && query.everything ? Self.over : [])) { now ? "12/\(6 - $0 / 3) 播完" : "9/\(27 - $0) 播完" }
+        page.upcoming = now ? beside(all.filter { $0.facets.contains("air.upcoming") }) { _ in "1/8 开播" } : []
         return page
     }
 
@@ -382,6 +408,14 @@ import Foundation
         work.episode = "第 10 集"
         return work
     }
+
+    /// One that is over and was never in the library: behind the button, with the whole quarter only.
+    private static let over: [Work] = {
+        var work = show(29, "沉船打捞日志", "Salvage Log", 2026, 10, .ended, .unseen, have: 0, of: 8, score: 6.9, votes: 210,
+                        tags: ["冒险"], source: "原创", studio: 1, director: 3, days: 0, "片库里没有的当季新番。")
+        work.card.ribbon = ""; work.card.status = "片库里没有"; work.card.seasons = []
+        return [work]
+    }()
 
     private static let films: [Work] = [
         (1, "星海纪事 剧场版：归航", 2026, 8.5, 6400, 96, "科幻", true, 12), (2, "风铃坂的夏天 特别篇", 2026, 7.8, 900, 420, "日常", false, 40),

@@ -92,7 +92,9 @@ struct PlayerView: View {
                 .background(.black.opacity(0.76), in: Capsule())
         }.buttonStyle(.plain).accessibilityIdentifier("player.skipIntro")
     }
-    private var waiting: Bool { player.buffering || player.seekingSlowly }
+    @Environment(\.accessibilityReduceMotion) private var still
+    /// What is waited for in the middle of a film; the black of a start says it itself.
+    private var waiting: PlaybackWait.Words? { player.curtain.black ? nil : player.waiting }
     private var clock: some View {
         HStack(spacing: 10) {
             playbackTime
@@ -200,7 +202,7 @@ struct PlayerView: View {
             #if NATIVE_PIP
             PictureInPictureNotice(pictureInPicture: player.pictureInPicture)
             #endif
-            if waiting && !player.settingsShown && (!controls || player.locked) { PlayerLoadingCard(opening: player.opening, tint: Color(accentHex: player.accent.accent)) }
+            WaitingSign(words: !player.settingsShown && (!controls || player.locked) ? waiting : nil, black: false, still: still).allowsHitTesting(false)
             if !gestureMessage.isEmpty {
                 Text(gestureMessage).font(.title3.monospacedDigit()).multilineTextAlignment(.center)
                     .padding(20).background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 14))
@@ -214,7 +216,7 @@ struct PlayerView: View {
                 // Laid over the picture, never beside it: controls taller than the screen would make the picture grow with them.
                 Color.clear.overlay { VStack(spacing: low ? 12 : 20) {
                     HStack {
-                        if !player.locked { Button { act("stop"); player.orientation.end(now: true) } label: { Image(systemName: "chevron.down").font(.title2) }.accessibilityLabel("退出播放"); Text(player.title).font(.headline).lineLimit(1) }
+                        if !player.locked { Button { player.leaveFilm(); player.orientation.end(now: true) } label: { Image(systemName: "chevron.down").font(.title2) }.accessibilityLabel("退出播放"); Text(player.title).font(.headline).lineLimit(1) }
                         Spacer()
                         #if NATIVE_PIP
                         if !player.locked { PictureInPictureButton(pictureInPicture: player.pictureInPicture) }
@@ -234,8 +236,8 @@ struct PlayerView: View {
                             Button { player.adjacent(1) } label: { Image(systemName: "forward.end.fill") }.accessibilityLabel("下一集")
                                 .disabled(player.adjacentID(1) == nil)
                         }.font(.title2)
-                            .overlay(alignment: .bottom) {
-                                if waiting { PlayerLoadingLine(opening: player.opening, tint: Color(accentHex: player.accent.accent)).offset(y: 40) }
+                            .overlay(alignment: .top) {
+                                if let waiting { PlayerLoadingLine(words: waiting, tint: Color(accentHex: player.accent.accent)).offset(y: 52) }
                             }
                         Spacer()
                         Slider(value: Binding(get: { seeking ? scrub : player.duration > 0 ? player.position : 0 }, set: { scrub = $0 }), in: 0...max(1, player.duration), onEditingChanged: { editing in seeking = editing; if !editing { act("seekTo", [.number(scrub * 1000)]) } })
@@ -269,7 +271,12 @@ struct PlayerView: View {
             // Observe taps on buttons, scrubs and video gestures without
             // competing with the player's recognizers or changing playback.
             .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in player.viewerInput() })
-            .onAppear { if !tutorialSeen { presentTutorial() }; scheduleHide() }
+            // Neither the lesson nor the controls' few seconds begin on the black.
+            .onChange(of: player.curtain.black, initial: true) { _, black in
+                guard !black else { return }
+                if !tutorialSeen { presentTutorial() }
+                scheduleHide()
+            }
             .onChange(of: player.dynamicRangeNotice) { _, text in showCornerNotice(text, seconds: 4) }
             .onChange(of: player.performanceNotice) { _, text in showCornerNotice(text, seconds: 7) }
             .onDisappear { unlockTask?.cancel(); hideTask?.cancel(); feedbackTask?.cancel(); dynamicRangeTask?.cancel(); player.endTemporarySpeed() }

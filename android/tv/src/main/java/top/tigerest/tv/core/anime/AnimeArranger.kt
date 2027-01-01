@@ -2,6 +2,8 @@ package top.tigerest.tv.core.anime
 
 import org.json.JSONArray
 import org.json.JSONObject
+import top.tigerest.tv.core.SortDirection
+import top.tigerest.tv.core.WallChoice
 import kotlin.math.roundToInt
 
 // The index's answers in the words and shapes the pages draw, the way native/animeWall.js does for the other clients and
@@ -23,8 +25,8 @@ enum class AnimeTagMode(val id: String, val title: String) {
     companion object { /** The group it is about: 标签, or 类型 where Emby alone names a film's genres. */ const val GROUP = "tag" }
 }
 
-/** What the viewer has asked the wall for. [sort]: null is the library's own order, 最近更新. */
-data class AnimeQuery(val filters: Set<String> = emptySet(), val tagMode: AnimeTagMode = AnimeTagMode.ONE, val sort: String? = null, val search: String = "")
+/** What the viewer has asked the wall for. [sort]: null is the library's own order, 最近更新. [direction]: a [SortDirection], the order's own where it is empty. */
+data class AnimeQuery(val filters: Set<String> = emptySet(), val tagMode: AnimeTagMode = AnimeTagMode.ONE, val sort: String? = null, val direction: String = SortDirection.OWN, val search: String = "")
 
 /** What stands on and under a poster. Two faces that are equal look the same. */
 data class AnimeCardFace(
@@ -61,6 +63,7 @@ class AnimeSection(val id: String, /** 「2026 秋 · 36 部」; null for the on
 /** The answer to a query: the cards, and every choice with its number and its tick. */
 class AnimeArrangement internal constructor(
     internal val by: AnimeArranger?, val query: AnimeQuery, val sections: List<AnimeSection>, val groups: List<AnimeFilterGroup>, val presets: List<AnimeOption>, val sorts: List<AnimeOption>,
+    /** The way the order runs, [SortDirection.UP] or [SortDirection.DOWN]; null for 匹配度, which has only the one. */ val way: String?,
     /** The conditions in force, in the order they are listed above the cards. */ val chosen: List<AnimeOption>,
 ) {
     /** The works of the library, whatever is chosen. */
@@ -76,12 +79,12 @@ class AnimeArrangement internal constructor(
     val scheduleTitle: String? get() = by?.index?.takeIf { it.isSeries }?.let { if (it.enriched) "新番时间表" else "更新时间表" }
     /** What can be typed into the search, for its field. */
     val searchHint get() = "片名" + (if (by?.pinyin == true) "、拼音" else "") + if (by?.index?.enriched == true) "、别名" else ""
-    companion object { internal val EMPTY = AnimeArrangement(null, AnimeQuery(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList()) }
+    companion object { internal val EMPTY = AnimeArrangement(null, AnimeQuery(), emptyList(), emptyList(), emptyList(), emptyList(), null, emptyList()) }
 }
 
 data class AnimeScheduleQuery(/** 只看我在追的. */ val following: Boolean = false, /** 展示全部当季新番: the works the library does not hold are listed too. */ val everything: Boolean = false)
-/** Where a broadcast stands: in the library and nothing to do, in the library and not watched, broadcast but not there yet, still to come (or no episode this week), not in the library, over, not begun. */
-enum class AnimeScheduleKind { IN, NEW, WAITING, LATER, ABSENT, ENDED, UPCOMING }
+/** Where a broadcast stands: in the library and nothing to do, in the library and not watched, broadcast but not there yet, still to come (or no episode this week), not in the library. */
+enum class AnimeScheduleKind { IN, NEW, WAITING, LATER, ABSENT }
 class AnimeScheduleEntry internal constructor(
     val id: String, val title: String, /** null for a work the library does not hold: there is nothing to open. */ val card: AnimeWallCard?, val poster: AnimePoster?,
     /** The device's own time; a day runs from 5:00, so 「25:30」 is 1:30 the next morning, and [timeNote] says so. */ val time: String?, val timeNote: String?,
@@ -131,20 +134,22 @@ internal class AnimeArranger(val index: AnimeIndex, private val finder: (List<An
         AnimeOption(rule.value, if (rule.value == "premiere" && !index.isSeries) "上映时间" else if (rule.value == "score" && !index.enriched) "评分（TMDB）" else rule.label)
     }
     private fun order(query: AnimeQuery): String { val known = sorts(query.search.isNotEmpty()); val wanted = query.sort ?: RECENT; return if (known.any { it.id == wanted }) wanted else if (known[0].id == MATCH) MATCH else RECENT }
-    /** The query is this preset's: its filters, its order and no search. */
+    /** The direction asked for, as long as it is about the order in force. */
+    private fun direction(query: AnimeQuery, order: String) = if (order == (query.sort ?: RECENT)) keptDirection(order, query.direction) else SortDirection.OWN
+    /** The query is this preset's: its filters, its order in the order's own direction, and no search. */
     fun isOn(preset: AnimePreset, query: AnimeQuery, chosen: Map<String, List<String>> = selection(query)) =
-        !preset.random && query.search.isEmpty() && order(query) == preset.sort && preset.selection.orEmpty().mapValues { it.value.toSet() } == chosen.mapValues { it.value.toSet() }
-    /** A preset is a set of filters and an order; pressed again it lets go of both. */
-    fun applying(preset: AnimePreset, query: AnimeQuery): AnimeQuery =
-        if (isOn(preset, query)) query.copy(filters = emptySet(), sort = null, search = "") else query.copy(filters = preset.selection.orEmpty().flatMapTo(LinkedHashSet()) { (key, values) -> values.map { "$key.$it" } }, sort = preset.sort, search = "")
+        !preset.random && query.search.isEmpty() && order(query).let { it == preset.sort && direction(query, it) == SortDirection.OWN } && preset.selection.orEmpty().mapValues { it.value.toSet() } == chosen.mapValues { it.value.toSet() }
+    /** A preset is a set of filters and an order; pressed again it lets go of both, and the order [kept] for the library is back. */
+    fun applying(preset: AnimePreset, query: AnimeQuery, kept: WallChoice = WallChoice()): AnimeQuery =
+        if (isOn(preset, query)) query.copy(filters = emptySet(), sort = kept.sort.ifEmpty { null }, direction = kept.direction, search = "") else query.copy(filters = preset.selection.orEmpty().flatMapTo(LinkedHashSet()) { (key, values) -> values.map { "$key.$it" } }, sort = preset.sort, direction = SortDirection.OWN, search = "")
 
     fun arrange(query: AnimeQuery): AnimeArrangement {
-        val selection = selection(query); val order = order(query)
+        val selection = selection(query); val order = order(query); val direction = direction(query, order)
         /** The cards a search finds, each with its place among the hits. */
         val found = if (query.search.isEmpty()) null else HashMap<Int, Int>().also { all -> for (line in titles.find(query.search)) all.putIfAbsent(titles.owners[line], all.size) }
         // One tag at a time asks for "any": a tag's number is then what is left with it in the chosen one's place.
         val result = index.query(selection, found?.keys?.mapTo(HashSet()) { index.cards[it].id }, mapOf(AnimeTagMode.GROUP to if (query.tagMode == AnimeTagMode.ALL) "all" else "any"))
-        val list = if (order == MATCH && found != null) result.list.sortedBy { found[it.card] } else index.sorted(result.list, order, selection)
+        val list = if (order == MATCH && found != null) result.list.sortedBy { found[it.card] } else index.sorted(result.list, order, selection, direction)
         val cards = list.map { AnimeWallCard(index.card(it).id, this, it, selection) }
         val sections = if (order == "premiere") {
             // By first broadcast the wall is in quarters, each under its name.
@@ -154,7 +159,7 @@ internal class AnimeArranger(val index: AnimeIndex, private val finder: (List<An
         } else if (cards.isEmpty()) emptyList() else listOf(AnimeSection("all", null, cards))
         val chosen = selection.flatMap { (key, values) -> values.map { value -> val facet = facets.getValue(key); val option = facet.options[facet.position(value)!!]; AnimeOption("$key.$value", option.label + if (option.hint.isNotEmpty() && key == "quarter") " " + option.hint else "", selected = true) } }
         return AnimeArrangement(this, query, sections, index.facets.map { group(it, query, selection[it.key].orEmpty(), result.counts.getValue(it.key)) },
-            presets.map { AnimeOption(it.key, it.label, it.count, isOn(it, query, selection)) }, sorts(query.search.isNotEmpty()).map { it.copy(selected = it.id == order) },
+            presets.map { AnimeOption(it.key, it.label, it.count, isOn(it, query, selection)) }, sorts(query.search.isNotEmpty()).map { it.copy(selected = it.id == order) }, AnimeIndex.SORTS.firstOrNull { it.value == order }?.let { SortDirection.inForce(direction, it.descending) },
             if (query.search.isEmpty()) chosen else chosen + AnimeOption(SEARCH, "搜索：" + query.search, selected = true))
     }
     private fun group(facet: AnimeFacet, query: AnimeQuery, chosen: List<String>, counts: IntArray): AnimeFilterGroup {
@@ -233,11 +238,10 @@ internal class AnimeArranger(val index: AnimeIndex, private val finder: (List<An
             val kind = if (card == null) AnimeScheduleKind.ABSENT else when (one.kind) { "in" -> AnimeScheduleKind.IN; "new" -> AnimeScheduleKind.NEW; "wait" -> AnimeScheduleKind.WAITING; else -> AnimeScheduleKind.LATER }
             return AnimeScheduleEntry(if (used.add(id)) id else "$id.${one.at}", one.title, card, one.poster, one.time.ifEmpty { null }, one.timeTitle.ifEmpty { null }, number, kind, if (card == null) "片库里没有" else one.state, one.mine, one.carried)
         }
-        fun outside(titles: List<String>, name: String, kind: AnimeScheduleKind, words: String) = titles.mapIndexed { at, title -> AnimeScheduleEntry("$name.$at", title, null, null, null, null, null, kind, words, false, false) }
         return AnimeSchedulePage(query, week.quarter.takeIf { week.enriched && it.isNotEmpty() }?.let { AnimeQuarter.of("$it-01").label },
             if (week.enriched) "这一季在播 ${week.all} 部 · 片库里有 ${week.library} 部 · 我在追 ${week.mine} 部" else "片库里正在放送 ${week.all} 部 · 我在追 ${week.mine} 部",
             week.days.map { day -> AnimeScheduleDay(AnimeIndex.WEEKDAYS[day.weekday], day.day.split('-').let { "${it[1].toInt()}/${it[2].toInt()}" }, day.today, day.past, day.items.map(::entry)) },
-            outside(week.finished, "finished", AnimeScheduleKind.ENDED, "这一季已经播完"), outside(week.later, "later", AnimeScheduleKind.UPCOMING, "还没开播"))
+            week.finishedBeside.map(::entry), week.laterBeside.map(::entry))
     }
 
     companion object {
@@ -246,6 +250,8 @@ internal class AnimeArranger(val index: AnimeIndex, private val finder: (List<An
         private const val TMDB = "TMDB"
         /** A filter's id is its group and its value: 「tag.奇幻」. A group's key has no dot in it. */
         fun groupOf(filter: String) = filter.substringBefore('.')
+        /** What is kept of a direction asked for with this order; 匹配度 has none. */
+        fun keptDirection(sort: String?, direction: String) = AnimeIndex.SORTS.firstOrNull { it.value == (sort ?: RECENT) }?.let { SortDirection.kept(direction, it.descending) } ?: SortDirection.OWN
         private fun people(count: Int): String { if (count < 10_000) return "$count"; val tenths = (count / 1000.0).roundToInt(); return (if (tenths % 10 == 0) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}") + " 万" }
         /** Titles that contain the text, those that begin with it first: for a client without the pinyin tables. */
         val PLAIN: (List<AnimeTitle>) -> AnimeFinder = { titles -> { text ->

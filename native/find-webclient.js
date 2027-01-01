@@ -12,6 +12,7 @@ let mode = '';
 const explicitChoice = /(?:^|[?&])choose=1(?:&|$)/.test(window.location.search || '');
 let editingAddress = false;
 let committingSelection = false;
+let choiceProblem = false;   // the line under the choices says what went wrong
 // Clients that play local files (Windows and the Mac) open on a screen asking
 // how the client will be used; the others go straight to the servers.
 let usageAvailable = false;
@@ -20,6 +21,105 @@ let usageAvailable = false;
 let listConnecting = null;
 let replacingKey = null;
 const cardErrors = new Map();
+const cardLines = new Map();
+
+// When a server that did not answer may be asked again: ever less often while it stays away. The same rule as
+// AddressRules::Schedule and the phones' Repeats.kt, with the cases of tests/fixtures/address_cases.json. In milliseconds.
+class Schedule {
+    fails = 0; next = 0; began = -1; running = false;
+    start(cause, now, watched = true) {
+        if (this.running) return 'join';
+        if (cause === 'viewer' || cause === 'network' && (this.began < 0 || now - this.began >= Schedule.waits[0])) { this.fails = 0; this.next = now; }
+        else if (now < this.next || cause === 'timer' && !watched) return 'wait';
+        this.running = true;
+        this.began = now;
+        return 'start';
+    }
+    end(how, now) {
+        const wait = Schedule.waits[Math.min(this.fails, Schedule.waits.length - 1)];
+        this.running = false;
+        this.next = now + (how === 'server-there' ? Math.max(wait, Schedule.serverThere) : wait);
+        // Without a network nobody was asked.
+        if (how !== 'offline') ++this.fails;
+    }
+}
+Schedule.waits = [15, 15, 15, 30, 30, 60, 60, 120, 300].map(seconds => seconds * 1000);
+Schedule.serverThere = 60000;
+
+// The failed attempt that is made again by itself while its error is on the screen, or null. The viewer has only to
+// touch something, and nothing happens by itself any more.
+let repeats = null;
+const NO_ANSWER = '连不上服务器。可能没有开机，或者网络断了。', NO_NETWORK = '没有连上网络。', BY_ITSELF = '会自动再试。';
+// The server answers, but keeps its web page shut. 'no-page': the one just chosen. 'no-page-here': the one in use.
+const NO_PAGE = '这台服务器没有开放网页端，暂时打不开。大河影院正在更新这一块，日后会支持。';
+
+// place: where the error stands. `line` finds it, `keep` remembers the words for the next drawing, `button` stands behind them.
+const formPlace = {line: () => el('connection-error')};
+const cardPlace = key => ({line: () => cardLines.get(key), keep: text => cardErrors.set(key, text)});
+function say(place, text, first = false) {
+    place.keep?.(text);
+    const line = place.line();
+    if (!line) return;
+    const focused = place.button && document.activeElement === place.button;
+    // Said again and again from here on: that must not interrupt a screen reader each time.
+    if (!first) line.setAttribute('role', 'status');
+    line.textContent = text;
+    if (place.button) line.append(place.button);
+    if (focused) place.button.focus();
+}
+// `calm`: the words once nothing is repeated any more.
+function repeatLater(attempt, trouble, calm) {
+    const first = repeats !== attempt;
+    repeats = attempt;
+    attempt.calm = calm;
+    attempt.plan.end(trouble === 'offline' ? 'offline' : 'silent', Date.now());
+    say(attempt.place, trouble === 'offline' ? `没有连上网络，连上以后${BY_ITSELF}` : calm + BY_ITSELF, first);
+    attempt.timer = setTimeout(() => askAgain('timer'), Math.max(0, attempt.plan.next - Date.now()));
+}
+async function askAgain(cause) {
+    const attempt = repeats;
+    if (!attempt) return;
+    const may = attempt.plan.start(cause, Date.now(), !document.hidden);
+    if (may === 'join') return;
+    clearTimeout(attempt.timer);
+    if (may === 'wait') {
+        // Nobody looks: it goes on when the page is seen again.
+        if (!document.hidden) attempt.timer = setTimeout(() => askAgain('timer'), Math.max(0, attempt.plan.next - Date.now()));
+        return;
+    }
+    if (window.navigator?.onLine !== false) say(attempt.place, '服务器没有回应，正在再试…');
+    let servers = attempt.servers;
+    if (attempt.mode === 'tigerest') {
+        // The computer may have come home meanwhile.
+        const onLan = await window.api.system.isAddressOnLocalSubnet(DEFAULT_LOCAL_SERVER_IP);
+        if (repeats !== attempt) return;
+        servers = onLan ? [DEFAULT_LOCAL_SERVER, DEFAULT_REMOTE_SERVER] : [DEFAULT_REMOTE_SERVER];
+    }
+    return connectServers(servers, {card: attempt.card, mode: attempt.mode, replacing: attempt.replacing, again: attempt});
+}
+function stopRepeats() {
+    const attempt = repeats;
+    if (!attempt) return;
+    repeats = null;
+    clearTimeout(attempt.timer);
+    if (!attempt.plan.running) return;
+    ++connectionGeneration;
+    window.jmpCheckServerConnectivity.abort?.();
+    window.api?.system.cancelServerConnectivity();
+}
+function letGo() {
+    const attempt = repeats;
+    if (!attempt) return;
+    stopRepeats();
+    const {place, calm} = attempt, before = place.line()?.textContent;
+    place.keep?.(calm);
+    // Shorter words move what stands below them: not between the press and the release of a button.
+    setTimeout(() => { if (before && place.line()?.textContent === before) say(place, calm); }, 300);
+}
+document.addEventListener('pointerdown', letGo, true);
+document.addEventListener('keydown', event => { if (!['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) letGo(); }, true);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) askAgain('timer'); });
+window.addEventListener?.('online', () => askAgain('network'));
 
 // One screen shows at a time; none before the native API tells which is first.
 const screens = {usage: 'usage-choice', local: 'local-choice', servers: 'server-choice', form: 'connect-form'};
@@ -49,21 +149,34 @@ window.tigerestServerSelectionBack = () => {
     return false;
 };
 // reason: what is wrong with the server in use, whose page did not come. Without one it is the server just chosen.
-window.tigerestServerSelectionFailed = (reason = '') => {
+window.tigerestServerSelectionFailed = (problem = '') => {
     committingSelection = false;
     showChoices();
-    const current = reason && savedServers().find(server => server.current);
+    const reason = problem.startsWith('no-page') ? NO_PAGE : problem;
+    const current = reason && problem !== 'no-page' && savedServers().find(server => server.current);
+    // The phone hands over its words only. With these two nobody has answered.
+    const trouble = {[NO_ANSWER]: 'no-answer', [NO_NETWORK]: 'offline'}[reason];
+    const repeat = place => {
+        const attempt = {place, plan: new Schedule(), servers: [current.address], card: current.mode === 'custom' ? current.key : null, mode: current.mode, replacing: null};
+        attempt.plan.start('viewer', Date.now());
+        repeatLater(attempt, trouble, reason);
+    };
     if (current && current.mode === 'custom') {
         cardErrors.set(current.key, reason);
         renderSavedServers();
+        if (trouble) repeat(cardPlace(current.key));
         return true;
     }
     el('choice-description').textContent = reason || '服务器网页加载失败，请重新选择服务器并检查地址。';
+    choiceProblem = true;
+    // Below a long list of servers it would not be seen.
+    el('choice-description').scrollIntoView?.({block: 'nearest'});
     if (current) {
         const again = node('button', 'saved-server-action', '重试');
         again.type = 'button';
         again.addEventListener('click', () => chooseMode('tigerest'));
         el('choice-description').append(again);
+        if (trouble) repeat({line: () => el('choice-description'), button: again});
     }
     return true;
 };
@@ -118,6 +231,7 @@ function showManualConnection(address = '', error = '') {
     showScreen('form');
     el('title').textContent = mode === 'custom' ? '连接自建 Emby / Jellyfin 服务器' : '连接大河专属 EMBY';
     el('address').value = address;
+    el('connection-error').setAttribute('role', 'alert');
     el('connection-error').textContent = error;
     el('connection-error').hidden = !error;
     el('connection-status').textContent = '';
@@ -126,6 +240,7 @@ function showManualConnection(address = '', error = '') {
 }
 
 function cancelConnection() {
+    stopRepeats();
     ++connectionGeneration;
     window.jmpCheckServerConnectivity.abort?.();
     window.api?.system.cancelServerConnectivity();
@@ -139,6 +254,7 @@ function showChoices() {
     replacingKey = null;
     showScreen('servers');
     el('choice-description').textContent = '请选择你要连接的服务器。';
+    choiceProblem = false;
     renderSavedServers();
 }
 
@@ -202,6 +318,7 @@ function renderSavedServers() {
         const status = node('p', 'saved-server-status' + (error ? ' is-error' : ''), busy ? '正在连接…' : error);
         status.setAttribute('role', error ? 'alert' : 'status');
         status.hidden = !busy && !error;
+        cardLines.set(server.key, status);
         const actions = node('div', 'saved-server-actions'), confirm = node('div', 'saved-server-confirm');
         confirm.hidden = true;
         const action = (text, handler, extra = '') => {
@@ -248,6 +365,7 @@ function connectSaved(server) {
 
 function editSaved(server) {
     if (isConnecting || committingSelection) return;
+    stopRepeats();
     mode = 'custom';
     cardErrors.delete(server.key);
     showManualConnection(server.address);
@@ -256,6 +374,7 @@ function editSaved(server) {
 
 function forgetSaved(key) {
     const main = window.jmpInfo.settings.main;
+    stopRepeats();
     cardErrors.delete(key);
     main.knownServers = window.TigerestServerHistory.forget(main.knownServers || '', key);
     renderSavedServers();
@@ -265,21 +384,30 @@ function forgetSaved(key) {
 
 // Each attempt keeps the mode and replaced record it started with; any later
 // choice, Back or cancel bumps the generation so this attempt's answer is ignored.
-async function connectServers(servers, {card = null, mode: attemptMode = mode, replacing = replacingKey} = {}) {
-    if (isConnecting) return;
+// again: the attempt this one repeats by itself. It leaves the page alone until the server has answered.
+async function connectServers(servers, {card = null, mode: attemptMode = mode, replacing = replacingKey, again = null} = {}) {
+    if (isConnecting || committingSelection) return;
+    if (!again) stopRepeats();
     const generation = ++connectionGeneration;
-    setConnecting(true);
-    if (card) { listConnecting = card; renderSavedServers(); }
-    el('connection-error').hidden = true;
-    let error = '';
+    const show = () => {
+        setConnecting(true);
+        if (card) { listConnecting = card; renderSavedServers(); }
+        el('connection-error').hidden = true;
+    };
+    if (!again) show();
+    const attempt = again || {plan: new Schedule(), servers, card, mode: attemptMode, replacing, place: card ? cardPlace(card) : formPlace};
+    if (!again) attempt.plan.start('viewer', Date.now());
+    let error = '', trouble = '';
     for (const input of [...new Set(servers)]) {
         if (generation !== connectionGeneration) return;
         try {
             const server = normalizeServer(input);
-            el('address').value = server;
-            el('connection-status').textContent = `正在连接 ${server}`;
-            const resolvedUrl = await window.jmpCheckServerConnectivity(server);
+            const connecting = () => { el('address').value = server; el('connection-status').textContent = `正在连接 ${server}`; };
+            if (!again) connecting();
+            const resolvedUrl = await window.jmpCheckServerConnectivity(server, !!again);
             if (generation !== connectionGeneration) return;
+            // From here on it is a connection like any other.
+            if (again) { again = repeats = null; show(); connecting(); }
             if (window.api.system.finishServerSelection) {
                 // Native code owns the settings/navigation transaction and its
                 // rollback. A cancel must not split those two operations. The
@@ -303,18 +431,26 @@ async function connectServers(servers, {card = null, mode: attemptMode = mode, r
             committingSelection = false;
             if (generation !== connectionGeneration) return;
             error = failure.message || '无法连接服务器';
+            trouble = failure.trouble || '';
         }
     }
-    const message = `${error}。请检查地址、端口及当前网络是否能访问该服务器。`;
+    const opened = attemptMode === 'tigerest' || card || trouble && savedServers().some(server => normalizeServer(server.address) === normalizeServer(servers[0]));
+    const message = trouble === 'offline' ? NO_NETWORK : trouble !== 'no-answer' ? `${error}。请检查地址、端口及当前网络是否能访问该服务器。`
+        : opened ? NO_ANSWER : '连不上服务器。请检查地址和端口；也可能是服务器没有开机，或者网络断了。';
+    if (again) {
+        // The server has answered, though not as one should: that is for the viewer to see to.
+        if (trouble) repeatLater(again, trouble, message);
+        else { repeats = null; say(again.place, message); }
+        return;
+    }
     if (card) {
         // A saved server that is offline keeps its card and the rest of the list.
         cardErrors.set(card, message);
         setConnecting(false);
         listConnecting = null;
         renderSavedServers();
-        return;
-    }
-    showManualConnection(el('address').value, message);
+    } else showManualConnection(el('address').value, message);
+    if (trouble) repeatLater(attempt, trouble, message);
 }
 
 async function chooseMode(selected) {
@@ -337,7 +473,8 @@ for (const selected of ['tigerest', 'custom']) {
     const button = el(`choose-${selected}`);
     button.addEventListener('click', () => chooseMode(selected));
     for (const event of ['mouseenter', 'focus']) {
-        button.addEventListener(event, () => { el('choice-description').textContent = descriptions[selected]; });
+        // What went wrong stays, with its 重试: a mouse on its way over a card does not wipe it away.
+        button.addEventListener(event, () => { if (!choiceProblem) el('choice-description').textContent = descriptions[selected]; });
     }
 }
 el('connect-form').addEventListener('submit', event => {

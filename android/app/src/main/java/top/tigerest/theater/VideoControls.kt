@@ -45,7 +45,7 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
     private val turn = button("竖屏") { activity.turnPlayback() }
     private val smallWindow = button("小窗") { activity.enterSmallWindow() }.apply { contentDescription = "小窗播放"; visibility = if(activity.smallWindowSupported) View.VISIBLE else View.GONE }
     private val loadingLabel = TextView(activity).apply {
-        setTextColor(Color.WHITE); textSize = 14f; gravity = Gravity.CENTER
+        setTextColor(Color.WHITE); textSize = 14f; gravity = Gravity.CENTER; maxWidth = dp(280)
     }
     private val spinner = ProgressBar(activity).apply {
         isIndeterminate = true; indeterminateTintList = ColorStateList.valueOf(accent)
@@ -94,7 +94,13 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         if(text.isNotEmpty() && !touching) handler.postDelayed(hideFeedback,1000)
     })
     private val hide = Runnable { if(!dragging && !touching && !menuOpen && hasWindowFocus() && !player.state.paused) setControlsVisible(false) }
-    private fun setControlsVisible(shown: Boolean) { header.visibility = if(shown && !activity.playbackTouchLocked) View.VISIBLE else View.GONE; controls.visibility = header.visibility; placeSkipIntro() }
+    private fun setControlsVisible(shown: Boolean) { header.visibility = if(shown && !activity.playbackTouchLocked) View.VISIBLE else View.GONE; controls.visibility = if(activity.starting) View.GONE else header.visibility; placeSkipIntro() }
+    /** A film was asked for: nothing lies over the black but the sign, until a touch brings the way back. */
+    fun darken() { heldStatus = null; handler.removeCallbacks(hide); setControlsVisible(false); loadingIndicator.visibility = View.GONE; skipIntro.visibility = View.GONE }
+    /** Its first picture is there. */
+    fun filmStarted() { showControls(); refreshIntroSkip(); playbackStarted(); heldStatus?.let(::showDanmakuStatus) }
+    /** Said of the danmaku while all was dark; it comes with the picture. */
+    private var heldStatus: String? = null
     private fun scheduleHide() { handler.removeCallbacks(hide); if(!player.state.paused && !dragging && !touching && !menuOpen) handler.postDelayed(hide,3500) }
     fun showControls() { if(activity.playbackTouchLocked) { setControlsVisible(false); showUnlock() } else { setControlsVisible(true); updateLoadingIndicator(); scheduleHide() } }
     // The way out of the lock leaves the picture like the controls do; any touch or the Back key brings it again.
@@ -115,11 +121,13 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
     fun controlsVisible() = controls.visibility == View.VISIBLE
     /** The gesture guide lies over the video. */
     val teaching get() = gestures.teaching
-    fun playbackStarted() { post { if(player.state.active && player.isVideo()) gestures.playbackStarted() } }
+    fun playbackStarted() { gestures.cancelTouch(); post { if(!activity.starting && player.state.active && player.isVideo()) gestures.playbackStarted() } }
     fun cancelGesture() { touching = false; gestures.cancelTouch() }
     fun playbackHidden() { touching = false; gestures.suspend();gestureFeedback.visibility=View.GONE;loadingIndicator.visibility=View.GONE;handler.removeCallbacks(hideDanmakuStatus);danmakuStatus.visibility=View.GONE;handler.removeCallbacks(hideNotice);notice.visibility=View.GONE;skipIntro.visibility=View.GONE }
     fun showDanmakuStatus(text: String): Boolean {
         if(!player.state.active || !player.isVideo() || visibility!=View.VISIBLE) return false
+        heldStatus = if(activity.starting) text else null
+        if(heldStatus != null) return true
         handler.removeCallbacks(hideDanmakuStatus);danmakuStatus.text=text;danmakuStatus.visibility=View.VISIBLE
         handler.postDelayed(hideDanmakuStatus,5000)
         return true
@@ -135,7 +143,7 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
     var messagesMoved: () -> Unit = {}
     /** The "跳过片头" button, while the player offers it; a keyboard or remote gets its focus. */
     fun refreshIntroSkip() {
-        val shown = player.introSkipOffered() && !activity.playbackTouchLocked
+        val shown = player.introSkipOffered() && !activity.playbackTouchLocked && !activity.starting
         if(shown) placeSkipIntro()
         if((skipIntro.visibility == View.VISIBLE) == shown) return
         skipIntro.visibility = if(shown) View.VISIBLE else View.GONE
@@ -149,10 +157,11 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         if(params.bottomMargin != bottom || params.rightMargin != right) skipIntro.layoutParams = params.apply { bottomMargin = bottom; rightMargin = right }
     }
     private fun updateLoadingIndicator() {
-        val shown = player.isVideo() && player.state.loading
+        val shown = player.isVideo() && player.state.loading && !activity.starting
         loadingIndicator.visibility = if(shown) View.VISIBLE else View.GONE
         if(shown) {
-            val label = if(player.state.opening) "正在加载视频…" else if(player.state.held) "正在加载字幕…" else "正在缓冲…"
+            // Another quality of the same film is opened without the black.
+            val label = if(player.state.opening && !player.fileOpen) WaitWords.SERVER else if(player.state.jumping) WaitWords.JUMPING else WaitWords.buffering()
             loadingLabel.text = label; loadingIndicator.contentDescription = label
         }
     }
@@ -211,7 +220,7 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         updateLoadingIndicator()
         refreshIntroSkip()
         gestures.refreshPlayback()
-        if(lastPaused != player.state.paused) { lastPaused = player.state.paused; showControls() }
+        if(lastPaused != player.state.paused) { lastPaused = player.state.paused; if(!activity.starting) showControls() }
         val duration = player.dispatch("getDuration",JSONArray()) as Long
         val position = player.state.positionMs
         if(!dragging) { seek.max = (duration/1000).toInt().coerceAtLeast(1); seek.progress = (position/1000).toInt() }
@@ -262,7 +271,8 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         showUnlock()
         applySafeInsets(safeInsets)
     }
-    fun hasNextEpisode() = episodeQueue().nextId != null
+    fun hasNextEpisode() = nextEpisode() != null
+    fun nextEpisode() = episodeQueue().nextId
     fun skip(delta: Long) { val duration = player.dispatch("getDuration",JSONArray()) as Long; player.dispatch("seekTo",JSONArray().put((player.state.positionMs+delta).coerceIn(0,duration.coerceAtLeast(0)))) }
     // The player's menus, newest last: the small window would show one that is open.
     private val menus = mutableListOf<AlertDialog>()
@@ -307,8 +317,8 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
         fun visit(view: View) { if(view is Button && view.isShown) buttons.put(rect(view).put("label",view.text)); if(view is android.view.ViewGroup) for(i in 0 until view.childCount) visit(view.getChildAt(i)) }
         visit(this)
         return JSONObject().put("header",rect(header)).put("bottom",rect(controls)).put("seek",rect(seek)).put("buttons",buttons).put("dragging",dragging).put("time",time.text).put("gesture",if(gestureFeedback.isShown) gestureFeedback.text else "").put("touchLocked",activity.playbackTouchLocked)
-            .put("loading",loadingIndicator.isShown).put("opening",player.state.opening).put("speed",player.state.speed).put("temporarySpeed",player.temporarySpeedActive)
-            .put("loadingLabel",if(loadingIndicator.isShown) loadingLabel.text.toString() else "").put("notice",if(notice.isShown) notice.text.toString() else "")
+            .put("loading",loadingIndicator.isShown || activity.starting).put("opening",player.state.opening).put("speed",player.state.speed).put("temporarySpeed",player.temporarySpeedActive)
+            .put("loadingLabel",if(loadingIndicator.isShown) loadingLabel.text.toString() else activity.startWords()).put("notice",if(notice.isShown) notice.text.toString() else "")
             .put("introSkip",if(skipIntro.isShown) rect(skipIntro) else JSONObject.NULL)
     }
     fun setTitle(value: String) { title.text = value }
@@ -404,7 +414,7 @@ class VideoControls(private val activity: MainActivity,private val player: Playb
     }
     private fun network(action: () -> Unit) { thread { runCatching(action).onFailure { danmakuProblem(it,"弹幕服务暂不可用","连不上弹幕服务，请检查网络后再试")?.let { text -> activity.runOnUiThread { activity.notify(text) } } } } }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); handler.post(update) }
-    override fun onWindowFocusChanged(hasWindowFocus: Boolean) { super.onWindowFocusChanged(hasWindowFocus); menuOpen = !hasWindowFocus; if(hasWindowFocus && visibility == View.VISIBLE) showControls() else { cancelGesture(); handler.removeCallbacks(hide) } }
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) { super.onWindowFocusChanged(hasWindowFocus); menuOpen = !hasWindowFocus; if(hasWindowFocus && visibility == View.VISIBLE) { if(!activity.starting) showControls() } else { cancelGesture(); handler.removeCallbacks(hide) } }
     override fun onDetachedFromWindow() { handler.removeCallbacks(update); handler.removeCallbacks(hide);handler.removeCallbacks(hideFeedback);handler.removeCallbacks(hideDanmakuStatus);handler.removeCallbacks(hideNotice);handler.removeCallbacks(hideUnlock);gestures.suspend(); super.onDetachedFromWindow() }
     private fun format(ms: Long): String { val seconds = ms/1000; return "%d:%02d".format(seconds/60,seconds%60) }
 }

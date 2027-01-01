@@ -41,7 +41,7 @@ def verify(path):
     aapt = pathlib.Path(os.environ['TIGEREST_ANDROID_DEPS']) / 'sdk/build-tools/36.0.0/aapt2.exe'
     badging = subprocess.run([str(aapt), 'dump', 'badging', str(path)], capture_output=True, check=True).stdout.decode('utf-8')
     package = re.search(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging)
-    assert package[1] == 'top.tigerest.theater.tv' and '-beta' in package[3], package[0]
+    assert package[1] == 'top.tigerest.theater.tv' and re.fullmatch(r'\d+\.\d+\.\d+', package[3]) and int(package[2]) % 100 == 99, package[0]
     assert re.search(r"(?:minSdkVersion|sdkVersion):'28'", badging), 'The floor is Android 9'
     assert 'leanback-launchable-activity' in badging and "uses-feature-not-required: name='android.hardware.touchscreen'" in badging
     assert 'application-debuggable' not in badging, 'A debug build'

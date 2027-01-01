@@ -10,6 +10,9 @@
 #include <QPointer>
 #include <QFile>
 #include <QUrl>
+#include <memory>
+#include <utility>
+#include "AddressWatch.h"
 #include "utils/Utils.h"
 #include "Paths.h"
 #include "Names.h"
@@ -21,6 +24,7 @@
 constexpr int NETWORK_REQUEST_TIMEOUT_MS = 30000;
 constexpr int CONNECTIVITY_REQUEST_TIMEOUT_MS = 5000;
 
+class AddressPage;
 class AppUpdater;
 class CommunityBridge;
 class MainThreadWatchdog;
@@ -48,9 +52,12 @@ public:
 
   Q_INVOKABLE void jsLog(int level, QString text);
 
-  Q_INVOKABLE void checkServerConnectivity(QString url);
+  // automatic: the chooser's repeat by itself. It never goes to a server that calls itself something else.
+  Q_INVOKABLE void checkServerConnectivity(QString url, bool automatic = false);
   Q_INVOKABLE void cancelServerConnectivity();
-  Q_SIGNAL void serverConnectivityResult(QString url, bool success, QString resolvedUrl, QString errorMessage);
+  // trouble: empty for an answer of the server, else "no-answer", "offline" or "stranger", and asking
+  // again later may help.
+  Q_SIGNAL void serverConnectivityResult(QString url, bool success, QString resolvedUrl, QString errorMessage, QString trouble);
   Q_INVOKABLE bool isAddressOnLocalSubnet(const QString& address) const;
 
   static QString extractBaseUrl(const QString& url);
@@ -86,8 +93,9 @@ public:
   Q_SIGNAL void serverSettingsRequested();
   Q_INVOKABLE bool finishServerSelection(const QString& server, const QString& mode, const QString& target, const QString& history);
   Q_SIGNAL void serverSelectionFinished(const QString& server, const QString& mode, const QString& target, const QString& history);
-  Q_INVOKABLE void markServerSelectionError() { m_serverSelectionError = true; }
-  Q_INVOKABLE bool takeServerSelectionError() { const bool failed = m_serverSelectionError; m_serverSelectionError = false; return failed; }
+  // What the chooser hears of a server whose page did not come: true, or the word it has a text of its own for ("no-page").
+  Q_INVOKABLE void markServerSelectionError(const QVariant& problem = true) { m_serverSelectionError = problem; }
+  Q_INVOKABLE QVariant takeServerSelectionError() { return std::exchange(m_serverSelectionError, QVariant(false)); }
 
   // Native download/offline library API. Source URLs and authorization data are
   // kept in memory only; the persistent index contains local metadata only.
@@ -176,6 +184,9 @@ public:
 
   QSslConfiguration getSSLConfiguration();
 
+  // For webview.qml: the server's page that did not come.
+  AddressPage* addressPage() const { return m_addressPage; }
+
 signals:
   void hostMessage(const QString& message);
   void settingsMessage(const QString& setting, const QString& value);
@@ -192,7 +203,19 @@ private:
   bool platformIsFreeBSD() const { return m_platformType == platformTypeFreeBSD; }
 
   void setReplyTimeout(QNetworkReply* reply, int ms);
-  void checkServerBase(const QString& url, const QString& base, bool discoverPath, quint64 generation);
+  struct ServerCheck
+  {
+    QString url;
+    quint64 generation = 0;
+    bool automatic = false;
+    bool looked = false;                   // a round has been there: no second one for this check
+    bool offline = false;
+  };
+  using ServerCheckPtr = std::shared_ptr<ServerCheck>;
+  void checkServerBase(const ServerCheckPtr& check, const QString& base, bool discoverPath);
+  void lookForServer(const ServerCheckPtr& check, const QString& base, const QString& event, QObject* context,
+                     std::function<void(AddressWatch::Answer::What)> done);
+  AddressWatch::Question addressQuestion(const QUrl& base) const;
   friend class TestSystemComponent;
   void loadDownloadIndex();
   void saveDownloadIndex() const;
@@ -208,6 +231,11 @@ private:
   };
 
   QNetworkAccessManager* m_networkManager;
+  // Only the server check: its connections are thrown away when the server may have moved, and a
+  // running download would go with them.
+  QNetworkAccessManager* m_checkNetwork;
+  AddressWatch* m_addressWatch;
+  AddressPage* m_addressPage;
   AppUpdater* m_appUpdater = nullptr;
   QTimer* m_installAfterPlayback = nullptr;
 #ifdef Q_OS_WIN
@@ -225,7 +253,7 @@ private:
   QNetworkReply* m_connectivityCheckReply;
   QNetworkReply* m_resolveUrlReply;
   quint64 m_connectivityGeneration = 0;
-  bool m_serverSelectionError = false;
+  QVariant m_serverSelectionError = false;
   QHash<QString, QVariantMap> m_downloads;
   QHash<QString, QUrl> m_downloadUrls;
   QHash<QString, ActiveDownload*> m_activeDownloads;

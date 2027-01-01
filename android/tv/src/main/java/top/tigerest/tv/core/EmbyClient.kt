@@ -1,6 +1,8 @@
 package top.tigerest.tv.core
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -13,6 +15,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
+import top.tigerest.theater.Repeats
+import top.tigerest.theater.trustingNoSilence
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
@@ -25,14 +29,6 @@ import kotlin.coroutines.resumeWithException
 interface HomeApi {
     suspend fun items(query: Map<String, String>): ItemPage
     suspend fun resumableItems(query: Map<String, String>): ItemPage
-}
-
-/** Order of a library's poster wall. Emby and Jellyfin accept the same sort fields; ties fall back to the name. */
-enum class LibrarySort(val id: String, val title: String, val sortBy: String) {
-    NAME("name", "名称", "SortName"), RECENT("recent", "最近添加", "DateCreated,SortName"),
-    RELEASE("release", "发行时间", "PremiereDate,ProductionYear,SortName"), RATING("rating", "评分", "CommunityRating,SortName");
-    val sortOrder get() = if (this == NAME) "Ascending" else "Descending"
-    companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } ?: NAME }
 }
 
 /**
@@ -70,27 +66,41 @@ class EmbyClient(val session: Session, private val http: OkHttpClient = shared) 
     }
     data class BulkPage(val items: List<JSONObject>, val total: Int?, /** The server's clock, from its Date header. */ val date: Long?)
 
-    /** A library opens as a catalogue of works, whatever its folders look like on the disk. */
-    suspend fun libraryItems(library: JSONObject, start: Int = 0, limit: Int = 60, sort: LibrarySort = LibrarySort.NAME, search: String = ""): ItemPage =
-        items(libraryQuery(library, start, limit, sort, search))
-
-    fun libraryQuery(library: JSONObject, start: Int, limit: Int, sort: LibrarySort, search: String = ""): Map<String, String> {
-        val query = mutableMapOf("ParentId" to EmbyRules.id(library.text("Id")), "Recursive" to "true", "IncludeItemTypes" to typesOf(library),
-            "StartIndex" to "${maxOf(0, start)}", "Limit" to "${limit.coerceIn(1, 100)}", "SortBy" to sort.sortBy, "SortOrder" to sort.sortOrder,
+    /**
+     * The request for a part of a library. It opens as a catalogue of works, whatever its folders look like on the disk;
+     * [folder] asks for what a folder, a box set or a playlist itself holds. [years]: those the library has, for a filter
+     * that stands for several of them.
+     */
+    fun libraryQuery(library: JSONObject, start: Int, limit: Int, asked: LibraryQuery = LibraryQuery(), folder: Boolean = false, years: List<Int> = emptyList()): Map<String, String> {
+        val query = mutableMapOf("ParentId" to EmbyRules.id(library.text("Id")), "Recursive" to "${!folder}", "StartIndex" to "${maxOf(0, start)}", "Limit" to "${limit.coerceIn(0, 100)}",
+            // One direction for all the fields: works without the value, and equal ones, stand where the server puts them.
+            "SortBy" to asked.sort.sortBy, "SortOrder" to if (asked.way == SortDirection.DOWN) "Descending" else "Ascending",
             "EnableTotalRecordCount" to "true", "Fields" to LIST_FIELDS, "EnableUserData" to "true", "EnableImages" to "true", "EnableImageTypes" to "Primary,Backdrop,Thumb", "ImageTypeLimit" to "1")
-        search.trim().take(100).takeIf { it.isNotEmpty() }?.let { query["SearchTerm"] = it }
+        if (!folder) query["IncludeItemTypes"] = typesOf(library)
+        query += LibraryFilters.parameters(asked.filters, years)
+        asked.search.trim().take(100).takeIf { it.isNotEmpty() }?.let { query["SearchTerm"] = it }
         return query
+    }
+    /** What a library has to filter by: the server's own lists of genres and years, and how many works are watched, begun or marked. What cannot be read is left out, or offered without its number.
+     * A [folder] of nothing but folders has none: their years lie further down, and choosing one would only empty the page. */
+    suspend fun libraryOffers(library: JSONObject, folder: Boolean = false): LibraryOffers = coroutineScope {
+        suspend fun <T> quietly(work: suspend () -> T): T? = try { work() } catch (error: ServerException) { null }
+        fun counted(state: LibraryFilters.State?) = async { quietly { items(libraryQuery(library, 0, 0, LibraryQuery(filters = setOfNotNull(state?.id)), folder)).total } }
+        if (folder && quietly { items(libraryQuery(library, 0, 0, folder = true) + ("IncludeItemTypes" to "Series,Season,Episode,Movie,Video,MusicVideo")).total } == 0) return@coroutineScope LibraryOffers.NOTHING
+        fun names(route: String) = async {
+            val query = mutableMapOf("UserId" to session.userId, "ParentId" to EmbyRules.id(library.text("Id")), "Recursive" to "${!folder}", "SortBy" to "SortName", "SortOrder" to "Ascending", "Limit" to "200", "EnableImages" to "false")
+            if (!folder) query["IncludeItemTypes"] = typesOf(library)
+            quietly { list(route, query, 200).map { it.itemName }.filter { it.isNotEmpty() }.distinct() }
+        }
+        val total = counted(null); val states = LibraryFilters.State.entries.associateWith(::counted); val years = names("Years"); val genres = names("Genres")
+        val year = years.await(); val genre = genres.await()
+        LibraryOffers(total.await(), states.mapValues { it.value.await() }, year.orEmpty().mapNotNull { it.toIntOrNull() }, genre.orEmpty(), setOfNotNull(LibraryFilters.YEAR.takeIf { year == null }, LibraryFilters.GENRE.takeIf { genre == null }))
     }
 
     /** The whole server's works by name: the search page. */
     suspend fun search(term: String, types: String = "Series,Movie,Video,MusicVideo", limit: Int = 60): ItemPage = items(mapOf(
         "Recursive" to "true", "IncludeItemTypes" to types, "SearchTerm" to term.trim().take(100), "Limit" to "$limit", "SortBy" to "SortName", "SortOrder" to "Ascending",
         "EnableTotalRecordCount" to "true", "Fields" to LIST_FIELDS, "EnableUserData" to "true", "EnableImages" to "true"))
-
-    /** Everything marked as a favorite, works before episodes as the server orders them. */
-    suspend fun favorites(start: Int = 0, limit: Int = 60): ItemPage = items(mapOf(
-        "Recursive" to "true", "IsFavorite" to "true", "IncludeItemTypes" to "Series,Movie,Video,MusicVideo,Episode", "StartIndex" to "$start", "Limit" to "$limit",
-        "SortBy" to "SortName", "SortOrder" to "Ascending", "EnableTotalRecordCount" to "true", "Fields" to LIST_FIELDS, "EnableUserData" to "true", "EnableImages" to "true"))
 
     suspend fun seasons(seriesId: String, start: Int = 0, limit: Int = 100): ItemPage = page("Shows/${EmbyRules.id(seriesId)}/Seasons", mapOf(
         "UserId" to session.userId, "StartIndex" to "$start", "Limit" to "$limit", "SortBy" to "IndexNumber,SortName", "SortOrder" to "Ascending",
@@ -104,10 +114,6 @@ class EmbyClient(val session: Session, private val http: OkHttpClient = shared) 
         if (adjacentTo != null) { query["AdjacentTo"] = EmbyRules.id(adjacentTo); query["StartIndex"] = "0"; query["Limit"] = "3" }
         return page("Shows/${EmbyRules.id(seriesId)}/Episodes", query)
     }
-    /** What a folder, a box set or a playlist holds, in the server's order of names. */
-    suspend fun children(parentId: String, start: Int = 0, limit: Int = 100): ItemPage = items(mapOf(
-        "ParentId" to EmbyRules.id(parentId), "Recursive" to "false", "StartIndex" to "$start", "Limit" to "$limit", "SortBy" to "SortName", "SortOrder" to "Ascending",
-        "EnableTotalRecordCount" to "true", "Fields" to LIST_FIELDS, "EnableUserData" to "true", "EnableImages" to "true"))
     /** Works like this one. */
     suspend fun similar(itemId: String, limit: Int = 12): List<JSONObject> =
         list("Items/${EmbyRules.id(itemId)}/Similar", mapOf("UserId" to session.userId, "Limit" to "$limit", "Fields" to LIST_FIELDS), limit)
@@ -129,6 +135,12 @@ class EmbyClient(val session: Session, private val http: OkHttpClient = shared) 
             "IncludeItemTypes" to "Episode", "Fields" to LIST_FIELDS, "EnableUserData" to "true", "EnableImages" to "true"))
         list(path, query, 5).firstOrNull(::usable)?.let { return it }
         return list("Shows/NextUp", mapOf("UserId" to session.userId, "SeriesId" to id, "Limit" to "5", "Fields" to LIST_FIELDS, "EnableUserData" to "true", "EnableImages" to "true"), 5).firstOrNull(::usable)
+    }
+
+    /** Where a series begins that has no [nextEpisode], because nothing or all of it was watched. The specials are not its beginning. */
+    suspend fun firstEpisode(seriesId: String): JSONObject? {
+        val seasons = seasons(seriesId).items; val season = seasons.firstOrNull { (it.whole("IndexNumber") ?: 0) > 0 } ?: seasons.firstOrNull() ?: return null
+        return episodes(seriesId, season.itemId, 0, 5).items.firstOrNull(NextEpisode::isPlayable)
     }
 
     /** The server answers both with the item's user data as it now stands (null when it says nothing). */
@@ -182,7 +194,9 @@ class EmbyClient(val session: Session, private val http: OkHttpClient = shared) 
             val index = stream.whole("Index")?.takeIf { it >= 0 && seen.add(it) } ?: continue
             val codec = stream.text("Codec")?.lowercase()
             var url: String? = null
-            if (external || stream.text("DeliveryMethod") == "External") {
+            // The original file is played, and what is in it is shown from there, whatever DeliveryMethod says: to hand out
+            // a text of its own the server reads the whole file first, which takes minutes for a big one.
+            if (external) {
                 val delivery = stream.words("DeliveryUrl")
                 // An address that cannot be used drops this track only: never hand the player a path on the server.
                 if (delivery != null) url = runCatching { EmbyRules.mediaUrl(delivery, base, tokenName, session.token) }.getOrNull() ?: continue
@@ -190,7 +204,7 @@ class EmbyClient(val session: Session, private val http: OkHttpClient = shared) 
                     val isText = stream.flag("IsTextSubtitleStream") == true || codec in TEXT_SUBTITLES
                     val id = source.text("Id")
                     if (isText && EmbyRules.isId(id)) url = address("Videos/$itemId/$id/Subtitles/$index/Stream.srt", mapOf(tokenName to session.token))
-                    if (external && url == null) continue
+                    if (url == null) continue
                 }
             }
             tracks += SubtitleTrack(index, if (external) null else embedded, url, title(stream) ?: "字幕 $index", stream.words("Language"), codec, stream.flag("IsDefault") == true, stream.flag("IsForced") == true, external)
@@ -270,7 +284,7 @@ class EmbyClient(val session: Session, private val http: OkHttpClient = shared) 
         private val TEXT_SUBTITLES = setOf("srt", "subrip", "ass", "ssa", "smi", "sami", "vtt", "webvtt", "mov_text", "text")
         /** One pool of connections for the whole app. No redirects: one would carry our headers to wherever the answer points. */
         val shared: OkHttpClient by lazy {
-            OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false)
+            OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).trustingNoSilence()
                 // Five at a time and in line would make a page wait behind the long lists that are read for the search and the wall.
                 .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 8 }).build()
         }
@@ -349,8 +363,10 @@ class EmbyClient(val session: Session, private val http: OkHttpClient = shared) 
                         }
                     }
                 }
-            } catch (error: SSLException) { throw ServerException("没有建立安全连接，服务器的证书可能无效", cause = error) }
-            catch (error: IOException) { coroutineContext.ensureActive(); throw ServerException("无法连接服务器，请检查地址和网络后重试", cause = error) }
+            } catch (error: IOException) {
+                coroutineContext.ensureActive()
+                throw ServerException(if (error is SSLException && !Repeats.unanswered(error)) "没有建立安全连接，服务器的证书可能无效" else Repeats.NO_ANSWER, cause = error)
+            }
         }
         /** Cancelling the coroutine cancels the request. */
         suspend fun Call.await(): Response = suspendCancellableCoroutine { waiting ->

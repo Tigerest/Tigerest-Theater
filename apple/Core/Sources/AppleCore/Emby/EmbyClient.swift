@@ -127,7 +127,7 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
     private let urlSession: URLSession
     private static let maxResponseBytes = 8 * 1024 * 1024
     private static let fields = "Overview,PrimaryImageAspectRatio,SeriesId,SeasonId,MediaSources,ProviderIds,DisplayOrder,DateCreated,PremiereDate,CommunityRating,UserDataLastPlayedDate,Genres,People,Studios,MediaStreams"
-    static let clientVersion = AppVersion.current == "unknown" ? "3.5.0" : AppVersion.current
+    static let clientVersion = AppVersion.current == "unknown" ? "3.5.1" : AppVersion.current
     // Jellyfin's Fields parameter is an enum of optional data, not the names of
     // response properties. These are Emby request names, or data Jellyfin always
     // returns; 10.11 also dropped PresentationUniqueKey from the enum.
@@ -146,13 +146,32 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
         self.urlSession = urlSession
     }
 
-    public static func publicInfo(server: String, urlSession: URLSession = .shared) async throws -> String {
-        try await serverInfo(server: server, urlSession: urlSession).name
+    public static func publicInfo(server: String, urlSession: URLSession = .shared, timeout: TimeInterval = 30) async throws -> String {
+        try await serverInfo(server: server, urlSession: urlSession, timeout: timeout).name
     }
 
-    public static func serverInfo(server: String, urlSession: URLSession = .shared) async throws -> EmbyServerInfo {
+    public static func serverInfo(server: String, urlSession: URLSession = .shared, timeout: TimeInterval = 30) async throws -> EmbyServerInfo {
         let address = try ServerAddress(server)
-        let json = try await send(url: address.endpoint("System/Info/Public"), urlSession: urlSession)
+        return try serverInfo(await send(url: address.endpoint(ServerCheck.who), urlSession: urlSession, timeout: timeout))
+    }
+
+    /// The server a typed address leads to: the one there, or the https one the same host sends plain http to (`ServerCheck`).
+    /// Nothing but this public question goes out before the address is settled: no name, no password, no token.
+    public static func locate(server: String, urlSession: URLSession = .shared) async throws -> (address: String, info: EmbyServerInfo) {
+        var address = try ServerAddress(server), followed = false
+        while true {
+            let asked = address.endpoint(ServerCheck.who)
+            let (body, response) = try await fetch(url: asked, urlSession: urlSession, anyStatus: true)
+            if (300..<400).contains(response.statusCode) {
+                guard !followed else { throw ServerCheck.Problem("这个地址会转到别处，请填写服务器自己的地址") }
+                address = try ServerCheck.secured(asked: asked, location: response.value(forHTTPHeaderField: "Location")); followed = true
+                continue
+            }
+            try ServerCheck.identify(status: response.statusCode, body: body)
+            return (address.baseURL.absoluteString, try serverInfo(JSONDecoder().decode(JSONValue.self, from: body)))
+        }
+    }
+    private static func serverInfo(_ json: JSONValue) throws -> EmbyServerInfo {
         guard let name = json["ServerName"].string, !name.isEmpty else { throw EmbyClientError.invalidResponse }
         let version = json["Version"].string
         return EmbyServerInfo(name: name, id: try? identifier(json["Id"].string),
@@ -211,37 +230,82 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
         return try await itemPage(route.path, query: route.query)
     }
 
-    /// A library opens as a work catalogue, independent of its disk-folder layout.
-    /// Series and seasons still use children(of:) for their ordered navigation.
-    ///
-    /// With `titles`, a search also finds what the list of titles kept on the
-    /// device matches: any part of a title, either script, pinyin and sound.
-    public func libraryItems(in library: JSONValue, startIndex: Int = 0, limit: Int = 80, sort: EmbyLibrarySort = .name,
-                             search: String = "", titles: LibraryTitles? = nil) async throws -> EmbyItemPage {
-        let id = try Self.identifier(library["Id"].string)
-        let types: String
+    /// Works of the whole server by name. `titles`: the list of titles on the device, which finds what the server does not.
+    public func search(_ term: String, types: String, start: Int = 0, limit: Int, titles: LibraryTitles? = nil) async throws -> EmbyItemPage {
+        let query = ["SearchTerm": term, "Recursive": "true", "IncludeItemTypes": types, "StartIndex": "\(max(0, start))", "Limit": "\(max(1, limit))", "SortBy": "SortName", "SortOrder": "Ascending",
+                     "EnableTotalRecordCount": "true", "EnableUserData": "true", "EnableImages": "true", "Fields": Self.cardFields]
+        if let page = await titles?.items(query: query) { return page }
+        return try await items(query: query)
+    }
+
+    /// What a card of a wall shows; the page of a work asks for the rest.
+    private static let cardFields = "Overview,PrimaryImageAspectRatio,SeriesId,SeasonId,ProviderIds,DisplayOrder,DateCreated,PremiereDate,ProductionYear,CommunityRating,UserDataLastPlayedDate,Genres"
+    private static func types(of library: JSONValue) -> String {
         switch library["CollectionType"].string {
-        case "tvshows": types = "Series"
-        case "movies": types = "Movie"
-        case "music": types = "MusicAlbum"
-        case "books": types = "Book,AudioBook"
-        case "audiobooks": types = "MusicAlbum,AudioBook"
-        case "musicvideos": types = "MusicVideo"
-        case "games": types = "Game"
-        case "playlists": types = "Playlist"
-        case "photos": types = "Photo,PhotoAlbum"
-        default: types = "Series,Movie,Video"
+        case "tvshows": "Series"
+        case "movies": "Movie"
+        case "music": "MusicAlbum"
+        case "books": "Book,AudioBook"
+        case "audiobooks": "MusicAlbum,AudioBook"
+        case "musicvideos": "MusicVideo"
+        case "games": "Game"
+        case "playlists": "Playlist"
+        case "boxsets": "BoxSet"
+        case "photos": "Photo,PhotoAlbum"
+        default: "Series,Movie,Video"
         }
-        var query = [
-            "ParentId": id, "Recursive": "true", "IncludeItemTypes": types,
-            "StartIndex": String(max(0, startIndex)), "Limit": String(min(100, max(1, limit))),
-            "SortBy": sort.sortBy, "SortOrder": sort.sortOrder, "EnableTotalRecordCount": "true",
-            "Fields": Self.fields, "EnableUserData": "true", "EnableImages": "true"
-        ]
-        let term = String(search.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
+    }
+    /// What a library is asked for with the viewer's choices. `folder`: what a folder, a box set or a playlist itself
+    /// holds. `years`: those the library has, for a filter that stands for several of them.
+    /// A library opens as a work catalogue, independent of its disk-folder layout; series and seasons keep
+    /// children(of:) for their ordered navigation.
+    static func wallQuery(_ library: JSONValue, _ asked: LibraryQuery, folder: Bool, years: [Int], start: Int, limit: Int) throws -> [String: String] {
+        var query = ["ParentId": try identifier(library["Id"].string), "Recursive": folder ? "false" : "true", "StartIndex": String(max(0, start)), "Limit": String(min(100, max(0, limit))),
+                     // One direction for all the fields: works without the value, and equal ones, stand where the server puts them.
+                     "SortBy": asked.sort.sortBy, "SortOrder": asked.way == .descending ? "Descending" : "Ascending", "EnableTotalRecordCount": "true",
+                     "Fields": cardFields, "EnableUserData": "true", "EnableImages": "true", "EnableImageTypes": "Primary,Backdrop,Thumb", "ImageTypeLimit": "1"]
+        if !folder { query["IncludeItemTypes"] = types(of: library) }
+        query.merge(LibraryFilters.parameters(asked.filters, years: years)) { $1 }
+        let term = String(asked.search.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
         if !term.isEmpty { query["SearchTerm"] = term }
+        return query
+    }
+    /// A part of a library's wall. With `titles` a search also finds what the list of titles kept on the device
+    /// matches: any part of a title, either script, pinyin and sound.
+    public func wall(_ library: JSONValue, _ asked: LibraryQuery, folder: Bool = false, years: [Int] = [], start: Int, limit: Int, titles: LibraryTitles? = nil) async throws -> EmbyItemPage {
+        let query = try Self.wallQuery(library, asked, folder: folder, years: years, start: start, limit: limit)
         if let titles, query["SearchTerm"] != nil, let page = await titles.items(query: query) { return page }
         return try await items(query: query)
+    }
+    /// What a library has to filter by: the server's own lists of genres and years, and how many works are watched, begun
+    /// or marked. What cannot be read is left out, or offered without its number. A `folder` of nothing but folders has
+    /// none: their years lie further down, and choosing one would only empty the page.
+    public func offers(_ library: JSONValue, folder: Bool = false) async throws -> LibraryOffers {
+        func count(_ state: LibraryFilters.State?) async -> Int? {
+            guard let query = try? Self.wallQuery(library, LibraryQuery(filters: Set([state?.rawValue].compactMap { $0 })), folder: folder, years: [], start: 0, limit: 0) else { return nil }
+            return try? await items(query: query).totalRecordCount
+        }
+        let id = try Self.identifier(library["Id"].string)
+        if folder {
+            var query = try Self.wallQuery(library, LibraryQuery(), folder: true, years: [], start: 0, limit: 0)
+            query["IncludeItemTypes"] = "Series,Season,Episode,Movie,Video,MusicVideo"
+            if let page = try? await items(query: query), page.totalRecordCount == 0 { return LibraryOffers(nothing: true) }
+        }
+        func names(_ route: String) async -> [String]? {
+            var query = ["UserId": session.userID, "ParentId": id, "Recursive": folder ? "false" : "true", "SortBy": "SortName", "SortOrder": "Ascending", "Limit": "200", "EnableImages": "false"]
+            if !folder { query["IncludeItemTypes"] = Self.types(of: library) }
+            guard let list = try? await list(route, query: query, limit: 200) else { return nil }
+            var seen = Set<String>()
+            return list.compactMap { $0["Name"].string }.filter { !$0.isEmpty && seen.insert($0).inserted }
+        }
+        async let total = count(nil), unseen = count(.unseen), part = count(.part), done = count(.done), favorite = count(.favorite)
+        async let years = names("Years"), genres = names("Genres")
+        var counts: [LibraryFilters.State: Int] = [:]
+        counts[.unseen] = await unseen; counts[.part] = await part; counts[.done] = await done; counts[.favorite] = await favorite
+        let year = await years, genre = await genres
+        try Task.checkCancellation()
+        return LibraryOffers(total: await total, counts: counts, years: (year ?? []).compactMap { Int($0) }, genres: genre ?? [],
+                             unread: Set([year == nil ? LibraryFilters.year : nil, genre == nil ? LibraryFilters.genre : nil].compactMap { $0 }))
     }
 
     /// One page of the bare list of titles the search is built from. Unlike
@@ -360,7 +424,13 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
         return result
     }
 
-    public func playback(item: JSONValue) async throws -> EmbyPlayback {
+    /// Works the server holds for like this one.
+    public func similar(to id: String, limit: Int = 12) async throws -> [JSONValue] {
+        try await itemPage("Items/\(Self.identifier(id))/Similar", query: ["UserId": session.userID, "Limit": "\(limit)", "Fields": Self.cardFields]).items.filter { $0["Id"].string != id }
+    }
+
+    /// `source`: the version the viewer chose, where the server has several.
+    public func playback(item: JSONValue, source wanted: String? = nil) async throws -> EmbyPlayback {
         let id = try Self.identifier(item["Id"].string)
         var resumeTicks = max(0, item["UserData"]["PlaybackPositionTicks"].number ?? 0)
         if !resumeTicks.isFinite || resumeTicks > Double(Int64.max) { resumeTicks = 0 }
@@ -381,14 +451,16 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
                 ("dvbsub", "Embed"), ("pgs", "Embed")
             ].map { .object(["Format": .string($0.0), "Method": .string($0.1)]) })
         ])
-        let info = try await request("Items/\(id)/PlaybackInfo", method: "POST", body: .object([
+        let info = try await request("Items/\(id)/PlaybackInfo", method: "POST", body: .object((wanted.map { ["MediaSourceId": .string($0)] } ?? [:]).merging([
             "UserId": .string(session.userID), "StartTimeTicks": .number(resumeTicks),
             "IsPlayback": .bool(true), "AutoOpenLiveStream": .bool(false),
             "EnableDirectPlay": .bool(true), "EnableDirectStream": .bool(true), "EnableTranscoding": .bool(false),
             "MaxStreamingBitrate": .number(200_000_000), "DeviceProfile": profile
-        ]))
-        guard info["ErrorCode"] == .null, let sources = info["MediaSources"].array,
+        ]) { $1 }))
+        guard info["ErrorCode"] == .null, let all = info["MediaSources"].array,
               let playSessionID = info["PlaySessionId"].string, !playSessionID.isEmpty else { throw EmbyClientError.noPlayableMedia }
+        // Never another file than the chosen one, unless that is gone.
+        let chosen = all.filter { $0["Id"].string == wanted }, sources = wanted == nil || chosen.isEmpty ? all : chosen
         for source in sources.prefix(32) where source["SupportsDirectPlay"].bool == true || source["SupportsDirectStream"].bool == true {
             guard source["RequiresOpening"].bool != true,
                   let sourceID = source["Id"].string, !sourceID.isEmpty else { continue }
@@ -437,13 +509,19 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
     }
 
     private func subtitleTracks(source: JSONValue, itemID: String) -> [EmbySubtitleTrack] {
-        var tracks: [EmbySubtitleTrack] = [], seen = Set<Int>(), embeddedOrdinal = 0
-        for stream in (source["MediaStreams"].array ?? []).prefix(512) where stream["Type"].string == "Subtitle" {
+        var tracks: [EmbySubtitleTrack] = [], seen = Set<Int>()
+        let streams = (source["MediaStreams"].array ?? []).prefix(512).filter { $0["Type"].string == "Subtitle" }
+        // Files beside the video do not count, wherever the server lists them.
+        let inside = streams.filter { $0["IsExternal"].bool != true }.compactMap { Self.subtitleIndex($0["Index"]) }
+        for stream in streams {
             let external = stream["IsExternal"].bool == true
-            if !external { embeddedOrdinal += 1 }
             guard let index = Self.subtitleIndex(stream["Index"]), seen.insert(index).inserted else { continue }
             var externalURL: URL?
-            if external || stream["DeliveryMethod"].string == "External" {
+            // Only a real file is fetched. The server says "External" of a text
+            // subtitle inside the video as well, because it could hand it out as
+            // a file; it would have to read the whole video for that first. The
+            // original file is played here, so the player finds it inside.
+            if external {
                 if let delivery = stream["DeliveryUrl"].string, !delivery.isEmpty {
                     // Never expose a filesystem path or unsafe server-supplied
                     // URL to MPV. Other valid tracks and video remain available.
@@ -458,12 +536,12 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
                         // https://dev.emby.media/doc/restapi/Subtitles.html
                         externalURL = try? Self.url(server.endpoint("Videos/\(itemID)/\(sourceID)/Subtitles/\(index)/Stream.srt"), query: [tokenParameter: session.accessToken])
                     }
-                    if external, externalURL == nil { continue }
+                    if externalURL == nil { continue }
                 }
             }
             let title = [stream["DisplayTitle"].string, stream["Title"].string, stream["Language"].string]
                 .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? "字幕 \(index)"
-            tracks.append(.init(index: index, embeddedIndex: external ? nil : embeddedOrdinal, externalURL: externalURL,
+            tracks.append(.init(index: index, embeddedIndex: external ? nil : 1 + inside.filter { $0 < index }.count, externalURL: externalURL,
                                 title: title, language: stream["Language"].string, codec: stream["Codec"].string,
                                 isDefault: stream["IsDefault"].bool == true, isForced: stream["IsForced"].bool == true, isExternal: external))
         }
@@ -543,6 +621,20 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
         ], limit: Self.nextEpisodeCandidates)
         return next.first(where: usable)
     }
+    /// The same for one season, for a list too long to be read whole: the
+    /// series' next episode where it lies in this season, else the first one
+    /// here that was not watched to its end.
+    public func nextEpisode(season: JSONValue) async throws -> JSONValue? {
+        let id = try Self.identifier(season["Id"].string)
+        if let series = season["SeriesId"].string, let next = try? await nextEpisode(seriesID: series), next["SeasonId"].string == id { return next }
+        try Task.checkCancellation()
+        let route = userRoute(emby: "Items", jellyfin: "Items", query: [
+            "ParentId": id, "Recursive": "true", "IncludeItemTypes": "Episode", "IsPlayed": "false", "Limit": "100",
+            "SortBy": "ParentIndexNumber,IndexNumber,SortName", "SortOrder": "Ascending",
+            "Fields": Self.fields, "EnableUserData": "true", "EnableImages": "true"
+        ])
+        return EmbyNextEpisode.pick(try await list(route.path, query: route.query, limit: 100))?.episode
+    }
     /// How many answers 继续观看 looks through before giving up on a server's list.
     static let nextEpisodeCandidates = 5
 
@@ -603,8 +695,8 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
 
     private static func send(url: URL, method: String = "GET", body: JSONValue? = nil, deviceID: String? = nil,
                              token: String? = nil, kind: MediaServerKind = .emby, urlSession: URLSession,
-                             allowEmpty: Bool = false) async throws -> JSONValue {
-        let data = try await fetch(url: url, method: method, body: body, deviceID: deviceID, token: token, kind: kind, urlSession: urlSession).0
+                             allowEmpty: Bool = false, timeout: TimeInterval = 30) async throws -> JSONValue {
+        let data = try await fetch(url: url, method: method, body: body, deviceID: deviceID, token: token, kind: kind, urlSession: urlSession, timeout: timeout).0
         if data.isEmpty && allowEmpty { return .null }
         do { return try JSONDecoder().decode(JSONValue.self, from: data) }
         catch { throw EmbyClientError.invalidResponse }
@@ -612,8 +704,8 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
 
     private static func fetch(url: URL, method: String = "GET", body: JSONValue? = nil, deviceID: String? = nil,
                               token: String? = nil, kind: MediaServerKind = .emby,
-                              urlSession: URLSession) async throws -> (Data, HTTPURLResponse) {
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+                              urlSession: URLSession, anyStatus: Bool = false, timeout: TimeInterval = 30) async throws -> (Data, HTTPURLResponse) {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpMethod = method
         request.httpShouldHandleCookies = false
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -634,8 +726,10 @@ public actor EmbyClient: EmbyHomeAPI, LibraryTitleAPI {
         let (bytes, response) = try await urlSession.bytes(for: request, delegate: EmbyNoRedirectDelegate())
         defer { bytes.task.cancel() }
         guard let response = response as? HTTPURLResponse else { throw EmbyClientError.invalidResponse }
-        if response.statusCode == 401 || response.statusCode == 403 { throw EmbyClientError.unauthorized }
-        guard (200...299).contains(response.statusCode) else { throw EmbyClientError.httpStatus(response.statusCode) }
+        if !anyStatus {
+            if response.statusCode == 401 || response.statusCode == 403 { throw EmbyClientError.unauthorized }
+            guard (200...299).contains(response.statusCode) else { throw EmbyClientError.httpStatus(response.statusCode) }
+        }
         guard response.expectedContentLength <= maxResponseBytes else { throw EmbyClientError.responseTooLarge }
         var data = Data()
         for try await byte in bytes {

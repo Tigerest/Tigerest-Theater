@@ -15,6 +15,7 @@ interface Engine {
     fun pause(on: Boolean)
     fun seek(seconds: Double)
     fun speed(rate: Double)
+    /** Shows it at once, a separate file as soon as it is here; one that is not to be had leaves [stream] at -1. */
     fun subtitle(track: SubtitleTrack?)
     fun audio(track: AudioTrack)
     /** The opening's marker, see EmbyClient.introSkip. */
@@ -43,16 +44,18 @@ interface PlaybackApi {
  *
  * At any moment there is at most one [film]. Another episode, BACK or another app ends it first, at once and with its
  * place reported, and only then the next one is asked for: no sound of one film runs under the name of another, and an
- * answer that comes too late finds nobody. All calls come from one thread; [reporting] outlives the page.
+ * answer that comes too late finds nobody. All calls come from one thread; [reporting] outlives the page. The player is
+ * made for the first film that can be loaded, not sooner: a slow box needs a second for it.
  */
 class PlayerDriver(
-    private val engine: Engine, private val server: PlaybackApi, private val scope: CoroutineScope, private val reporting: CoroutineScope,
+    player: Lazy<Engine>, private val server: PlaybackApi, private val scope: CoroutineScope, private val reporting: CoroutineScope,
     private val now: () -> Long, private val automatic: () -> Boolean,
     /** An item's user data after it was played: first by this device's reckoning, then the server's answer. */
     private val userData: (JSONObject, JSONObject) -> Unit,
     /** Something the screen shows is different. */
     private val changed: () -> Unit,
 ) {
+    private val engine by player
     sealed interface Stage {
         /** The server is asked for the file. */
         class Opening(val start: Double?, var play: Boolean, val sourceId: String?) : Stage
@@ -86,6 +89,8 @@ class PlayerDriver(
     val shelf = Shelf()
     private val offer = NextOffer()
     var offered = NextOffer.NOTHING; private set
+    /** What is there or on its way is the episode after the last one. */
+    var follows = false; private set
     /** One line for the viewer, once. */
     var say: (String) -> Unit = {}
     private val watchdog = Watchdog()
@@ -98,8 +103,8 @@ class PlayerDriver(
     // Which film
 
     /** Ends what plays and opens [next]: from [start] in seconds, or from where it was left (null). */
-    fun open(next: JSONObject, start: Double? = null, play: Boolean = true, sourceId: String? = null) {
-        end("next")
+    fun open(next: JSONObject, start: Double? = null, play: Boolean = true, sourceId: String? = null, follows: Boolean = false) {
+        end("next"); this.follows = follows
         item = withPlace(next); offer.reset(); offered = NextOffer.NOTHING
         stage = Stage.Opening(start, play, sourceId)
         shelf.prepare(item)
@@ -170,13 +175,15 @@ class PlayerDriver(
     fun neighbour(offset: Int): JSONObject? = Season.neighbour(shelf.row(item), item.itemId, offset)?.let(::withPlace)
     /** Another episode by the viewer's hand: from where it was left. */
     fun choose(episode: JSONObject) { if (episode.itemId != item.itemId) open(episode) else if (stage is Stage.Failed) retry() }
-    fun step(offset: Int): Boolean { val next = neighbour(offset) ?: return false; open(next); return true }
-    fun takeOffer() { val next = neighbour(1) ?: return; open(next, 0.0.takeIf { withPlace(next).played }) }
+    fun step(offset: Int): Boolean { val next = neighbour(offset) ?: return false; open(next, follows = offset == 1); return true }
+    fun takeOffer() { val next = neighbour(1) ?: return; open(next, 0.0.takeIf { withPlace(next).played }, follows = true) }
     fun refuseOffer() { offer.dismiss(); offered = NextOffer.NOTHING; if (stage == Stage.Over) finishVisit() else changed() }
     private fun finishVisit() { leave(); changed() }
 
     // Controls
 
+    /** For how long the film has not moved although nobody paused it. */
+    fun still(now: Long): Long = if (film?.let { it.open && !it.paused } == true) watchdog.still(now) else 0
     val paused: Boolean get() = film?.paused ?: (stage as? Stage.Opening)?.play?.not() ?: true
     /** The server is asked, or the file is being opened. */
     val opening: Boolean get() = stage is Stage.Opening || film?.open == false
@@ -205,7 +212,10 @@ class PlayerDriver(
             "playing", "paused" -> {
                 film.paused = name == "paused"
                 if (!film.open) {
-                    film.open = true; film.clock.opened(now()); watchdog.restart(now()); film.reports.begin(moment(film))
+                    film.open = true; film.clock.opened(now()); watchdog.restart(now())
+                    // It was asked for by its place in the server's list; the file's own is known only now.
+                    film.asked?.takeIf { it.embedded != null }?.let(engine::subtitle)
+                    film.reports.begin(moment(film))
                     film.wanted?.let { film.wanted = null; seek(it) }
                 } else film.reports.changed(moment(film))
                 changed()
@@ -229,7 +239,8 @@ class PlayerDriver(
                 film.reports.tick(moment(film))
                 // Before the jump to the old place has happened the clock is at 0: an opening there must not be skipped.
                 if (film.clock.settled) film.marker?.let { film.marker = null; engine.intro(it) }
-                film.asked?.let { if (it.url != null && engine.stream(true) == -1) { film.asked = null; subtitleWish = null; say("这个字幕没能载入，可以选择其他字幕") } }
+                // The player itself says so of a separate file.
+                film.asked?.let { if (engine.stream(true) == -1) { film.asked = null; subtitleWish = null; if (it.url == null) say("视频文件里没有找到这个字幕，可以选择其他字幕") } }
             }
             when (watchdog.look(film.clock.place, time, film.paused, !film.open)) {
                 Watchdog.Fault.NEVER_OPENED -> { end("never opened"); fail("视频一直没有打开，请检查网络和服务器后重试。", film.playback.startSeconds, film.sourceId) }

@@ -31,6 +31,9 @@ struct TVQualitySettings: View {
     @ObservedObject private var settings: TVPlaybackSettings
     @State private var choosing: TVSettingDefinition?
     @State private var choosingAccent = false
+    @State private var resetting = false
+    @State private var showingLog = false
+    @State private var report: TVReport?
     @Environment(\.dismiss) private var dismiss
     /// Read from the model, so a new colour shows here at once.
     private var accent: TVAccent { TVAccent(model.accent) }
@@ -76,7 +79,7 @@ struct TVQualitySettings: View {
                     }
                 }
                 Text("这些设置在下次打开视频时生效，只保存在这台 Apple TV 上。").foregroundStyle(.secondary).padding(.top, 24)
-                Button("恢复默认播放设置") { settings.reset() }
+                Button("恢复默认播放设置") { resetting = true }
                     .disabled(settings.isDefault).accessibilityIdentifier("tv.settings.reset")
                 Text("外观").font(.title2.bold()).padding(.top, 24)
                 Button { choosingAccent = true } label: {
@@ -104,7 +107,7 @@ struct TVQualitySettings: View {
                     .font(.callout).foregroundStyle(.secondary)
                 Text("媒体库").font(.title2.bold()).padding(.top, 24)
                 switchRow("新海报墙", on: model.animeWall, id: "tv.setting.library.animeWall") { model.setAnimeWall(!model.animeWall) }
-                Text("番剧媒体库按季展示，带放送状态、筛选和新番时间表。关掉后用原来的海报墙，这台 Apple TV 上存下的番剧索引一并删除。")
+                Text("番剧媒体库按季展示，带放送状态、筛选和新番时间表。关掉后和其他媒体库用同一种海报墙，这台 Apple TV 上存下的番剧索引一并删除。")
                     .font(.callout).foregroundStyle(.secondary)
                 switchRow("获取番剧资料", on: model.animeMetadata, id: "tv.setting.library.animeMetadata") { model.setAnimeMetadata(!model.animeMetadata) }
                 Text("向大河后端发送片库里作品的 TMDB 编号和季号，取回中文标签、评分、制作和播出时间；不发送账号和观看记录。关掉后只用 Emby 的数据，已经存下的番剧资料一并删除。")
@@ -113,6 +116,15 @@ struct TVQualitySettings: View {
                 Text("使用引导").font(.title2.bold()).padding(.top, 24)
                 Button("重新打开引导") { replayTour() }.accessibilityIdentifier("tv.settings.tour")
                 Text("回到首页，从第一步再看一遍顶栏、媒体库和遥控器的用法。").foregroundStyle(.secondary)
+                Text("诊断与关于").font(.title2.bold()).padding(.top, 24)
+                Text("大河影院 \(AppVersion.current)（\(AppVersion.buildNumber(Bundle.main.infoDictionary, revision: nil))）· \(TVDeviceFacts.model)")
+                    .accessibilityIdentifier("tv.settings.version")
+                Button("上报问题") { report = model.makeReport() }.accessibilityIdentifier("tv.settings.report")
+                Text("播放、字幕、弹幕或应用出了问题，在这里告诉服务器的管理员。描述可以直接选，会附上去掉隐私的诊断日志。").font(.callout).foregroundStyle(.secondary)
+                Button("我的报错") { report = model.makeReport(own: true) }.accessibilityIdentifier("tv.settings.reports")
+                Text("你报过的问题和处理结果。").font(.callout).foregroundStyle(.secondary)
+                Button("诊断日志") { showingLog = true }.accessibilityIdentifier("tv.settings.log")
+                Text("这台 Apple TV 的解码能力和最近 10 分钟的播放记录，不含服务器地址和账号。只显示在屏幕上；上报问题时才会附带，发送前可以取消。").font(.callout).foregroundStyle(.secondary)
             }
             .padding(70)
         }
@@ -120,6 +132,13 @@ struct TVQualitySettings: View {
         .tint(accent.color).onExitCommand { dismiss() }
         .fullScreenCover(item: $choosing) { definition in TVSettingChoices(definition: definition, settings: settings).environment(\.tvAccent, accent) }
         .fullScreenCover(isPresented: $choosingAccent) { TVAccentChoices(model: model) }
+        .fullScreenCover(isPresented: $resetting) {
+            TVPlayedConfirm(title: "恢复默认播放设置？", message: "补帧、剧集、视频、缓存、音频、字幕和弹幕的设置都回到默认。画质、外观、首页和媒体库的选择不变。",
+                            action: "恢复默认", destructive: true) { settings.reset() }
+        }
+        .fullScreenCover(isPresented: $showingLog) { TVLogView { model.logSnapshot()["logText"].string ?? "现在没有可用的日志。" } }
+        .fullScreenCover(item: Binding(get: { report }, set: { next in if next == nil { report?.close() }; report = next })) { flow in TVReportView(flow: flow) { flow.close(); report = nil }.environment(\.tvAccent, accent) }
+        .overlay(alignment: .bottom) { TVNotice(text: model.notice) }
         .environment(\.tvAccent, accent)
     }
 

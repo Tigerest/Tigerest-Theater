@@ -16,6 +16,22 @@ struct TVSubtitleOption: Identifiable, Equatable {
     var accessibilityID: String { mpvID.map { "tv.subtitles.track.\($0)" } ?? "tv.subtitles.\(id)" }
 }
 
+/// What the viewer chose by hand, to be found again among the next episode's subtitles; nothing in it: none.
+/// The rules are those of Android TV (Tracks.kt).
+struct TVSubtitleWish: Equatable {
+    var title: String?, language: String?, external = false, forced = false
+    init(_ option: TVSubtitleOption?) {
+        guard let option else { return }
+        title = option.title; language = option.language; external = option.isExternal; forced = option.isForced
+    }
+    func find(_ options: [TVSubtitleOption]) -> TVSubtitleOption? {
+        guard let title else { return nil }
+        let same = options.filter { $0.canSelect && $0.isForced == forced && TVSubtitleController.sameLanguage($0.language, language) }
+        return same.first { $0.title == title && $0.isExternal == external } ?? same.first { $0.title == title }
+            ?? (language == nil ? nil : same.first { $0.isExternal == external } ?? same.first)
+    }
+}
+
 /// MPV commands are asynchronous. A subtitle is selected only after its actual
 /// track appears and MPV reports that SID as selected; failed subtitles never
 /// tear down the video engine.
@@ -31,8 +47,11 @@ struct TVSubtitleOption: Identifiable, Equatable {
     private var metadata: [EmbySubtitleTrack] = []
     private var initialIndex: Int?
     private var requestedURLs: Set<URL> = []
-    private struct Pending { let id: String; let deadline: TimeInterval; var appliedSID: Int? }
+    private struct Pending { let id: String; let deadline: TimeInterval; var appliedSID: Int?; var missingSince: TimeInterval? }
     private var pending: Pending?
+    /// The choice made by hand goes over the server's word for as long as one episode follows another.
+    private(set) var wish: TVSubtitleWish?
+    func forgetWish() { wish = nil }
     var status: String {
         if isLoading { return "正在载入字幕…" }
         if let selectedID, let option = options.first(where: { $0.id == selectedID }) { return "已选择：" + option.title }
@@ -70,12 +89,22 @@ struct TVSubtitleOption: Identifiable, Equatable {
     func fileLoaded() {
         guard !isReady, engine != nil else { return }
         isReady = true; update()
+        if let wish {
+            if wish.title == nil { apply(nil); return }
+            if let option = wish.find(options) { apply(option); return }
+        }
         if let initialIndex, initialIndex >= 0 {
-            if let option = options.first(where: { $0.id == "emby.\(initialIndex)" }) { select(option) }
-            else { select(nil); error = "服务器指定的字幕不可用，请手动选择。" }
-        } else { select(nil) }
+            if let option = options.first(where: { $0.id == "emby.\(initialIndex)" }) { apply(option) }
+            else { apply(nil); error = "服务器指定的字幕不可用，请手动选择。" }
+        } else { apply(nil) }
     }
     func select(_ option: TVSubtitleOption?) {
+        guard engine != nil, isReady else { return }
+        if let option, option.generation != generation { return }
+        wish = TVSubtitleWish(option)
+        apply(option)
+    }
+    private func apply(_ option: TVSubtitleOption?) {
         guard let engine, isReady else { return }
         if let option {
             guard option.generation == generation, options.contains(where: { $0.id == option.id }) else { return }
@@ -92,7 +121,8 @@ struct TVSubtitleOption: Identifiable, Equatable {
     }
     func adjustDelay(by change: Double) {
         guard let engine, change.isFinite else { return }
-        let target = min(60, max(-60, delay + change))
+        // Ten steps of a tenth are one second and not a little less.
+        let target = min(60, max(-60, ((delay + change) * 10).rounded() / 10))
         do {
             try engine.set("sub-delay", String(target))
             guard let actual = Double(engine.string("sub-delay")), actual.isFinite else { throw CoreError.invalidSetting }
@@ -126,11 +156,15 @@ struct TVSubtitleOption: Identifiable, Equatable {
                 try engine.command(["sub-add", url.absoluteString, "auto", option.title, option.language ?? ""])
                 requestedURLs.insert(url)
             } catch { fail("外挂字幕加载失败，请检查连接后重试。") }
+        } else if option.externalURL == nil {
+            // The file is open, and holds no such track. Some streams tell of one only after they have begun.
+            guard let since = pending.missingSince else { pending.missingSince = now; self.pending = pending; return }
+            if now - since >= 1.5 { fail("视频文件里没有找到这个字幕，可以选择其他字幕。") }
         }
     }
     private func fail(_ message: String) {
         if let id = pending?.id, let url = options.first(where: { $0.id == id })?.externalURL { requestedURLs.remove(url) }
-        pending = nil; isLoading = false; error = message
+        pending = nil; isLoading = false; error = message; wish = nil
         try? engine?.set("sid", "no")
         if engine?.string("sid") == "no" { selectedID = nil }
     }
@@ -156,28 +190,18 @@ struct TVSubtitleOption: Identifiable, Equatable {
         }
         if options != result { options = result }
     }
+    /// A subtitle inside the video is found by its place among those inside it,
+    /// as on every other client: the server's own numbers can count the files
+    /// beside the video as well. Only where the file holds more or fewer than the
+    /// server knows of does what both say about a track decide.
     private func embedded(_ item: EmbySubtitleTrack, tracks: [JSONValue]) -> JSONValue? {
-        guard !item.isExternal else { return nil }
-        let actual = tracks.filter { $0["external"].bool != true }
-        let indexed = actual.filter { Self.integer($0["ff-index"], minimum: 0) == item.index }
-        if indexed.count == 1, compatible(item, indexed[0]) { return indexed[0] }
-        // Never contradict a known FFmpeg index with an ordinal guess. When
-        // indexes are unavailable, require complete counts/order and unique
-        // language+codec evidence (or the sole embedded track).
-        let expected = metadata.filter { !$0.isExternal && $0.externalURL == nil }
-        guard actual.allSatisfy({ $0["ff-index"] == .null }), expected.count == actual.count,
-              let ordinal = item.embeddedIndex, ordinal > 0, ordinal <= actual.count else { return nil }
-        let ordered = actual.sorted { (Self.integer($0["id"]) ?? 0) < (Self.integer($1["id"]) ?? 0) }
-        guard ordered.enumerated().allSatisfy({ Self.integer($0.element["id"]) == $0.offset + 1 }),
-              Set(expected.compactMap(\.embeddedIndex)) == Set(1...actual.count) else { return nil }
-        let candidate = ordered[ordinal - 1]
-        guard compatible(item, candidate) else { return nil }
-        if actual.count == 1 { return candidate }
-        guard let language = item.language, let codec = item.codec,
-              Self.language(language) == Self.language(candidate["lang"].string ?? ""),
-              Self.codec(codec) == Self.codec(candidate["codec"].string ?? ""),
-              actual.filter({ compatible(item, $0) }).count == 1 else { return nil }
-        return candidate
+        guard !item.isExternal, let ordinal = item.embeddedIndex, ordinal > 0 else { return nil }
+        let actual = tracks.filter { $0["external"].bool != true }.sorted { (Self.integer($0["id"]) ?? 0) < (Self.integer($1["id"]) ?? 0) }
+        let place = ordinal <= actual.count ? actual[ordinal - 1] : nil
+        if metadata.filter({ !$0.isExternal }).count == actual.count { return place }
+        let numbered = actual.filter { Self.integer($0["ff-index"], minimum: 0) == item.index }
+        if numbered.count == 1, compatible(item, numbered[0]) { return numbered[0] }
+        return place.flatMap { compatible(item, $0) ? $0 : nil }
     }
     private func compatible(_ item: EmbySubtitleTrack, _ track: JSONValue) -> Bool {
         if let lhs = item.language, let rhs = track["lang"].string, !lhs.isEmpty, !rhs.isEmpty,
@@ -191,12 +215,16 @@ struct TVSubtitleOption: Identifiable, Equatable {
               (minimum...1_000_000).contains(value) else { return nil }
         return value
     }
-    private static func language(_ value: String) -> String {
+    nonisolated static func sameLanguage(_ one: String?, _ other: String?) -> Bool {
+        guard let one, let other, !one.isEmpty, !other.isEmpty else { return (one ?? "").isEmpty && (other ?? "").isEmpty }
+        return language(one) == language(other)
+    }
+    private nonisolated static func language(_ value: String) -> String {
         let code = value.lowercased().replacingOccurrences(of: "_", with: "-").split(separator: "-").first.map(String.init) ?? ""
-        return ["chi": "zh", "zho": "zh", "cmn": "zh", "eng": "en", "jpn": "ja", "kor": "ko", "fra": "fr", "fre": "fr", "deu": "de", "ger": "de" ][code] ?? code
+        return ["chi": "zh", "cmn": "zh", "fre": "fr", "ger": "de"][code] ?? Locale.LanguageCode(code).identifier(.alpha2) ?? code
     }
     private static func codec(_ value: String) -> String {
         let code = value.lowercased()
-        return ["srt": "subrip", "ssa": "ass", "tx3g": "mov_text", "vtt": "webvtt", "pgs": "hdmv_pgs_subtitle", "dvdsub": "dvd_subtitle"][code] ?? code
+        return ["srt": "subrip", "ssa": "ass", "tx3g": "mov_text", "vtt": "webvtt", "pgs": "hdmv_pgs_subtitle", "pgssub": "hdmv_pgs_subtitle", "dvdsub": "dvd_subtitle", "dvbsub": "dvb_subtitle"][code] ?? code
     }
 }

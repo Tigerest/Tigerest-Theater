@@ -24,10 +24,22 @@ import CryptoKit
     private var timelines: [String: DanmakuTimeline] = [:]
     private var generation: UInt64 = 0
     private var job: Task<Void, Never>?
-    private var item: JSONValue = .null
+    /// What plays.
+    var item: JSONValue = .null
     private var cooldowns: [String: Date] = [:]
     private var activeBase = ""
     var searchTitle: String { item["SeriesName"].string ?? item["Name"].string ?? "" }
+    /// Which of the episodes of a found work is the one that plays: by its title, else by its number.
+    func playing(in episodes: [JSONValue]) -> Int? {
+        guard let number=number(item["IndexNumber"]),number.isFinite,(0...10000).contains(number),
+              let match=DanmakuMatch.episodes(episodes,number:Int(number),title:item["Name"].string ?? "").values.first else {return nil}
+        return episodes.firstIndex(of:match)
+    }
+    /// Why nothing came, for the viewer who asked.
+    static func words(_ error: any Error) -> String {
+        if (error as? URLError)?.code == .resourceUnavailable {return "弹幕服务现在太忙，请过一会儿再试。"}
+        return ServerCheck.unreachable(error) ? "连不上弹幕服务，请检查网络后再试。" : "弹幕操作失败，请检查网络、权限和所选集数。"
+    }
     private func number(_ value: JSONValue) -> Double? { value.number ?? value.string.flatMap(Double.init) }
     init(host: any DanmakuHost) { self.host = host; enabled = host.setting("mpv", "enableDanmaku").bool != false }
     var providers: [DanmakuProvider] { DanmakuProvider.parse(host.setting("danmaku","apiServer").string ?? "", embyHost: host.serverHost) }
@@ -90,14 +102,15 @@ import CryptoKit
     }
     private func fetchBytes(_ path: String, server: String? = nil, body: JSONValue? = nil, retry: Bool = false) async throws -> Data {
         let origin=server ?? base
-        guard Date() >= (cooldowns[origin] ?? .distantPast), let url=URL(string:origin+path) else { throw CoreError.invalidRequest }
+        guard Date() >= (cooldowns[origin] ?? .distantPast) else { throw URLError(.resourceUnavailable) }
+        guard let url=URL(string:origin+path) else { throw CoreError.invalidRequest }
         var request=URLRequest(url:url);request.timeoutInterval=20
         request.setValue("application/json",forHTTPHeaderField:"Accept");request.setValue("mpv_danmaku/1.0",forHTTPHeaderField:"User-Agent")
         for (name,value) in try DanmakuSigning.headers(url:url) { request.setValue(value,forHTTPHeaderField:name) }
         if let body { request.httpMethod="POST";request.httpBody=try JSONEncoder().encode(body);request.setValue("application/json",forHTTPHeaderField:"Content-Type") }
         let (data,response)=try await requestData(request,server:origin,retry:retry || path.hasPrefix("/api/v2/comment/") || path.hasPrefix("/api/v2/extcomment"))
         recordRateLimit(response,server:origin)
-        guard response.statusCode==200 else { throw URLError(.badServerResponse) }
+        guard response.statusCode==200 else { throw URLError(response.statusCode==429 ? .resourceUnavailable : .badServerResponse) }
         return data
     }
     private func fetch(_ path: String, server: String? = nil, body: JSONValue? = nil) async throws -> JSONValue {
@@ -196,20 +209,21 @@ import CryptoKit
         if manual, let query=DanmakuExtra.query(keyword) {return try await searchExtra(query.name,category:query.category)}
         let token=playbackGeneration, origins=providers.map(\.url)
         let encoded=keyword.addingPercentEncoding(withAllowedCharacters:.urlQueryAllowed.subtracting(CharacterSet(charactersIn:"&+=?#")))!
-        var results:[JSONValue]=[],seen=Set<String>(),succeeded=false
+        var results:[JSONValue]=[],seen=Set<String>(),succeeded=false,fault:any Error=URLError(.badServerResponse)
         // Same provider order and deduplication as the PC manual catalog.
         for start in stride(from:0,to:origins.count,by:5) {
-            let batch=origins[start..<min(start+5,origins.count)].map { origin in Task { try? await self.fetch("/api/v2/search/anime?keyword="+encoded,server:origin) } }
+            let batch=origins[start..<min(start+5,origins.count)].map { origin in Task { try await self.fetch("/api/v2/search/anime?keyword="+encoded,server:origin) } }
             for (offset,task) in batch.enumerated() {
-                let value=await task.value
+                let answer=await task.result
                 guard token==playbackGeneration,!Task.isCancelled else { batch.forEach { $0.cancel() };throw CancellationError() }
-                if let values=value?["animes"].array {
+                if case .failure(let error)=answer { fault=error }
+                if let values=(try? answer.get())?["animes"].array {
                     succeeded=true
                     results += scoped(values,server:origins[start+offset],token:token).filter { seen.insert((manual ? "" : ($0["_server"].string ?? "")+"|")+scalar($0["bangumiId"])).inserted }
                 }
             }
         }
-        guard succeeded else { throw URLError(.badServerResponse) };return results
+        guard succeeded else { throw fault };return results
     }
     private func release(_ id:String,server:String?) async throws -> JSONValue {
         guard id.range(of:"^(?:[0-9]+|tmdb-[A-Za-z0-9-]+)$",options:.regularExpression) != nil,id.count<=100 else {throw CoreError.invalidRequest}

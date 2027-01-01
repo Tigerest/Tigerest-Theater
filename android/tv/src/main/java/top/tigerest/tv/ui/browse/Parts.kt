@@ -122,6 +122,8 @@ class Middle(context: Context) : FrameLayout(context) {
     /** The button while it can be pressed. */
     val offer: View? get() = button.takeIf { says && it.visibility == VISIBLE }
     fun say(message: String, action: String?, onAction: () -> Unit = {}) { text.text = message; button.visible(action != null); button.text = action; act = onAction; words.visible(true) }
+    /** Other words, and nothing else changes. */
+    fun tell(message: String) { text.text = message }
     /** Take the focus off the button first. */
     fun clear() = words.visible(false)
 }
@@ -139,16 +141,17 @@ internal class ScrollingHead(private val list: BaseGridView, private val head: V
 }
 
 /**
- * Keeps the marks of the works in [lists] current: what was watched, marked or made a favorite on another page is there
+ * Keeps the marks of the [works] on a page current: what was watched, marked or made a favorite on another page is there
  * on the way back. How many episodes of a series are left only the server knows, so those are asked for once the page shows.
  */
-internal class FreshMarks(private val screen: Screen, private val lists: () -> List<WorkAdapter>) {
+internal class FreshMarks(private val screen: Screen, private val works: () -> List<JSONObject>, private val update: (JSONObject) -> Unit) {
+    constructor(screen: Screen, lists: () -> List<WorkAdapter>) : this(screen, { lists().flatMap { it.items } }, { item -> for (list in lists()) list.update(item) })
     private val stale = LinkedHashSet<String>(); private var reading: Job? = null; private var shown = false
     init { screen.scope.launch { screen.model.userData.collect(::changed) } }
     fun shown(on: Boolean) { shown = on; if (on) read() }
     private fun changed(change: UserDataChange) {
-        for (list in lists()) for (item in list.items) when (item.itemId) {
-            change.itemId -> { list.update(item.withUserData(change.userData)); if (ItemText.isContainer(item)) stale += item.itemId }
+        for (item in works()) when (item.itemId) {
+            change.itemId -> { update(item.withUserData(change.userData)); if (ItemText.isContainer(item)) stale += item.itemId }
             in change.parents -> stale += item.itemId
         }
         if (shown) read()
@@ -162,7 +165,7 @@ internal class FreshMarks(private val screen: Screen, private val lists: () -> L
                     val asked = stale.take(100)
                     val fresh = screen.model.client.value?.items(mapOf("Ids" to asked.joinToString(","), "Limit" to "100", "Fields" to EmbyClient.LIST_FIELDS, "EnableUserData" to "true", "EnableImages" to "true")) ?: return@launch
                     stale -= asked.toSet()
-                    for (item in fresh.items) for (list in lists()) list.update(item)
+                    fresh.items.forEach(update)
                 }
             } catch (error: CancellationException) { throw error } catch (_: Exception) {} // Asked again the next time the page shows.
         }

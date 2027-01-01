@@ -14,6 +14,8 @@ struct TVAnimeWallView: View {
     @FocusState private var focused: String?
     @State private var searchText = ""
     @State private var choosingSort = false
+    /// A series to mark as a whole, asked about first.
+    @State private var confirming: JSONValue?
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 26, alignment: .top), count: 6)
 
     var body: some View {
@@ -47,7 +49,9 @@ struct TVAnimeWallView: View {
                 ForEach(wall.arrangement.sorts) { sort in
                     Button((sort.selected ? "✓ " : "") + sort.title) { wall.setSort(sort.id) }
                 }
+                if let way = wall.arrangement.way { TVWallDirections(way: way, choose: wall.setDirection) }
             }
+            .modifier(TVPlayedQuestion(item: $confirming, app: app))
         }
     }
 
@@ -55,8 +59,7 @@ struct TVAnimeWallView: View {
 
     private var topBar: some View {
         HStack(spacing: 18) {
-            Rectangle().fill(accent.color).frame(width: 4, height: 34)
-            Text(wall.source.libraryName).font(.system(size: 34, weight: .bold)).lineLimit(1)
+            TVWallTitle(title: wall.source.libraryName, app: app, focused: $focused)
             Text(wall.countText + (wall.note.map { " · " + $0 } ?? "")).font(.system(size: 21)).foregroundStyle(.secondary)
                 .accessibilityIdentifier("tv.anime.count")
             TextField(wall.source.searchHint, text: $searchText)
@@ -64,7 +67,7 @@ struct TVAnimeWallView: View {
                 .onSubmit { wall.search(searchText) }
                 .focused($focused, equals: "tv.anime.search").accessibilityIdentifier("tv.anime.search")
             Spacer(minLength: 12)
-            Button { choosingSort = true } label: { Label("排序：" + wall.sortTitle, systemImage: "arrow.up.arrow.down") }
+            Button { choosingSort = true } label: { Label("排序：" + wall.sortText, systemImage: "arrow.up.arrow.down") }
                 .buttonStyle(TVAnimePillStyle()).focusEffectDisabled()
                 .focused($focused, equals: "tv.anime.sort").accessibilityIdentifier("tv.anime.sort")
             Button { wall.setLayout(wall.layout == .posters ? .list : .posters) } label: {
@@ -82,112 +85,13 @@ struct TVAnimeWallView: View {
         .font(.system(size: 21, weight: .semibold))
     }
 
-    // MARK: The filters
-
     private var filters: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 5) {
-                ForEach(wall.arrangement.groups) { group in
-                    let open = wall.expanded.contains(group.id), picked = group.options.filter(\.selected).count
-                    Button { wall.toggleGroup(group.id) } label: {
-                        HStack(spacing: 10) {
-                            Text(group.title).font(.system(size: 20, weight: .semibold))
-                            if picked > 0 { TVAnimeChosenCount(count: picked) }
-                            Spacer(minLength: 8)
-                            Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 14))
-                        }
-                    }
-                    .buttonStyle(TVAnimeRowStyle(heading: true)).focusEffectDisabled()
-                    .focused($focused, equals: "tv.anime.group." + group.id)
-                    .accessibilityIdentifier("tv.anime.group." + group.id)
-                    .accessibilityValue(open ? "展开" : "收起")
-                    if open, !group.modes.isEmpty {
-                        // The tags' switch, between the heading and the options: up and down reach it, left and right go along it.
-                        HStack(spacing: 6) {
-                            ForEach(group.modes) { mode in
-                                Button { if let value = TVAnimeTagMode(rawValue: mode.id) { wall.setTagMode(value) } } label: {
-                                    Text(mode.title).font(.system(size: 16, weight: mode.selected ? .semibold : .regular)).lineLimit(1).fixedSize()
-                                }
-                                .buttonStyle(TVAnimePillStyle(selected: mode.selected, compact: true)).focusEffectDisabled()
-                                .focused($focused, equals: "tv.anime.tagmode." + mode.id)
-                                .accessibilityIdentifier("tv.anime.tagmode." + mode.id)
-                                .accessibilityLabel(group.title + "的选法：" + mode.title)
-                                .accessibilityValue(mode.selected ? "已选" : "")
-                            }
-                        }
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                    }
-                    if open {
-                        ForEach(group.options) { option in
-                            Button { wall.toggle(filter: option.id) } label: {
-                                HStack(spacing: 10) {
-                                    Image(systemName: option.selected ? "checkmark.square.fill" : "square").font(.system(size: 17))
-                                    Text(option.title).lineLimit(1)
-                                    Spacer(minLength: 8)
-                                    if let count = option.count { Text("\(count)").font(.system(size: 16, design: .monospaced)) }
-                                }
-                                .font(.system(size: 19))
-                            }
-                            // An option that would leave nothing is greyed, and stays in reach.
-                            .buttonStyle(TVAnimeRowStyle(selected: option.selected, dimmed: option.count == 0 && !option.selected)).focusEffectDisabled()
-                            .focused($focused, equals: "tv.anime.filter." + option.id)
-                            .accessibilityIdentifier("tv.anime.filter." + option.id)
-                            .accessibilityLabel(option.title)
-                            .accessibilityValue((option.selected ? "已选，" : "") + (option.count.map { "\($0) 部" } ?? ""))
-                        }
-                    }
-                }
-            }
-            .padding(.horizontal, 8).padding(.vertical, 8)
-        }
-        .background(.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.06), lineWidth: 1))
+        TVWallRail(groups: wall.arrangement.groups, expanded: wall.expanded, area: "tv.anime", unit: "部", focused: $focused,
+                   toggleGroup: wall.toggleGroup, toggle: wall.toggle(filter:), mode: wall.setTagMode)
     }
-
-    // MARK: The presets and the conditions in force
-
-    private var presets: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 12) {
-                ForEach(wall.arrangement.presets) { preset in
-                    Button { wall.choose(preset: preset.id) } label: {
-                        HStack(spacing: 8) {
-                            Text(preset.title)
-                            if let count = preset.count { Text("\(count)").font(.system(size: 17, design: .monospaced)).opacity(0.7) }
-                        }
-                    }
-                    .buttonStyle(TVAnimePillStyle(selected: preset.selected)).focusEffectDisabled()
-                    .focused($focused, equals: "tv.anime.preset." + preset.id)
-                    .accessibilityIdentifier("tv.anime.preset." + preset.id)
-                    .accessibilityValue(preset.selected ? "已选" : "")
-                }
-            }
-            .font(.system(size: 20, weight: .medium))
-            .padding(.horizontal, 6).padding(.vertical, 6)
-        }
-        .scrollClipDisabled()
-    }
-
+    private var presets: some View { TVWallPresets(presets: wall.arrangement.presets, area: "tv.anime", focused: $focused, choose: wall.choose(preset:)) }
     private var chosen: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 10) {
-                ForEach(wall.arrangement.chosen) { option in
-                    Button { wall.remove(condition: option.id) } label: {
-                        HStack(spacing: 8) { Text(option.title); Image(systemName: "xmark").font(.system(size: 13, weight: .bold)) }
-                    }
-                    .buttonStyle(TVAnimePillStyle(selected: true)).focusEffectDisabled()
-                    .focused($focused, equals: "tv.anime.chosen." + option.id)
-                    .accessibilityIdentifier("tv.anime.chosen." + option.id)
-                    .accessibilityLabel("去掉条件：" + option.title)
-                }
-                Button("清除") { wall.clearFilters(); searchText = "" }
-                    .buttonStyle(TVAnimePillStyle()).focusEffectDisabled()
-                    .focused($focused, equals: "tv.anime.clear").accessibilityIdentifier("tv.anime.clear")
-            }
-            .font(.system(size: 18, weight: .medium))
-            .padding(.horizontal, 6).padding(.vertical, 4)
-        }
-        .scrollClipDisabled()
+        TVWallConditions(chosen: wall.arrangement.chosen, area: "tv.anime", focused: $focused, remove: wall.remove(condition:)) { wall.clearFilters(); searchText = "" }
     }
 
     // MARK: The cards
@@ -203,23 +107,18 @@ struct TVAnimeWallView: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 320)
                     .accessibilityIdentifier("tv.anime.loading")
+                } else if wall.cards.isEmpty, case .failed(let message) = wall.load {
+                    TVWallMessage(text: "片库读取失败：" + message, symbol: "exclamationmark.triangle", id: "tv.anime.failed", action: "重试", alone: true, focused: $focused) { wall.retry() }
                 } else if wall.cards.isEmpty {
-                    VStack(spacing: 18) {
-                        Image(systemName: "sparkle.magnifyingglass").font(.system(size: 60)).foregroundStyle(.secondary)
-                        Text(wall.arrangement.total == 0 ? "这个片库里还没有作品。" : "没有符合这些条件的作品").font(.title3).foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 320)
-                    .accessibilityIdentifier("tv.anime.empty")
+                    if wall.arrangement.total == 0 { TVWallMessage(text: "这个片库里还没有作品。", id: "tv.anime.empty", focused: $focused) }
+                    else { TVWallMessage(text: "没有符合这些条件的作品", id: "tv.anime.empty", action: "清除筛选", focused: $focused) { wall.clearFilters(); searchText = "" } }
                 } else if wall.layout == .posters {
                     posters
                 } else {
                     list
                 }
             }
-            // The info bar lies over the foot of the wall; the focused row stays above it.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let card = wall.selected { TVAnimeInfoBar(card: card).padding(.top, 8) }
-            }
+            .infoBar { if let card = wall.selected { TVAnimeInfoBar(card: card) } }
             .onChange(of: wall.focusRequest) { _, request in
                 guard let request else { return }
                 proxy.scrollTo(request.id, anchor: .center)
@@ -271,30 +170,34 @@ struct TVAnimeWallView: View {
 
     private func cardButton(_ card: TVAnimeCard, @ViewBuilder label: () -> some View) -> some View {
         Button { open(card) } label: { label() }
+            .onPlayPauseCommand { play(card) }
             .focused($focused, equals: "tv.anime.card." + card.id)
             .accessibilityIdentifier("tv.anime.card." + card.id)
             .accessibilityLabel([card.title, card.ribbon, card.status].filter { !$0.isEmpty }.joined(separator: "，"))
             .id(card.id)
             // What the info bar names is offered here: the focus cannot leave the cards for the bar.
             .contextMenu {
-                if let next = card.next { Button(next) { open(card, next: true) } }
+                if let next = card.next { Button(next) { play(card) } }
+                TVWorkMarks(item: card.item, app: app, confirming: $confirming)
                 ForEach(card.links) { group in
                     // An entry that is no filter (a genre the library has no group for) is only shown.
                     ForEach(group.links.filter { !$0.id.isEmpty }) { link in
-                        Button("只看" + group.title + "：" + link.title) { wall.toggle(filter: link.id) }
+                        Button((wall.query.filters.contains(link.id) ? "不再只看" : "只看") + group.title + "：" + link.title) { wall.toggle(filter: link.id) }
                     }
                 }
             }
     }
 
-    /// next: the episode 「继续看」 names rather than the work, where the library can tell which.
-    private func open(_ card: TVAnimeCard, next: Bool = false) {
+    private func open(_ card: TVAnimeCard) {
         guard card.item != .null else { return }
         wall.opening(card.id)
-        Task {
-            let episode = next ? await wall.source.nextItem(for: card.id) : nil
-            await app.open(episode ?? card.item)
-        }
+        Task { await app.open(card.item) }
+    }
+    /// The film, or the episode 「继续看」 names, where the library can tell which; else the server does.
+    private func play(_ card: TVAnimeCard) {
+        guard card.item != .null else { return }
+        wall.opening(card.id)
+        Task { await app.playWork(await wall.source.nextItem(for: card.id) ?? card.item) }
     }
 }
 
@@ -305,13 +208,15 @@ struct TVAnimeWallView: View {
 struct TVAnimeCardLabel: View {
     @Environment(\.tvAccent) private var accent
     let card: TVAnimeCard
+    /// The shape of the picture: a poster, or a frame of a recording.
+    var aspect: CGFloat = 2.0 / 3.0
     /// The info bar is about this card.
     var marked = false
     @Environment(\.isFocused) private var focused
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            TVAnimePoster(card: card)
+            TVAnimePoster(card: card, aspect: aspect)
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(marked ? accent.color : .clear, lineWidth: 3))
                 .hoverEffect(.highlight)
             VStack(alignment: .leading, spacing: 4) {
@@ -336,10 +241,11 @@ struct TVAnimeCardLabel: View {
 struct TVAnimePoster: View {
     @Environment(\.tvAccent) private var accent
     let card: TVAnimeCard
+    var aspect: CGFloat = 2.0 / 3.0
 
     var body: some View {
         ZStack {
-            if card.poster != nil { TVArtwork(url: card.poster, symbol: "") } else { placeholder }
+            if card.poster != nil { TVArtwork(url: card.poster, symbol: "", whole: card.whole) } else { placeholder }
             VStack(spacing: 0) {
                 Spacer()
                 if !card.ribbon.isEmpty {
@@ -386,7 +292,7 @@ struct TVAnimePoster: View {
                     .background(card.hasNew ? animeRed : Color.black.opacity(0.72), in: Capsule()).padding(8)
             }
         }
-        .aspectRatio(2.0 / 3.0, contentMode: .fit)
+        .aspectRatio(aspect, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
@@ -401,6 +307,14 @@ struct TVAnimePoster: View {
 }
 
 // MARK: - The info bar
+
+extension View {
+    /// The info bar under a wall. It has a place of its own: over the foot of the wall, as a safe area, tvOS brings the
+    /// row with the focus to rest a quarter of the screen too high, with the head of its posters cut.
+    func infoBar(@ViewBuilder _ bar: () -> some View) -> some View {
+        VStack(spacing: 8) { self; bar() }
+    }
+}
 
 /// What the wall knows of the card the focus is on. It only shows: on Apple
 /// TV the focus stays among the cards, and a long press offers its entries.
@@ -491,12 +405,12 @@ struct TVAnimeChosenCount: View {
 /// One line of the list view; the name takes what the other columns leave.
 struct TVAnimeListRow: View {
     let cells: [String]
-    private static let widths: [CGFloat] = [0, 150, 120, 110, 90, 190, 120, 170]
+    var widths: [CGFloat] = [0, 150, 120, 110, 90, 190, 120, 170]
     var body: some View {
         HStack(spacing: 14) {
             ForEach(Array(cells.enumerated()), id: \.offset) { index, cell in
                 if index == 0 { Text(cell).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading) }
-                else { Text(cell).lineLimit(1).frame(width: Self.widths[min(index, Self.widths.count - 1)], alignment: .leading) }
+                else { Text(cell).lineLimit(1).frame(width: widths[min(index, widths.count - 1)], alignment: .leading) }
             }
         }
     }

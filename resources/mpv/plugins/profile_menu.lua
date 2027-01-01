@@ -51,6 +51,29 @@ local function apply_profile(name)
 	mp.commandv('script-message', 'tigerest-apply-profile', name)
 end
 
+-- NVIDIA 帧生成：客户端发布 {available, mode, factor}，只对正在放的视频生效；没有这个功能的电脑上不出现。
+local GENERATION = { { '关', -1 }, { '低', 0 }, { '中', 1 }, { '高', 2 } }
+
+local function generation_item()
+	local state = mp.get_property_native('user-data/tigerest/vfg')
+	if type(state) ~= 'table' or not state.available then
+		return nil
+	end
+	local items, current = {}, '关'
+	for _, choice in ipairs(GENERATION) do
+		local active = state.mode == choice[2]
+		if active then
+			current = choice[1]
+		end
+		items[#items + 1] = {
+			title = choice[1],
+			value = { 'script-message', 'tigerest-vfg', tostring(choice[2]) },
+			active = active,
+		}
+	end
+	return { title = 'NVIDIA 帧生成', hint = current, items = items }
+end
+
 local function build_menu()
 	local items = {}
 	for _, item in ipairs(profiles) do
@@ -60,6 +83,11 @@ local function build_menu()
 			value = {'script-message-to', 'profile_menu', 'apply-profile', item.profile},
 			active = current_profile == item.profile,
 		}
+	end
+	local generation = generation_item()
+	if generation then
+		items[#items].separator = true
+		items[#items + 1] = generation
 	end
 	return {
 		type = 'profile-menu',

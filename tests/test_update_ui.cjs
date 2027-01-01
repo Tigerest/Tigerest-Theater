@@ -84,6 +84,47 @@ withBrowser({
  assert.ok(await evaluate('document.querySelector("#tigerest-update-dialog").textContent.includes("从网盘下载安装包")'));
  await evaluate(`emit({mirrors:{quark:'javascript:alert(1)'}})`);
  assert.deepEqual(await actionLabels(),['直接下载','忽略本次更新','稍后'],'only https mirrors are offered');
+ // The notes are the Markdown of the release page: a table with its links, headings, lists in lists, code.
+ const notes=async markdown=>{await evaluate(`emit({notes:${JSON.stringify(markdown)}})`);return evaluate(`(()=>{
+  const root=document.querySelector('.tg-update-notes');
+  const read=node=>node.nodeType===3?node.data:[node.localName+(node.href?'='+node.getAttribute('href'):''),...[...node.childNodes].map(read)];
+  return [...root.childNodes].map(read)})()`);};
+ const RELEASE=['# 影院 9.9.9 · 新页面','','| 平台 | 安装包 | 系统要求 |','| --- | :---: | --- |','| Windows | [9.9.9 EXE][dl-win-exe] | x64 \\| arm |','| Mac | [9.9.9 DMG][dl-cut] |','','两个平台一起更新。','第二行。','',
+  '- **手机：** 见[说明](https://github.com/Tigerest/Tigerest-Theater/wiki "维基")，`mpv.conf` 不变。','  - 里面一条','    还是这一条','- 第二条','','1. 先做','2. 再做','','---','','> 引用','','```','**原样** <b>','```','',
+  '[dl-win-exe]: https://github.com/Tigerest/Tigerest-Theater/releases/download/v9.9.9/a.exe','','<!-- tigerest-mirrors {"quark":"https://pan.quark.cn/s/x"} -->'].join('\n');
+ const EXE='https://github.com/Tigerest/Tigerest-Theater/releases/download/v9.9.9/a.exe',WIKI='https://github.com/Tigerest/Tigerest-Theater/wiki';
+ assert.deepEqual(await notes(RELEASE),[
+  ['h3','影院 9.9.9 · 新页面'],
+  ['div',['table',['thead',['tr',['th','平台'],['th','安装包'],['th','系统要求']]],
+   ['tbody',['tr',['td','Windows'],['td',['a='+EXE,'9.9.9 EXE']],['td','x64 | arm']],['tr',['td','Mac'],['td','9.9.9 DMG'],['td']]]]],
+  ['p','两个平台一起更新。',['br'],'第二行。'],
+  ['ul',['li',['p',['strong','手机：'],' 见',['a='+WIKI,'说明'],'，',['code','mpv.conf'],' 不变。'],['ul',['li',['p','里面一条',['br'],'还是这一条']]]],['li',['p','第二条']]],
+  ['ol',['li',['p','先做']],['li',['p','再做']]],['hr'],['blockquote',['p','引用']],['pre',['code','**原样** <b>']]
+ ],'release notes are laid out, a reference without its definition keeps its label, the mirrors marker is gone');
+ assert.deepEqual(await notes('修复 *斜体*、~~删掉~~ 和 [Tigerest/Tigerest-Theater#61](https://github.com/x/y/issues/61)，见 https://example.com/a_b?c=1。snake_case_name、2 * 3 * 4、[测试]、\\*星号\\* 照写'),[
+  ['p','修复 ',['em','斜体'],'、',['del','删掉'],' 和 ',['a=https://github.com/x/y/issues/61','Tigerest/Tigerest-Theater#61'],'，见 ',['a=https://example.com/a_b?c=1','https://example.com/a_b?c=1'],'。snake_case_name、2 * 3 * 4、[测试]、','*','星号','*',' 照写']
+ ],'signs that are no Markdown stay as written, an address ends before Chinese text');
+ assert.deepEqual(await notes('[点这里](javascript:alert(1)) [文件](file:///C:/a.exe) [相对](docs/a.md) ![图](https://example.com/a.png) <script>window.unsafe=true</script><img src=x onerror="window.unsafe=true">'),[
+  ['p','点这里',' ','文件',' ','相对',' ',['a=https://example.com/a.png','图'],' <script>window.unsafe=true</script><img src=x onerror="window.unsafe=true">']
+ ],'only web addresses are links, pictures are not loaded, HTML stays text');
+ assert.equal(await evaluate('window.unsafe'),undefined);
+ await notes('>'.repeat(4000)+' 深\n'+'- '.repeat(3000)+'深\n'+'*_['.repeat(3000));
+ assert.ok(await evaluate('document.querySelector(".tg-update-notes").textContent.includes("深")'),'senseless nesting neither hangs nor empties the dialog');
+ const LONG='# 长\n\n'+Array.from({length:1500},(unused,index)=>'- 第 '+index+' 条：一二三四五六七八九十').join('\n')+'\n\n[a]: https://example.com/end';
+ await notes(LONG.replace('# 长','# [长][a]'));
+ assert.deepEqual(await evaluate(`(()=>{const root=document.querySelector('.tg-update-notes'),items=root.querySelectorAll('li');return {link:root.querySelector('h3 a')?.href,cut:items.length<1500,whole:items[items.length-1].textContent.endsWith('九十')}})()`),{link:'https://example.com/end',cut:true,whole:true},'long notes end after a whole line and keep the links defined at their end');
+ await evaluate('document.querySelector(".tg-update-notes").scrollTop=300');
+ await evaluate(`emit({received:1})`);
+ assert.equal(await evaluate('document.querySelector(".tg-update-notes").scrollTop'),300,'a new state with the same notes keeps the place');
+ await notes(RELEASE);
+ assert.equal(await evaluate('document.querySelector(".tg-update-notes").scrollTop'),0,'other notes start at the top');
+ await evaluate('document.querySelector(".tg-update-notes td a").click()');
+ assert.equal(await evaluate('externalLinks.at(-1)'),EXE,'links of the notes open in the external browser');
+ for(const width of [1100,360]){
+  await call('Emulation.setDeviceMetricsOverride',{width,height:740,deviceScaleFactor:1,mobile:width<500});
+  assert.deepEqual(await evaluate(`(()=>{const dialog=document.querySelector('#tigerest-update-dialog'),root=dialog.querySelector('.tg-update-notes');return {dialog:dialog.scrollWidth<=dialog.clientWidth,notes:root.scrollWidth<=root.clientWidth,screen:dialog.getBoundingClientRect().bottom<=innerHeight}})()`),{dialog:true,notes:true,screen:true},'the notes fit the dialog at '+width+'px');
+ }
+ await call('Emulation.clearDeviceMetricsOverride');
  await evaluate(`emit({mirrors:{}});document.querySelector("[data-update-action=close]").click()`);
  await evaluate(`emit({status:'available',deferred:true});`);
  assert.equal(await evaluate('document.querySelector("#tigerest-update-dialog").open'),false,'Later survives state replay without persisting skip');

@@ -1,11 +1,73 @@
 import SwiftUI
 
-/// Choices affect the current file. A new episode starts with the user's
-/// playback settings and its own track list.
+/// 更多: the picture's shape for this film, what plays, and 上报问题.
+struct TVMorePanel: View {
+    @ObservedObject var player: TVPlaybackController
+    let report: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack {
+                    Text("更多").font(.largeTitle.bold())
+                    Spacer()
+                    Button("完成") { dismiss() }.accessibilityIdentifier("tv.more.done")
+                }.focusSection()
+                if let error = player.mediaError { Text(error).foregroundStyle(.yellow) }
+                HStack {
+                    Button { report() } label: { Label("上报问题", systemImage: "exclamationmark.bubble") }
+                        .focused($focused, equals: "report").accessibilityIdentifier("tv.more.report")
+                    Spacer()
+                }
+                // Over the whole width: up from any of the shapes leads here.
+                .focusSection()
+                Text("画面、声音、字幕或弹幕不对时，在这里告诉服务器的管理员。影片会先停住。").font(.callout).foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 18) {
+                    Text("画面比例").font(.title2.bold())
+                    Text(TVPlaybackPanel.holds).foregroundStyle(.secondary)
+                }.padding(.top, 20)
+                let shapes = TVPlaybackSettings.all.first { $0.key == "video.aspect" }?.choices ?? []
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24), count: 3), alignment: .leading, spacing: 20) {
+                    ForEach(shapes) { shape in
+                        Button { player.selectAspect(shape.value) } label: {
+                            Label(shape.title, systemImage: player.aspect == shape.value ? "checkmark.circle.fill" : "circle").font(.callout).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .accessibilityIdentifier("tv.more.aspect." + shape.value).accessibilityValue(player.aspect == shape.value ? "已选择" : "未选择")
+                    }
+                }.focusSection()
+                Text("播放信息").font(.title2.bold()).padding(.top, 20)
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(player.facts, id: \.title) { fact in
+                            HStack(alignment: .firstTextBaseline, spacing: 24) {
+                                Text(fact.title).foregroundStyle(.secondary).frame(width: 160, alignment: .leading)
+                                Text(fact.text).monospacedDigit()
+                            }.font(.callout)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine).accessibilityIdentifier("tv.more.facts")
+                }
+                // The remote has to stand below the facts to bring them all into view.
+                .focusable()
+            }
+            .padding(60)
+        }
+        .background(Color(red: 0.035, green: 0.043, blue: 0.055).ignoresSafeArea())
+        .onAppear { focused = "report" }
+        .onExitCommand { dismiss() }
+    }
+}
+
+/// Choices hold while the episodes of a series follow each other. A film chosen
+/// anew starts with the playback settings and its own track list.
 struct TVPlaybackPanel: View {
     @ObservedObject var player: TVPlaybackController
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focusedRate: Double?
+    static let holds = "连着看下一集时沿用，退出播放后恢复"
 
     var body: some View {
         ZStack {
@@ -13,7 +75,7 @@ struct TVPlaybackPanel: View {
             VStack(alignment: .leading, spacing: 22) {
                 HStack {
                     Text("音轨与倍速").font(.largeTitle.bold())
-                    Text("仅对本次播放生效").foregroundStyle(.secondary)
+                    Text(TVPlaybackPanel.holds).foregroundStyle(.secondary)
                     Spacer()
                     Button("完成") { dismiss() }.accessibilityIdentifier("tv.options.done")
                 }

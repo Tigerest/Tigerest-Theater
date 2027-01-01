@@ -76,6 +76,8 @@ test('presets save actual model and integer target preferences',async()=>{
     for(const [preset,model,fps] of [['quality','rife-4.25-heavy',60],['high','rife-4.25-lite',240],['4k','rife-4.25-lite',120],['balanced','rife-4.25',60]]){
         select.value=preset;await select.emit('change');
         assert.equal(p.settings.aiRifeModel,model);assert.equal(p.settings.aiRifeTarget,fps);
+        // A 4K film is interpolated only with its own switch: the 4K preset turns it on, no other one off.
+        assert.equal(p.settings.aiRife4k,['4k','balanced'].includes(preset)?true:undefined);
     }
     p.settings.aiRifeTarget=0;p.result.refreshPreferences();assert.equal(select.value,'custom');p.result.dispose();
 });

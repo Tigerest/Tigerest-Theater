@@ -409,6 +409,90 @@ final class AnimeWallTests: XCTestCase {
         wait(app, "The tap after a swipe goes back to the wall", timeout: 8) { $0.page == "wall" }
     }
 
+    /// 3.5.1: at the end of a season nearly all of it has finished. What has no day this week is behind two buttons under
+    /// the days, folded at first and one open at a time; open, its works leave the days room, scroll by themselves and open,
+    /// and the page is as it was afterwards. Upright and on its side; a phone on its side has no room for more than a row.
+    @MainActor func testWhatHasFinishedIsBehindAButtonUnderTheDays() throws {
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launch(); connect(app)
+        wait(app, "The fixture page is up and the two settings are on", timeout: 60) { $0.text.hasPrefix("墙 未打开") }
+        app.webViews.buttons["季末"].tap()
+        XCTAssertTrue(app.webViews.buttons["季末 好了"].waitForExistence(timeout: 5))
+        _ = open(app, library: "打开剧集库")
+        app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS '时间表'")).firstMatch.tap()
+        wait(app, "The schedule is shown") { $0.page == "schedule" }
+        // (A button that stays pressed is a switch to the system.)
+        let everything = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "(elementType == %d OR elementType == %d) AND label BEGINSWITH '展示全部'",
+                                                                                         XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.switch.rawValue)).firstMatch
+        XCTAssertTrue(everything.waitForExistence(timeout: 15), app.webViews.firstMatch.debugDescription)
+        everything.tap()
+
+        /// The buttons' heights, the days' height, how much of the works is seen and how much there is.
+        func measure(_ text: String) -> (buttons: [Int], week: Int, seen: Int, all: Int, gap: Int)? {
+            guard let match = try? NSRegularExpression(pattern: "表 钮 ([0-9+]*) 周 (\\d+) 架 (\\d+)/(\\d+) 距条 (-?\\d+)").firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
+            let parts = (1...5).map { Range(match.range(at: $0), in: text).map { String(text[$0]) } ?? "" }
+            return (parts[0].split(separator: "+").compactMap { Int($0) }, Int(parts[1])!, Int(parts[2])!, Int(parts[3])!, Int(parts[4])!)
+        }
+        func fold(_ name: String) -> XCUIElement { app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch }
+        let ended = fold("这一季已经播完"), later = fold("还没开播")
+        wait(app, "Two buttons, both folded", timeout: 15) { measure($0.text).map { $0.buttons.count == 2 && $0.seen == 0 } ?? false }
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(ended.isHittable && later.isHittable, status(app).text)
+        let count = Int(ended.label.filter { $0.isASCII && $0.isNumber }) ?? 0
+        XCTAssertGreaterThanOrEqual(count, 30, ended.label)
+
+        func look(_ shot: String) throws {
+            let folded = try XCTUnwrap(measure(status(app).text))
+            keep(app, "时间表-\(shot)-收起")
+            ended.tap()
+            let open = wait(app, "Its works are shown", timeout: 8) { (measure($0.text)?.seen ?? 0) > 0 }
+            Thread.sleep(forTimeInterval: 0.8)
+            keep(app, "时间表-\(shot)-已播完")
+            let now = try XCTUnwrap(measure(open.text))
+            print("Schedule evidence \(shot) 窗 \(open.width)x\(open.height) 钮 \(now.buttons) 周 \(folded.week) → \(now.week) 架 \(now.seen)/\(now.all) 距条 \(now.gap)")
+            XCTAssertGreaterThanOrEqual(now.buttons.min() ?? 0, 36, "a finger's height: " + open.text)
+            XCTAssertGreaterThanOrEqual(now.week, pad || open.width < open.height ? 200 : 100, "the days are still there: " + open.text)
+            XCTAssertGreaterThanOrEqual(now.gap, 0, "nothing under the info strip or below the page: " + open.text)
+            XCTAssertTrue(ended.isHittable && later.isHittable, open.text)
+            later.tap()
+            wait(app, "The other's works in its place", timeout: 8) { measure($0.text).map { $0.seen > 0 && $0.all < now.all } ?? false }
+            Thread.sleep(forTimeInterval: 0.5)
+            keep(app, "时间表-\(shot)-还没开播")
+            later.tap()
+            wait(app, "Pressed again it folds", timeout: 8) { measure($0.text)?.seen == 0 }
+        }
+        try look("竖屏")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        wait(app, "The page turned", timeout: 10) { $0.width > $0.height }
+        Thread.sleep(forTimeInterval: 1)
+        try look("横屏")
+        if !pad {
+            XCUIDevice.shared.orientation = .portrait
+            wait(app, "The page turned back", timeout: 10) { $0.width < $0.height }
+            Thread.sleep(forTimeInterval: 1)
+        }
+
+        // The works behind the button scroll by themselves, and one of the library opens.
+        ended.tap()
+        wait(app, "Its works are shown", timeout: 8) { (measure($0.text)?.seen ?? 0) > 0 }
+        let work = app.webViews.links.matching(NSPredicate(format: "label CONTAINS '旅猫'")).firstMatch
+        for _ in 0..<12 where !(work.exists && work.isHittable) {
+            let from = ended.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: 150))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -110)))
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTAssertTrue(work.exists && work.isHittable, "a finger reaches it: " + status(app).text)
+        keep(app, "时间表-滚到片库里的")
+        XCTAssertTrue(work.label.contains("播完") && work.label.contains("集没看"), work.label)
+        work.tap()
+        wait(app, "The work opens", timeout: 10) { $0.page == "/item" }
+        app.webViews.buttons["返回"].firstMatch.tap()
+        wait(app, "Back on the schedule with the button still open", timeout: 10) { $0.page == "schedule" && (measure($0.text)?.seen ?? 0) > 0 }
+        keep(app, "时间表-从作品回来")
+    }
+
     /// The system's Back (a swipe from the left edge of the web view) inside the
     /// wall, as on Android (3.3.6): it first leaves the full filters without
     /// applying what was ticked, then the schedule for the wall, and only then the page.

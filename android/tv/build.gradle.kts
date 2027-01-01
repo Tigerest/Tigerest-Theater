@@ -1,28 +1,32 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 // The television edition: its own app beside the phone's. No web page and no Qt; the player, the danmaku and the
 // settings are the phone app's own files (sharedKotlin below), everything on screen is made for a remote.
-val appVersion = "3.5.0"
-/** Counts the beta packages of one version: 3.5.0-beta1 is 30500_01. */
-val beta = 1
+val appVersion = "3.5.1"
+/** Above every beta package of the same version (3.5.0-beta1 was 30500_01): the television installs it over them. */
+val stable = 99
 val versionParts = appVersion.split('.').map(String::toInt)
-check(versionParts.size == 3 && versionParts.drop(1).all { it in 0..99 } && beta in 1..99) { "Invalid app version $appVersion" }
+check(versionParts.size == 3 && versionParts.drop(1).all { it in 0..99 }) { "Invalid app version $appVersion" }
 val gitRevision = runCatching {
     providers.exec { commandLine("git", "rev-parse", "--short=8", "HEAD"); isIgnoreExitValue = true }.standardOutput.asText.get().trim()
 }.getOrDefault("").takeIf { it.matches(Regex("[0-9a-f]+")) } ?: ""
 
 /** Files of the phone app that need neither its web page nor Qt, taken as they are. */
 val sharedKotlin = listOf("is/xyz/mpv/MPVLib.kt") + listOf(
-    "BoundedRead", "ClientIdentity", "CommunityBridgePolicy", "DanmakuClock", "DanmakuMatch", "DanmakuOverlay", "DanmakuParser",
+    "BlackStart", "BoundedRead", "ClientIdentity", "CommunityBridgePolicy", "DanmakuClock", "DanmakuMatch", "DanmakuOverlay", "DanmakuParser",
     "DanmakuRepository", "DanmakuRequestGeneration", "DanmakuTimeline", "DanmakuUser", "DiagnosticsLog", "EpisodeQueue",
     "ExternalSubtitles", "IntroSkip", "MpvSurface", "PlaybackContract", "PlaybackController", "PlaybackState", "PlayerAccent",
-    "PrivateDanmakuConfiguration", "ScreenAwake", "ServerAddress", "ServerCheck", "SessionClock", "SettingsPolicy", "SettingsStore",
-    "SharedDanmakuMapping", "SmallWindow", "SoundFocus", "SubtitleOverlay", "TemporaryPlaybackSpeed", "VideoSurfaceGate",
+    "PrivateDanmakuConfiguration", "Repeats", "ScreenAwake", "ServerAddress", "ServerCheck", "SessionClock", "SettingsPolicy", "SettingsStore",
+    "SharedDanmakuMapping", "SmallWindow", "SoundFocus", "StartCurtain", "SubtitleOverlay", "TemporaryPlaybackSpeed", "VideoSurfaceGate", "WaitFigure", "WaitWords",
 ).map { "top/tigerest/theater/$it.kt" }
 val phone = rootProject.layout.projectDirectory.dir("app/src/main")
 val sharedSources = tasks.register<Sync>("syncSharedKotlin") {
     from(phone.dir("java")) { include(sharedKotlin) }
     into(layout.buildDirectory.dir("shared/java"))
     doLast { sharedKotlin.forEach { check(destinationDir.resolve(it).isFile) { "Shared file is gone: $it" } } }
+}
+val sharedPictures = tasks.register<Sync>("syncSharedPictures") {
+    from(phone.dir("res")) { include("drawable/start_*.xml", "raw/wait_*.webp") }
+    into(layout.buildDirectory.dir("shared/res"))
 }
 val sharedAssets = tasks.register<Sync>("syncSharedAssets") {
     from(rootProject.file("../resources/settings/settings_description.json")) { into("shared") }
@@ -45,8 +49,8 @@ android {
         applicationId = "top.tigerest.theater.tv"
         minSdk = 28
         targetSdk = 36
-        versionCode = (versionParts[0] * 10_000 + versionParts[1] * 100 + versionParts[2]) * 100 + beta
-        versionName = "$appVersion-beta$beta"
+        versionCode = (versionParts[0] * 10_000 + versionParts[1] * 100 + versionParts[2]) * 100 + stable
+        versionName = appVersion
         buildConfigField("String", "GIT_REVISION", "\"$gitRevision\"")
         buildConfigField("String", "CLIENT_PLATFORM", "\"Android TV\"")
         // May be started on the made-up server of android/tests (AppModel.openFixture).
@@ -67,6 +71,7 @@ android {
     buildFeatures { buildConfig = true }
     sourceSets.getByName("main") {
         java.srcDir(layout.buildDirectory.dir("shared/java"))
+        res.srcDir(layout.buildDirectory.dir("shared/res"))
         assets.srcDir(layout.buildDirectory.dir("shared/assets"))
         assets.srcDir(layout.buildDirectory.dir("shared/runtime/assets"))
         jniLibs.srcDir(layout.buildDirectory.dir("shared/runtime/libs"))
@@ -79,7 +84,7 @@ android {
         disable += listOf("SetTextI18n", "GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "HardcodedText")
     }
 }
-tasks.named("preBuild") { dependsOn(sharedSources, sharedAssets, runtime) }
+tasks.named("preBuild") { dependsOn(sharedSources, sharedPictures, sharedAssets, runtime) }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {
     implementation("androidx.activity:activity-ktx:1.10.1")

@@ -26,6 +26,8 @@ namespace WindowsHdr
     // display settings.
     int bitsPerColor = 0;
     QString colorEncoding;
+    // How bright Windows shows white of everything that is not HDR, in cd/m2; 0 when the display is not in HDR mode.
+    double sdrWhite = 0;
   };
 
   // The display under the largest part of the window; empty path if unknown.

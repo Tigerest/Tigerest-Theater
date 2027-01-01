@@ -130,10 +130,10 @@ FocusScope {
                 id: sort
                 objectName: "wall-sort"
                 height: 38; reach: [4, 3, 4, 3]; radius: Theme.radius.item; letter: 13; side: roof.narrow ? 11 : 12; spacing: 7
-                glyph: ordering.below && !roof.narrow ? "" : "sort"; more: !roof.narrow
+                glyph: ordering.below && !roof.narrow ? "" : roof.page.direction === "asc" ? "sort-up" : "sort"; more: !roof.narrow
                 readonly property string order: { const one = (roof.controls.sorts || []).find(one => one[0] === roof.controls.sort); return one ? one[1] : "排序" }
                 text: roof.narrow ? "" : order
-                tip: roof.narrow ? "排序：" + order : "排序"
+                tip: (roof.narrow ? "排序：" + order : "排序") + (roof.page.direction ? " · " + roof.page.directions[roof.page.direction] : "")
                 onClicked: roof.page.chooseOrder(sort)
             }
             Segment {

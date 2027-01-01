@@ -15,7 +15,7 @@ final class TVNavigationTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: bundle); app.launch()
         if app.buttons["tv.logout"].waitForExistence(timeout: 3) {
-            try select("tv.logout", in: app)
+            try signOut(app)
         }
         try select("tv.mode.selfHosted", in: app)
         func enter(_ element: XCUIElement, value: String) throws {
@@ -80,7 +80,7 @@ final class TVNavigationTests: XCTestCase {
         expect("Remote resumes real server playback", timeout: 10) { self.position(in: app) >= sought + 2 }
         XCUIRemote.shared.press(.menu)
         XCTAssertTrue(app.buttons["tv.resume"].waitForExistence(timeout: 10))
-        try select("tv.logout", in: app)
+        try signOut(app)
         XCTAssertTrue(app.buttons["tv.mode.selfHosted"].waitForExistence(timeout: 5))
     }
 
@@ -93,7 +93,7 @@ final class TVNavigationTests: XCTestCase {
         }
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: bundle); app.launch()
-        if app.buttons["tv.logout"].waitForExistence(timeout: 3) { try select("tv.logout", in: app) }
+        if app.buttons["tv.logout"].waitForExistence(timeout: 3) { try signOut(app) }
         func enter(_ field: XCUIElement, _ value: String) throws {
             XCTAssertTrue(field.waitForExistence(timeout: 10))
             for _ in 0..<16 {
@@ -253,9 +253,60 @@ final class TVNavigationTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(clockSeconds(resumeClock), positionBeforeExit)
     }
 
+    /// From pressing play the screen is black with a sign on it; the film comes out of it, and so does the page for who goes back.
+    func testAFilmStartsInBlackAndTheViewerCanAlwaysLeave() throws {
+        let app = launchFixture(media: true, wait: 6)
+        try select("tv.library.fixture.movies", in: app)
+        try select("tv.item.fixture.movie", in: app)
+        try select("tv.play", in: app)
+        let sign = app.descendants(matching: .any)["player.waiting"]
+        XCTAssertTrue(sign.waitForExistence(timeout: 2), app.debugDescription)
+        XCTAssertEqual(sign.label, "正在加载")
+        XCTAssertFalse(app.buttons["tv.player.pause"].exists, "Nothing but the sign stands on the black")
+        capture("start-black")
+        expect("After some seconds it says what it waits for", timeout: 6) { sign.label.contains("服务器还没有回应") }
+        capture("start-black-note")
+        XCUIRemote.shared.press(.menu)
+        expect("The page comes back") { !sign.exists && app.buttons["tv.play"].hasFocus }
+        capture("start-left")
+        try select("tv.play", in: app)
+        XCTAssertTrue(app.buttons["tv.player.pause"].waitForExistence(timeout: 15))
+        expect("The sign is gone with the first picture") { !sign.exists }
+        expect("The film runs", timeout: 10) { self.position(in: app) >= 1 }
+        capture("start-film")
+    }
+
+    /// Left and right without the controls: a press is ten seconds, a held key goes on, and the film follows once it has rested.
+    func testAHeldKeyMovesThroughTheFilm() throws {
+        let app = launchFixture(media: true)
+        try select("tv.library.fixture.movies", in: app)
+        try select("tv.item.fixture.movie", in: app)
+        try select("tv.play", in: app)
+        XCTAssertTrue(app.buttons["tv.player.pause"].waitForExistence(timeout: 20))
+        expect("The film runs", timeout: 15) { self.position(in: app) >= 1 }
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(app.buttons["tv.player.reveal"].waitForExistence(timeout: 5), app.debugDescription)
+        XCUIRemote.shared.press(.right)
+        let line = app.buttons["tv.player.timeline"]
+        expect("The line of the film has the focus") { line.exists && line.hasFocus }
+        expect("One press is ten seconds and not two of them", timeout: 5) { (10...20).contains(self.position(in: app)) }
+        capture("seek-line")
+        XCUIRemote.shared.press(.left, forDuration: 2.5)
+        expect("Held it goes back to the beginning, and the film goes on from there", timeout: 6) { (0...4).contains(self.position(in: app)) }
+        let place = position(in: app)
+        expect("It plays", timeout: 8) { self.position(in: app) > place }
+        // Back takes the jump back before the film has made it.
+        XCUIRemote.shared.press(.right); XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(line.waitForExistence(timeout: 3) || app.buttons["tv.player.reveal"].exists, "The film is not left")
+        // Down from the line are the buttons.
+        try select("tv.player.forward", in: app)
+        XCTAssertTrue(app.buttons["tv.player.pause"].exists)
+        capture("seek-buttons")
+    }
+
     func testFixtureLogoutExposesBothServerChoices() throws {
         let app = launchFixture()
-        try select("tv.logout", in: app)
+        try signOut(app)
         try select("tv.mode.dedicated", in: app)
         XCTAssertTrue(app.textFields["tv.login.username"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.secureTextFields["tv.login.password"].exists)
@@ -296,6 +347,7 @@ final class TVNavigationTests: XCTestCase {
         expect("The first chapter is playing", timeout: 15) { self.position(in: app) >= 1 }
         XCUIRemote.shared.press(.playPause)
         expect("Pause keeps controls open") { app.buttons["tv.player.pause"].label.contains("播放") }
+        capture("进度条-章节刻度")
         try select("tv.player.options", in: app)
         try select("tv.options.rate.125", in: app)
         expect("MPV reports the selected speed") { (app.buttons["tv.options.rate.125"].value as? String) == "已选择" }
@@ -331,6 +383,12 @@ final class TVNavigationTests: XCTestCase {
         XCTAssertTrue(track.waitForExistence(timeout: 8), "MPV must expose the real embedded subtitle even without Emby metadata")
         try select("tv.subtitles.track.1", in: app)
         expect("The actual MPV subtitle track is selected") { (track.value as? String) == "已选择" }
+        // The time in tenths, and the size, which the picture below shows at once.
+        try select("tv.subtitles.later", in: app)
+        expect("A tenth of a second later") { app.staticTexts["tv.subtitles.delay"].label.contains("+0.1") }
+        try select("tv.subtitles.size.60", in: app)
+        expect("The size is chosen") { (app.buttons["tv.subtitles.size.60"].value as? String) == "已选择" }
+        capture("字幕面板-时间和字号")
         XCUIRemote.shared.press(.menu)
         XCTAssertTrue(app.buttons["tv.player.subtitles"].waitForExistence(timeout: 5))
         XCUIRemote.shared.press(.playPause)
@@ -387,6 +445,126 @@ final class TVNavigationTests: XCTestCase {
         let card = app.buttons["tv.item.fixture.episode.1"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         expect("Back lands on the episode's card in its season") { card.hasFocus }
+    }
+
+    /// 选集 over the film opens at the episode that plays, says what was watched, and reads a long season to its end.
+    func testTheListOfEpisodesOpensAtTheOneThatPlays() throws {
+        let app = launchFixture(media: true, more: ["--tv-fixture-long-season"])
+        try select("tv.library.fixture.series", in: app)
+        try select("tv.item.fixture.show", in: app)
+        try select("tv.item.fixture.season", in: app)
+        try select("tv.detail.nextUp", in: app)
+        expect("The episode left half way plays", timeout: 20) { self.position(in: app) >= 1 && app.staticTexts["tv.player.title"].label.contains("S01E200") }
+        XCUIRemote.shared.press(.playPause)
+        try select("tv.player.episodes", in: app)
+        let row = app.buttons["tv.episodes.item.fixture.episode.200"]
+        expect("Its row has the focus") { row.exists && row.hasFocus }
+        XCTAssertTrue(row.label.contains("正在播放"), row.label)
+        capture("episodes-open")
+        XCTAssertFalse(app.buttons["tv.episodes.more"].exists)
+        XCUIRemote.shared.press(.up)
+        let before = app.buttons["tv.episodes.item.fixture.episode.199"]
+        expect("The one before it stands above it, though it was read later") { before.exists && before.hasFocus }
+        XCTAssertTrue(before.label.contains("已看完"), before.label)
+        XCUIRemote.shared.press(.down); XCUIRemote.shared.press(.down)
+        expect("And the one after it below") { app.buttons["tv.episodes.item.fixture.episode.201"].hasFocus }
+        XCUIRemote.shared.press(.up); XCUIRemote.shared.press(.select)
+        expect("The one that plays goes on") { !row.exists && app.staticTexts["tv.player.title"].label.contains("S01E200") }
+    }
+
+    /// The clip is 45 seconds long: the card comes at 33.
+    func testTheNextEpisodeIsOfferedNearTheEndWithoutTakingTheFocus() throws {
+        let app = launchFixture(media: true)
+        try select("tv.library.fixture.series", in: app)
+        try select("tv.item.fixture.show", in: app)
+        try select("tv.item.fixture.season", in: app)
+        try select("tv.item.fixture.episode.1", in: app)
+        try select("tv.play", in: app)
+        expect("The film runs", timeout: 20) { self.position(in: app) >= 1 }
+        let offer = app.buttons["tv.player.offer"], line = app.buttons["tv.player.timeline"]
+        XCTAssertFalse(offer.exists)
+        XCTAssertTrue(app.buttons["tv.player.reveal"].waitForExistence(timeout: 12), "The controls go by themselves")
+        for _ in 0..<3 { XCUIRemote.shared.press(.right) }
+        XCTAssertTrue(offer.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(line.hasFocus, "Whoever seeks keeps the line")
+        capture("The next episode over the controls")
+        XCUIRemote.shared.press(.menu)
+        expect("Without the controls the card has the focus") { offer.hasFocus && !line.exists }
+        capture("The next episode over the film")
+        XCUIRemote.shared.press(.menu)
+        expect("Back sends the card away and stays in the film") { !offer.exists && app.buttons["tv.player.reveal"].exists }
+        for _ in 0..<2 { XCUIRemote.shared.press(.left) }
+        XCTAssertTrue(offer.waitForExistence(timeout: 25), "Going back takes the refusal back")
+        if !offer.hasFocus { XCUIRemote.shared.press(.menu) }
+        expect("The card has the focus again") { offer.hasFocus }
+        XCUIRemote.shared.press(.select)
+        expect("The next episode plays", timeout: 20) { self.position(in: app) >= 1 && app.staticTexts["tv.player.title"].label.contains("S01E02") }
+        XCTAssertFalse(offer.exists)
+    }
+
+    /// The episode that plays stands first among those of a found work, with the focus, however far down the list has it.
+    func testTheDanmakuOfALongSeasonAreChosenAtTheEpisodeThatPlays() throws {
+        let app = launchFixture(media: true, danmaku: true, more: ["--tv-fixture-long-season"])
+        try select("tv.library.fixture.series", in: app)
+        try select("tv.item.fixture.show", in: app)
+        try select("tv.item.fixture.season", in: app)
+        try select("tv.detail.nextUp", in: app)
+        expect("The episode runs", timeout: 20) { self.position(in: app) >= 2 }
+        let number = Int(app.staticTexts["tv.player.title"].label.firstMatch(of: /E(\d+)/)?.1 ?? "") ?? 0
+        XCTAssertTrue((150...230).contains(number), app.staticTexts["tv.player.title"].label)
+        XCUIRemote.shared.press(.down)
+        try select("tv.player.danmaku", in: app)
+        func row(_ id: String) -> XCUIElement { app.cells.containing(.button, identifier: id).firstMatch }
+        let search = row("tv.danmaku.search"), work = row("tv.danmaku.work.0"), episode = row("tv.danmaku.playing")
+        XCTAssertTrue(search.waitForExistence(timeout: 5), app.debugDescription)
+        for _ in 0..<10 where !search.hasFocus { XCUIRemote.shared.press(.down); Thread.sleep(forTimeInterval: 0.3) }
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(work.waitForExistence(timeout: 5), app.debugDescription)
+        for _ in 0..<4 where !work.hasFocus { XCUIRemote.shared.press(.down); Thread.sleep(forTimeInterval: 0.3) }
+        XCUIRemote.shared.press(.select)
+        expect("The row of the playing episode has the focus") { episode.exists && episode.hasFocus }
+        Thread.sleep(forTimeInterval: 1.5)
+        capture("弹幕选集停在正在播放的一集")
+        XCTAssertTrue(episode.hasFocus, "And keeps it")
+        XCTAssertTrue(app.buttons["tv.danmaku.playing"].label.contains("第\(number)话"), app.buttons["tv.danmaku.playing"].label)
+        XCUIRemote.shared.press(.down)
+        expect("All of them follow") { row("tv.danmaku.episode.0").hasFocus }
+    }
+
+    func testTheLookOfDanmakuChangesOverTheRunningFilm() throws {
+        let app = launchFixture(media: true, danmaku: true)
+        try select("tv.library.fixture.movies", in: app)
+        try select("tv.item.fixture.movie", in: app)
+        try select("tv.play", in: app)
+        expect("The film runs", timeout: 20) { self.position(in: app) >= 3 }
+        XCUIRemote.shared.press(.down)
+        try select("tv.player.danmaku", in: app)
+        let look = app.buttons["tv.danmaku.look"]
+        XCTAssertTrue(look.waitForExistence(timeout: 5), app.debugDescription)
+        // In a list the row has the focus, not the button in it.
+        let row = app.cells.containing(.button, identifier: "tv.danmaku.look").firstMatch
+        for _ in 0..<6 where !look.hasFocus && !row.hasFocus { XCUIRemote.shared.press(.down) }
+        XCTAssertTrue(look.hasFocus || row.hasFocus, app.debugDescription)
+        capture("The danmaku panel")
+        XCUIRemote.shared.press(.select)
+        let area = app.buttons["tv.danmaku.look.danmaku.displayarea"], size = app.buttons["tv.danmaku.look.danmaku.fontsize"]
+        XCTAssertTrue(area.waitForExistence(timeout: 5))
+        expect("The first row has the focus") { area.hasFocus }
+        XCTAssertEqual(area.value as? String, "20%（默认）")
+        capture("Danmaku as they are set")
+        for _ in 0..<3 { XCUIRemote.shared.press(.right) }
+        expect("Three steps to the right") { (area.value as? String) == "50%" }
+        XCUIRemote.shared.press(.down)
+        expect("The next row") { size.hasFocus }
+        for _ in 0..<8 { XCUIRemote.shared.press(.right) }
+        expect("It stops at the last choice") { (size.value as? String) == "80（大）" }
+        Thread.sleep(forTimeInterval: 1.5)
+        capture("More danmaku, and larger")
+        XCUIRemote.shared.press(.select)
+        expect("The key goes round") { (size.value as? String) == "30（小）" }
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(app.buttons["tv.player.pause"].waitForExistence(timeout: 5), "Back returns to the film with its controls")
+        XCTAssertFalse(area.exists)
     }
 
     func testEpisodeDetailsOfferOtherSeasonsWithoutGrowingBackStack() throws {
@@ -456,17 +634,33 @@ final class TVNavigationTests: XCTestCase {
     }
     #endif
 
-    private func launchFixture(media: Bool = false, probe: Bool = false, intro: Bool = false) -> XCUIApplication {
+    private func launchFixture(media: Bool = false, probe: Bool = false, intro: Bool = false, danmaku: Bool = false, wait: Int = 0, more: [String] = []) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--tv-fixture"] + (media ? ["--tv-fixture-media", "bundled"] : []) + (probe ? ["--tv-playback-probe"] : [])
         if intro { app.launchArguments.append("--tv-fixture-intro") }
+        if danmaku { app.launchArguments.append("--tv-fixture-danmaku") }
+        if wait > 0 { app.launchArguments += ["--tv-fixture-wait", String(wait)] }
+        app.launchArguments += more
         app.launch()
         XCTAssertTrue(app.buttons["tv.library.fixture.movies"].waitForExistence(timeout: 15))
         return app
     }
 
+    private func capture(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
+    }
+
     /// Exercise the focus engine and remote, including scrolling to offscreen rows.
+    /// It is asked first, with 取消 under the focus.
+    private func signOut(_ app: XCUIApplication) throws {
+        try select("tv.logout", in: app)
+        let cancel = app.buttons["取消"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), app.debugDescription)
+        expect("The way back has the focus") { cancel.hasFocus }
+        XCUIRemote.shared.press(.down); XCUIRemote.shared.press(.select)
+    }
+
     private func select(_ identifier: String, in app: XCUIApplication) throws {
         try focus(identifier, in: app)
         XCUIRemote.shared.press(.select)
@@ -497,8 +691,9 @@ final class TVNavigationTests: XCTestCase {
             if target.hasFocus {
                 return
             }
-            let current = app.buttons.allElementsBoundByIndex.first { $0.hasFocus }
-            guard let current else {
+            // Where no button has the focus the search field of a wall does.
+            let current = app.buttons.allElementsBoundByIndex.first { $0.hasFocus } ?? app.textFields.firstMatch
+            guard current.exists else {
                 XCUIRemote.shared.press(.down)
                 continue
             }

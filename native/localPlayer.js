@@ -36,6 +36,9 @@
         setTimeout(() => { if (motion) motion.close(toast, undefined, {to: ''}); else toast.remove(); }, 5000);
     }
 
+    // The start of a film that comes to nothing says it the same way (mpvVideoPlayer.js).
+    window.TigerestLocalPlayer = {notify};
+
     const itemPrefix = 'local-';
     const itemId = i => itemPrefix + i;
 
@@ -129,6 +132,9 @@
                     finish();
                 }
             });
+            // Any film that broke off in the middle, a server's too. It ends as a stopped
+            // one, so nothing follows it here either.
+            player.endedEarly?.connect(notify);
             // A file mpv cannot open ends in an error, not a stop. mpv's own
             // message ("loading failed") says less than the file's name.
             player.error.connect(() => {

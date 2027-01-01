@@ -288,28 +288,9 @@ private func session() -> EmbySession {
                 return reply(#"{"Items":[{"Id":"work"}],"TotalRecordCount":161}"#)
             }
             let client = try EmbyClient(session: session(), urlSession: transport)
-            let result = try await client.libraryItems(in: JSONValue(any: ["Id": "library", "CollectionType": collection]), startIndex: 160, limit: 10_000)
+            let result = try await client.wall(JSONValue(any: ["Id": "library", "CollectionType": collection]), LibraryQuery(), start: 160, limit: 10_000)
             #expect(result.items.first?["Id"].string == "work")
             #expect(result.totalRecordCount == 161)
-            transport.invalidateAndCancel()
-        }
-    }
-
-    @Test func libraryItemsSortAndSearchThePosterWall() async throws {
-        let expected: [EmbyLibrarySort: (String, String)] = [
-            .name: ("SortName", "Ascending"), .recent: ("DateCreated,SortName", "Descending"),
-            .release: ("PremiereDate,ProductionYear,SortName", "Descending"), .rating: ("CommunityRating,SortName", "Descending")]
-        for (sort, (sortBy, order)) in expected {
-            let transport = EmbyFixtureProtocol.install { request in
-                let values = query(request.url!)
-                #expect(values["SortBy"] == sortBy)
-                #expect(values["SortOrder"] == order)
-                #expect(values["SearchTerm"] == (sort == .rating ? "进击的巨人" : nil))
-                return reply(#"{"Items":[],"TotalRecordCount":0}"#)
-            }
-            let client = try EmbyClient(session: session(), urlSession: transport)
-            _ = try await client.libraryItems(in: JSONValue(any: ["Id": "library", "CollectionType": "tvshows"]), sort: sort,
-                                              search: sort == .rating ? "  进击的巨人 \n" : "   ")
             transport.invalidateAndCancel()
         }
     }
@@ -352,7 +333,7 @@ private func session() -> EmbySession {
         let titles = LibraryTitles(api: client, tables: try SearchTables(script: String(contentsOf: script, encoding: .utf8)), file: nil)
         let library = try JSONValue(any: ["Id": "library", "CollectionType": "tvshows"])
         func search(_ term: String, with list: LibraryTitles?) async throws -> [String] {
-            try await client.libraryItems(in: library, search: term, titles: list).items.map { $0["Id"].string ?? "" }
+            try await client.wall(library, LibraryQuery(search: term), start: 0, limit: 80, titles: list).items.map { $0["Id"].string ?? "" }
         }
         // Until the list has been read, the server's answer is all there is.
         #expect(try await search("巨人", with: titles) == ["9"])
@@ -510,7 +491,7 @@ private func session() -> EmbySession {
         #expect(playback.defaultSubtitleStreamIndex == nil)
     }
 
-    @Test func extractedInternalSubtitleKeepsOrdinalAndDoesNotInventMissingDefault() async throws {
+    @Test func subtitleInsideTheVideoIsNeverFetchedAsAFileAndDoesNotInventMissingDefault() async throws {
         let transport = EmbyFixtureProtocol.install { _ in
             reply(#"{"PlaySessionId":"play1","MediaSources":[{"Id":"unplayable","DefaultSubtitleStreamIndex":99,"MediaStreams":[{"Type":"Subtitle","Index":99}]},{"Id":"source1","SupportsDirectPlay":true,"MediaStreams":[{"Type":"Subtitle","Index":3,"Codec":"ass","IsDefault":true,"DeliveryMethod":"External","DeliveryUrl":"Videos/episode1/source1/Subtitles/3/Stream.ass"},{"Type":"Subtitle","Index":5,"Codec":"pgssub"}]}]}"#)
         }
@@ -521,7 +502,19 @@ private func session() -> EmbySession {
         #expect(playback.subtitleTracks.map(\.embeddedIndex) == [1, 2])
         #expect(playback.subtitleTracks.first?.isExternal == false)
         #expect(playback.subtitleTracks.first?.isDefault == true)
-        #expect(playback.subtitleTracks.first?.externalURL?.path == "/proxy/emby/Videos/episode1/source1/Subtitles/3/Stream.ass")
+        // The server would have to read the whole video to hand it out.
+        #expect(playback.subtitleTracks.first?.externalURL == nil)
+    }
+
+    @Test func filesBesideTheVideoDoNotCountWhereverTheServerListsThem() async throws {
+        let transport = EmbyFixtureProtocol.install { _ in
+            reply(#"{"PlaySessionId":"play1","MediaSources":[{"Id":"source1","SupportsDirectPlay":true,"MediaStreams":[{"Type":"Subtitle","Index":0,"Codec":"srt","IsExternal":true,"DeliveryMethod":"External","DeliveryUrl":"/Videos/episode1/source1/Subtitles/0/Stream.srt"},{"Type":"Video","Index":1},{"Type":"Audio","Index":2},{"Type":"Subtitle","Index":5,"Codec":"PGSSUB"},{"Type":"Subtitle","Index":3,"Codec":"ass","DeliveryMethod":"External","DeliveryUrl":"/Videos/episode1/source1/Subtitles/3/Stream.ass"},{"Type":"Subtitle","Index":4,"Codec":"srt","DeliveryMethod":"Embed"}]}]}"#)
+        }
+        defer { transport.invalidateAndCancel() }
+        let playback = try await EmbyClient(session: session(), urlSession: transport).playback(item: mediaItem())
+        #expect(playback.subtitleTracks.map(\.index) == [0, 5, 3, 4])
+        #expect(playback.subtitleTracks.map(\.embeddedIndex) == [nil, 3, 1, 2])
+        #expect(playback.subtitleTracks.map { $0.externalURL != nil } == [true, false, false, false])
     }
 
     @Test func externalSubtitleCDNReceivesNoEmbyCredential() async throws {
@@ -701,7 +694,8 @@ extension EmbyClientTests {
                 for name in ["SeriesId", "SeasonId", "DisplayOrder", "PremiereDate", "CommunityRating", "UserDataLastPlayedDate", "PresentationUniqueKey"] {
                     #expect(!fields.contains(name))
                 }
-                #expect(fields.contains("MediaStreams"))
+                // A wall asks for what its cards show, everything else for the streams too.
+                #expect(fields.contains(values["ImageTypeLimit"] == nil ? "MediaStreams" : "Genres"))
             }
             #expect(!(values["IncludeItemTypes"] ?? "").contains("Game"))
             switch request.url?.path {
@@ -716,7 +710,7 @@ extension EmbyClientTests {
         let client = try EmbyClient(session: jellyfinSession(), urlSession: transport)
         _ = try await client.libraries()
         _ = try await client.resumeItems()
-        _ = try await client.libraryItems(in: JSONValue(any: ["Id": "library", "CollectionType": "games"]))
+        _ = try await client.wall(JSONValue(any: ["Id": "library", "CollectionType": "games"]), LibraryQuery(), start: 0, limit: 80)
         _ = try await client.children(of: JSONValue(any: ["Id": "folder", "Type": "Folder"]))
         #expect(try await client.item(id: "movie1")["Id"].string == "movie1")
         let image = try #require(client.imageURL(itemID: "movie1", type: "Primary", tag: "tag"))

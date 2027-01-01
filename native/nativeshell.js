@@ -699,6 +699,8 @@ function createRifeExtensionPanel({element, player, settings, save, notify}) {
         const selected = presets[preset.value];
         if (!selected) return;
         save('aiRifeModel', selected[1]); save('aiRifeTarget', selected[2]);
+        // Of a 4K film nothing is interpolated without this.
+        if (preset.value === '4k' && !settings.aiRife4k) save('aiRife4k', true);
         refreshPreferences();
     });
     const tensorrt = element('div'), rifeCpp = element('div', 'tgs-help',
@@ -1362,7 +1364,7 @@ const TIGEREST_SETTINGS_CARDS = Object.freeze({
         ['直通到功放', ['passthrough.ac3', 'passthrough.dts', 'passthrough.eac3', 'passthrough.dts-hd', 'passthrough.truehd']]
     ],
     video: [
-        ['AI 补帧', ['aiRife', 'aiRifeModel', 'aiRifeTarget']],
+        ['AI 补帧', ['aiRife', 'aiRifeModel', 'aiRifeTarget', 'aiRife4k']],
         ['系统原生补帧', ['nativeInterpolation', 'nativeInterpolationTarget']],
         ['NVIDIA 画面增强', ['vfg', 'vfgFactor', 'rtxVsr', 'rtxHdr']],
         ['显示器', ['refreshrate.auto_switch', 'hdr.auto_switch', 'iccProfile']],
@@ -1898,6 +1900,9 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
             else if (control) control.select.value = String(control.options.findIndex(option => option.value == value));
             rifeExtensionPanel?.refreshPreferences();
         }
+        // Switched on by the 4K preset too.
+        const shown = section === 'video' && key === 'aiRife4k' && settingControls.get(key);
+        if (shown) { shown.box.checked = value; shown.state.textContent = value ? '开启' : '关闭'; }
         showSaved(restartSettings.has(`${section}.${key}`) ? '已保存；此项将在重启后生效。'
             : section === 'video' && (key.startsWith('aiRife') || key.startsWith('vfg') || key.startsWith('nativeInterpolation'))
                 || section === 'danmaku' && key === 'apiServer' ? '已保存；重新打开视频后生效。' : '已保存并应用。');
@@ -1985,7 +1990,11 @@ async function mountTigerestSettings(host = null, initialSection = null, onRetur
             return textarea;
         }
 
-        if (typeof currentValue === 'boolean') return toggle(currentValue, value => saveSetting(section, key, value));
+        if (typeof currentValue === 'boolean') {
+            const control = toggle(currentValue, value => saveSetting(section, key, value));
+            if (section === 'video') settingControls.set(key, {box: control.querySelector('input'), state: control.querySelector('.tgs-switch-state')});
+            return control;
+        }
 
         const input = element('input', 'tgs-control');
         input.type = setting.inputType === 'number' || typeof currentValue === 'number' ? 'number' : 'text';

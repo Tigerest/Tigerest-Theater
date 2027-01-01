@@ -61,6 +61,7 @@
 #include "SeekPreviews.h"
 #include "PageGround.h"
 #include "RangeNotice.h"
+#include "WaitWords.h"
 #include "utils/AddressFamilyRace.h"
 #include "input/InputComponent.h"
 #include <MpvController>
@@ -74,6 +75,7 @@
 #include <QLocalSocket>
 #include <QFileInfo>
 #include <QThread>
+#include <QThreadPool>
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QFileSystemWatcher>
@@ -117,6 +119,8 @@ static constexpr uint64_t ProfileResetReply = 0x59000000;
 static constexpr uint64_t RtxReply = 0x5a000000;
 // Reads of the Apple-native interpolation filter's statistics (Mac).
 static constexpr uint64_t NativeStatsReply = 0x5b000000;
+// Pictures of the curtain (StartCurtain), kept until mpv has copied them.
+static constexpr uint64_t CurtainReply = 0x5c000000;
 // {ok: false, error}: a professional-mode request refused (defined below).
 static QVariantMap proRefusal(const QString& message);
 static bool isStreamAddReply(uint64_t reply)
@@ -180,6 +184,40 @@ PlayerComponent::PlayerComponent(QObject* parent)
 
   m_reloadAudioTimer.setSingleShot(true);
   connect(&m_reloadAudioTimer, &QTimer::timeout, this, &PlayerComponent::updateAudioDevice);
+
+  m_startSign = new StartSign(this);
+  connect(m_startSign, &StartSign::changed, this, &PlayerComponent::showStartSign);
+  connect(m_startSign, &StartSign::runs, this, [this](bool running) { if (!running) endStart(); });
+  connect(m_startSign, &StartSign::unanswered, this, [this] {
+    qWarning() << "The server gave no answer about the film";
+    // If it comes after all, nobody waits for it any more.
+    emit startLeft(true);
+  });
+  m_startCurtain = new StartCurtain(this);
+  connect(m_startCurtain, &StartCurtain::draw, this, [this](const QStringList& command, const QImage& picture) {
+    if (!m_mpv)
+      return;
+    const uint64_t reply = CurtainReply | (++m_curtainSerial & 0xffffff);
+    if (!picture.isNull())
+      m_curtainPictures.insert(reply, picture);
+    if (m_mpv->commandAsync(command, int(reply)) < 0)
+      m_curtainPictures.remove(reply);
+  });
+  m_startGuard.setSingleShot(true);
+  m_startGuard.setInterval(1500);
+  connect(&m_startGuard, &QTimer::timeout, this, [this] {
+    // It plays: whatever was not said, this is a film and no start that came to nothing.
+    m_pictureOut = m_inPlayback;
+    m_startSign->end();
+  });
+  m_startLinger.setSingleShot(true);
+  m_startLinger.setInterval(300);
+  connect(&m_startLinger, &QTimer::timeout, this, [this] {
+    if (!m_startSign->running())
+      emit startBlackChanged(false, startMs(StartLeaveMs));
+  });
+  m_startSignTurn.setInterval(110);
+  connect(&m_startSignTurn, &QTimer::timeout, this, [this] { ++m_startSignTurns; drawStartSign(); });
 
   m_audioOutputWarningTimer.setSingleShot(true);
   m_audioOutputWarningTimer.setInterval(1800);
@@ -362,6 +400,8 @@ bool PlayerComponent::recoverWindowsRifeError(const mpv_event_end_file& event)
   snapshot.command=command;
   const auto entryId=m_windowsCurrentEntryId;
   m_windowsRifeReloaded=true;
+  // A start that is still black stays so until the picture of the second try: this one's is gone.
+  m_pictureOut=false;
   if(m_windowsRifePlayback)m_windowsRifePlayback->endItem(); // asynchronous owned-filter cleanup
   m_rifeStartup.cancel();publishInterpolationPause();
   const auto generation=++m_windowsPlaybackGeneration;
@@ -373,6 +413,8 @@ bool PlayerComponent::recoverWindowsRifeError(const mpv_event_end_file& event)
       m_windowsReplacementTargetEntryId=-1;
       m_replacementPending=false;m_inPlayback=false;m_windowVisible=false;
       m_playbackError=QStringLiteral("补帧滤镜失败，恢复原帧播放失败");
+      // Its END_FILE has gone by.
+      m_startSign->end();m_startCurtain->setSeen(false);
       emit windowVisible(false);updatePlaybackState();
     };
     const auto playlist=m_mpv->getProperty("playlist").toList();
@@ -540,10 +582,14 @@ void PlayerComponent::initializeMpv()
   mpv_observe_property(m_mpv->mpv(), 0, "playback-time", MPV_FORMAT_DOUBLE);
   mpv_observe_property(m_mpv->mpv(), 0, "vo-configured", MPV_FORMAT_FLAG);
   mpv_observe_property(m_mpv->mpv(), 0, "duration", MPV_FORMAT_DOUBLE);
+  // For FilmEnd.
+  mpv_observe_property(m_mpv->mpv(), 0, "stream-pos", MPV_FORMAT_INT64);
+  mpv_observe_property(m_mpv->mpv(), 0, "file-size", MPV_FORMAT_INT64);
   mpv_observe_property(m_mpv->mpv(), 0, "audio-device-list", MPV_FORMAT_NODE);
   mpv_observe_property(m_mpv->mpv(), 0, "current-ao", MPV_FORMAT_STRING);
   mpv_observe_property(m_mpv->mpv(), 0, "video-dec-params", MPV_FORMAT_NODE);
   mpv_observe_property(m_mpv->mpv(), 0, "demuxer-cache-state", MPV_FORMAT_NODE);
+  mpv_observe_property(m_mpv->mpv(), 0, "cache-speed", MPV_FORMAT_INT64);
   // Published by plugins/tigerest_pro.lua while professional mode is on.
   mpv_observe_property(m_mpv->mpv(), 0, "user-data/tigerest/pro/stats", MPV_FORMAT_NODE);
   mpv_observe_property(m_mpv->mpv(), 0, "user-data/tigerest/pro/options", MPV_FORMAT_NODE);
@@ -570,7 +616,10 @@ void PlayerComponent::initializeMpv()
   mpv_observe_property(m_mpv->mpv(), 0, "current-tracks/video/dolby-vision-profile", MPV_FORMAT_INT64);
   mpv_observe_property(m_mpv->mpv(), 0, "tone-mapping", MPV_FORMAT_STRING);
   mpv_observe_property(m_mpv->mpv(), 0, "osd-dimensions", MPV_FORMAT_NODE);
+  mpv_observe_property(m_mpv->mpv(), 0, "image-subs-hdr-peak", MPV_FORMAT_STRING);
 #ifdef Q_OS_MAC
+  mpv_observe_property(m_mpv->mpv(), 0, "vid", MPV_FORMAT_NODE);
+  mpv_observe_property(m_mpv->mpv(), 0, "current-tracks/video/albumart", MPV_FORMAT_FLAG);
   // Where the video is while a page of uosc is open, for the notice of reportDynamicRange().
   mpv_observe_property(m_mpv->mpv(), 0, "user-data/tigerest/stage/rect", MPV_FORMAT_NODE);
 #endif
@@ -600,6 +649,8 @@ void PlayerComponent::initializeMpv()
   mpv_observe_property(m_mpv->mpv(), 0, "video-sync", MPV_FORMAT_STRING);
 #ifdef Q_OS_WIN
   mpv_observe_property(m_mpv->mpv(), 0, "avsync", MPV_FORMAT_DOUBLE);
+  mpv_observe_property(m_mpv->mpv(), 0, "audio-pts", MPV_FORMAT_DOUBLE);
+  mpv_observe_property(m_mpv->mpv(), 0, "audio-delay", MPV_FORMAT_DOUBLE);
   mpv_observe_property(m_mpv->mpv(), 0, "display-fps", MPV_FORMAT_DOUBLE);
   mpv_observe_property(m_mpv->mpv(), 0, "speed", MPV_FORMAT_DOUBLE);
   mpv_observe_property(m_mpv->mpv(), 0, "mistimed-frame-count", MPV_FORMAT_INT64);
@@ -1113,6 +1164,21 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
 
   m_mediaFrameRate = metadata["frameRate"].toFloat(); // returns 0 on failure
   m_serverMediaInfo = metadata["media"].toMap();
+  QString mediaId = metadata["metadata"].toMap().value(QStringLiteral("Id")).toString();
+  if (mediaId.isEmpty())
+    mediaId = QUrl(url).adjusted(QUrl::RemoveQuery).toString();
+  // The same film in another quality, or as the server converts it: nothing begins anew.
+  const bool anotherStream = loadMode == QStringLiteral("replace") && m_inPlayback && m_pictureOut && m_voConfigured && mediaId == m_mediaId;
+  // One that comes after what plays is not the film yet: its own go with its entry (START_FILE).
+  const bool next = loadMode == QStringLiteral("replace") || !m_inPlayback;
+  if (next)
+    m_mediaId = mediaId;
+#ifdef Q_OS_WIN
+  const QSize mediaSize(metadata["videoWidth"].toInt(), metadata["videoHeight"].toInt());
+  if (next)
+    m_mediaSize = mediaSize;
+#endif
+  readSubtitleFiles(m_serverMediaInfo.value(QStringLiteral("subtitleFiles")).toList());
 #ifdef Q_OS_WIN
   // Dolby Vision without an HDR10 base layer is still HDR once libplacebo applies it.
   const QString dynamicRange = metadata["dynamicRange"].toString();
@@ -1210,6 +1276,7 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
   setIdentityProperty(QStringLiteral("user-data/tigerest/local-playback"), localPlayback);
   setIdentityProperty(QStringLiteral("user-data/tigerest/intro-skip"), m_introSkip);
   setIdentityProperty(QStringLiteral("user-data/tigerest/seek-picture"), m_seekPicture);
+  setIdentityProperty(QStringLiteral("user-data/tigerest/subtitle-files"), m_subtitleFiles);
   bool identityReady = true;
   identityReady = setIdentityProperty(identityRoot + QStringLiteral("item-id"),
                                       playbackIdentity.itemId) && identityReady;
@@ -1230,9 +1297,23 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
 
   command << fileOptions;
 
+  m_localPlayback = localPlayback;
+  m_songPlays = metadata["type"] == "music" || metadata["background"].toBool();
+  // The song of a page may come after the viewer has asked for a film there.
+  if (!m_songPlays)
+    m_filmAsked = false;
+  if (!m_songPlays && next)
+  {
+    m_startSignLoaded = false;
+    beginStart(!anotherStream, localPlayback ? StartSign::Stage::LocalFile : StartSign::Stage::Server);
+    // Before the file: the first picture has to find it there.
+    closeCurtain();
+  }
+
   const QVariant commandResult = m_mpv->command(command);
   if (commandResult.metaType() == QMetaType::fromType<ErrorReturn>())
   {
+    m_startSign->end();
     const ErrorReturn error = commandResult.value<ErrorReturn>();
     qWarning() << "Unable to load media with mode" << loadMode
                << ":" << m_mpv->getError(error.error);
@@ -1243,6 +1324,7 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
   m_playbackError.clear();
   m_networkError.clear();
   m_loadedUrl = QUrl(url);
+  m_filmEnd.expect(m_loadedUrl, !m_songPlays && !metadata["background"].toBool());
 #ifdef Q_OS_MAC
   m_nativeFilmComing = metadata["type"] != "music";   // a theme song has no window
 #endif
@@ -1262,7 +1344,7 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
   }
   if(loaded.contains("playlist_entry_id"))
     m_windowsRecoveryLoads.insert(loaded["playlist_entry_id"].toLongLong(),
-        WindowsRecoveryLoad{command,m_mpv->getProperty("http-header-fields").toList(),selectedAudio,selectedSubtitle});
+        WindowsRecoveryLoad{command,m_mpv->getProperty("http-header-fields").toList(),selectedAudio,selectedSubtitle,{},{},false,mediaSize,mediaId});
   if(loadMode==QStringLiteral("append-play")&&m_inPlayback&&!m_windowsCurrentLoad.command.isEmpty()) {
     m_currentAudioStream=m_windowsCurrentLoad.audioStream;m_currentSubtitleStream=m_windowsCurrentLoad.subtitleStream;
     m_mpv->setProperty("http-header-fields",m_windowsCurrentLoad.httpHeaders);
@@ -1714,7 +1796,12 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
     const QString key = m_proRequests.take(event->reply_userdata);
 #ifdef Q_OS_WIN
     if (event->error < 0 && key == QStringLiteral("vfg"))
-      m_proVfgMode = -1;
+    {
+      vfgFailed(QString::fromUtf8(mpv_error_string(event->error)));
+      return;
+    }
+    if (m_vfgStart == VfgStart::Sent && key == QStringLiteral("vfg"))
+      m_vfgStart = VfgStart::Taken;
 #endif
     if (event->error < 0 && !key.isEmpty())
       emit proSetFailed(key, QString::fromUtf8(mpv_error_string(event->error)));
@@ -1747,6 +1834,12 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         completeStreamAdd(event->reply_userdata, event->error);
       else if (event->reply_userdata == KeyframeSeekReply)
         m_keyframeSeek = event->error >= 0 ? KeyframeSeek::Sent : KeyframeSeek::None;
+      else if ((event->reply_userdata & ~uint64_t(0xffffff)) == CurtainReply)
+      {
+        m_curtainPictures.remove(event->reply_userdata);
+        if (event->error < 0)
+          qWarning() << "The black of the start was not drawn:" << mpv_error_string(event->error);
+      }
       break;
 #if defined(Q_OS_MAC) || defined(Q_OS_WIN)
     case MPV_EVENT_SET_PROPERTY_REPLY:
@@ -1804,6 +1897,19 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
     case MPV_EVENT_START_FILE:
     {
       m_stateUntold = true;
+      m_pictureOut = false;
+      m_startGuard.stop();
+      // A film that was replaced before it had begun is still told of here.
+      m_startSignLoaded = m_startSign->loading();
+#ifdef Q_OS_WIN
+      if (m_windowsReplacementTargetEntryId >= 0 &&
+          static_cast<mpv_event_start_file*>(event->data)->playlist_entry_id != m_windowsReplacementTargetEntryId)
+        m_startSignLoaded = false;
+#endif
+      if (m_startSignLoaded)
+        m_startSign->forgetSpeed();
+      m_startNotices.clear();
+      m_startNoticeKept.clear();
       m_keyframeSeek = KeyframeSeek::None;
 #ifdef Q_OS_MAC
       m_keyframeLandingPending = false;
@@ -1817,9 +1923,15 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       {
         m_proVfgMode = -1;
         m_mpv->commandAsync(QStringList{QStringLiteral("vf"), QStringLiteral("remove"), QStringLiteral("@tigerest-vfg")});
+        publishVfg();
       }
       // The next item starts it again where the setting asks for it.
       m_vfgStartPending = vfgSettingMode() >= 0;
+      m_vfgStart = VfgStart::None;
+      m_pictureUnchecked = true;
+      m_largePicture = false;
+      m_vfgLag.reset();
+      m_vfgGaveUpAt = -1;
       // RTX video is sized for one item's picture: it comes back once the next
       // one's video parameters are known, with the saved choices.
       readRtxSettings(true);
@@ -1845,6 +1957,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       if(!m_windowsCurrentLoad.command.isEmpty()) {
         m_currentAudioStream=m_windowsCurrentLoad.audioStream;m_currentSubtitleStream=m_windowsCurrentLoad.subtitleStream;
         m_mpv->setProperty("http-header-fields",m_windowsCurrentLoad.httpHeaders);
+        m_mediaSize=m_windowsCurrentLoad.mediaSize;m_mediaId=m_windowsCurrentLoad.mediaId;
       }
       m_windowsRifeReloaded=m_windowsCurrentLoad.recovery;
       if(m_windowsCurrentEntryId==m_windowsReplacementTargetEntryId)m_windowsReplacementTargetEntryId=-1;
@@ -1868,12 +1981,14 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       m_playbackCanceled = false;
       m_playbackError.clear();
       m_networkError.clear();
+      m_filmEnd.begin();
       m_lastPositionUpdate = 0.0;
       m_audioOutputWarningShown = false;
       // A file mpv switches to by itself (a uosc directory entry, a dropped
       // file) follows an END_FILE that hid the window, and a VO kept across
       // the switch reports no vo-configured change to show it again.
       m_windowVisible = m_voConfigured;
+      m_startCurtain->setSeen(m_windowVisible);
       // An in-scene Render API target must be visible before VO reconfigure
       // can finish; native windows can wait for the actual VO readiness.
       emit windowVisible(!m_nativeVideoOutput || m_windowVisible);
@@ -1884,6 +1999,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       m_nativeVideoReady = false;
 #ifdef Q_OS_WIN
       m_vfgStartPending = false;
+      m_vfgStart = VfgStart::None;
 #endif
       // A seek cut short by the end of the item never restarts.
       setSeeking(false);
@@ -1893,6 +2009,10 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         add.stale = true;
 #ifdef Q_OS_WIN
       if(recoverWindowsRifeError(*static_cast<mpv_event_end_file*>(event->data)))break;
+#endif
+      // Ending the wait for interpolation must not look like its first picture.
+      const bool hadPicture = std::exchange(m_pictureOut, m_pictureOut && m_replacementPending);
+#ifdef Q_OS_WIN
       if(m_windowsRifePlayback)m_windowsRifePlayback->endItem();
       m_rifeStartup.cancel();publishInterpolationPause();
       m_rifeResumePrime.cancel();
@@ -1923,6 +2043,29 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       m_nativeFilmRanOut = endFile->reason != MPV_END_FILE_REASON_STOP;
 #endif
       m_inPlayback = false;
+      m_startNotices.clear();
+      const QString cutShort = endFile->reason == MPV_END_FILE_REASON_EOF ? m_filmEnd.notice() : QString();
+      // The next one often follows at once, and the page would flash up between the two.
+      m_startDark = hadPicture && !m_songPlays && cutShort.isEmpty();
+      if (m_startDark && endFile->reason == MPV_END_FILE_REASON_EOF)
+      {
+        emit startBlackChanged(true, 0);
+        m_startLinger.start();
+      }
+      m_startGuard.stop();
+      // The next film may have been asked for while this one played, or while
+      // a song did: then it is being told already, and goes on. A question
+      // that has had no answer for long is about nothing that comes now.
+      const bool asked = std::exchange(m_filmAsked, false) && m_filmAskedSince.elapsed() < StartSign::AskedLimitMs;
+      if (m_startSign->stage() != StartSign::Stage::Asked)
+      {
+        m_startSign->end();
+        if (asked)
+          expectPlayback(true, m_filmFollows);
+      }
+      m_startDark = m_startDark && m_startSign->running();
+      m_startCurtain->drop();
+      m_startCurtain->setSeen(false);
       m_endFileUnreported = true;
       m_audioOutputWarningTimer.stop();
       m_audioOutputWarningShown = false;
@@ -1956,6 +2099,16 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
           break;
         }
         case MPV_END_FILE_REASON_EOF:
+          // Not the end of the film: nothing follows, neither the page's next episode nor
+          // the next file of a list that mpv has itself, and a room stays where it is.
+          if (!cutShort.isEmpty())
+          {
+            qWarning().noquote() << m_filmEnd.report();
+            m_playbackCanceled = true;
+            m_mpv->commandAsync(QStringList{QStringLiteral("stop")});
+            emit endedEarly(cutShort);
+          }
+          break;
         case MPV_END_FILE_REASON_REDIRECT:
           break;
       }
@@ -2040,7 +2193,12 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
 #ifdef Q_OS_WIN
           if (source)
             updateRtx();
+          const bool made = m_rtxFilter.contains(QLatin1String("nvidia-true-hdr=yes"));
+#else
+          const bool made = false;
 #endif
+          if (source)
+            m_startCurtain->setComing(made ? QStringLiteral("pq") : m_rangeSource.value(QStringLiteral("gamma")).toString());
         }
 #ifdef Q_OS_WIN
         else if (strcmp(prop->name, "vf") == 0)
@@ -2062,10 +2220,34 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
           }
 #endif
         }
+        else if (strcmp(prop->name, "video-out-params") == 0)
+        {
+          const QString gamma = prop->format == MPV_FORMAT_NODE
+            ? mpv::qt::node_to_variant(static_cast<mpv_node*>(prop->data)).toMap().value("gamma").toString() : QString();
+#ifdef Q_OS_MACOS
+          double white = 150; // macOS shows PQ of so many nits as bright as the white of the pages (measured on a MacBook's own screen)
+#else
+          double white = 203;
+#endif
+#ifdef Q_OS_WIN
+          if (gamma == QLatin1String("pq") && gamma != m_startTransfer && m_window)
+            m_startWhite = WindowsHdr::forWindow(m_window->winId()).sdrWhite;
+          if (m_startWhite > 0)
+            white = m_startWhite;
+#endif
+          m_startTransfer = gamma;
+          m_startCurtain->setTransfer(gamma, white);
+        }
+        else if (strcmp(prop->name, "image-subs-hdr-peak") == 0)
+        {
+          if (prop->format == MPV_FORMAT_STRING)
+            m_startCurtain->setImagePeak(QString::fromUtf8(*static_cast<char**>(prop->data)));
+        }
         else if (strcmp(prop->name, "osd-dimensions") == 0 && prop->format == MPV_FORMAT_NODE)
         {
           const QVariantMap size = mpv::qt::node_to_variant(static_cast<mpv_node*>(prop->data)).toMap();
           m_osdWidth = size.value("w").toInt(); m_osdHeight = size.value("h").toInt();
+          placeCurtain();
         }
         else if (strcmp(prop->name, "user-data/tigerest/stage/rect") == 0 && prop->format == MPV_FORMAT_NODE)
         {
@@ -2083,8 +2265,8 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
             "cscale","dscale","tscale","interpolation","deband",
             "scripts","load-scripts","video-out-params","aid","sid",
             "audio-params","audio-device","audio-device-list","current-ao","gpu-api",
-            "vo","fullscreen","playback-time","duration","avsync","speed","display-fps","video-sync",
-            "mistimed-frame-count"};
+            "vo","fullscreen","playback-time","audio-pts","audio-delay","duration","avsync","speed","display-fps","video-sync",
+            "mistimed-frame-count","vid","current-tracks/video/albumart"};
         if(watched.contains(prop->name)) {
           QVariant value;
           switch(prop->format) {
@@ -2139,6 +2321,11 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       {
         m_playbackActive = !*static_cast<int*>(prop->data);
       }
+      else if (strcmp(prop->name, "cache-speed") == 0 && prop->format == MPV_FORMAT_INT64)
+      {
+        if (m_startSignLoaded && !m_localPlayback)
+          m_startSign->readSpeed(*static_cast<int64_t*>(prop->data));
+      }
       else if (strcmp(prop->name, "cache-buffering-state") == 0)
       {
         m_bufferingPercentage = prop->format == MPV_FORMAT_INT64 ? static_cast<int>(*static_cast<int64_t*>(prop->data)) : 100;
@@ -2146,10 +2333,14 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       else if (strcmp(prop->name, "playback-time") == 0 && prop->format == MPV_FORMAT_DOUBLE)
       {
         double pos = *static_cast<double*>(prop->data);
+        m_filmEnd.setPlace(pos);
         if (fabs(pos - m_lastPositionUpdate) > 0.015)
         {
           quint64 ms = static_cast<quint64>(qMax(pos * 1000.0, 0.0));
           emit positionUpdate(ms);
+          // The film goes on: whatever the player has not said, the black does not stay over it.
+          if (m_startSignLoaded && m_playbackActive && m_lastPositionUpdate > 0 && m_startSign->running() && !m_startGuard.isActive())
+            m_startGuard.start();
           m_lastPositionUpdate = pos;
         }
       }
@@ -2158,10 +2349,23 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         int state = prop->format == MPV_FORMAT_FLAG ? *static_cast<int*>(prop->data) : 0;
         m_voConfigured = state;
         m_windowVisible = state;
+        m_startCurtain->setSeen(m_inPlayback && m_windowVisible);
         emit windowVisible(m_inPlayback && (!m_nativeVideoOutput || m_windowVisible));
+        // The two are told in either order.
+        if (m_pictureOut)
+          pictureOut();
+      }
+      else if (strcmp(prop->name, "stream-pos") == 0)
+      {
+        m_filmEnd.setRead(prop->format == MPV_FORMAT_INT64 ? *static_cast<int64_t*>(prop->data) : -1);
+      }
+      else if (strcmp(prop->name, "file-size") == 0)
+      {
+        m_filmEnd.setSize(prop->format == MPV_FORMAT_INT64 ? *static_cast<int64_t*>(prop->data) : 0);
       }
       else if (strcmp(prop->name, "duration") == 0)
       {
+        m_filmEnd.setLength(prop->format == MPV_FORMAT_DOUBLE ? *static_cast<double*>(prop->data) : 0);
         if (prop->format == MPV_FORMAT_DOUBLE)
           emit updateDuration(*static_cast<double*>(prop->data) * 1000.0);
       }
@@ -2272,6 +2476,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
     case MPV_EVENT_LOG_MESSAGE:
     {
       auto *msg = static_cast<mpv_event_log_message*>(event->data);
+      m_filmEnd.hear(msg->prefix, msg->text);
       if (msg->log_level <= MPV_LOG_LEVEL_ERROR)
         if (const QString cause = ConnectionCheck::cause(msg->prefix, msg->text); !cause.isEmpty())
           m_networkError = cause;
@@ -2285,6 +2490,17 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         QTimer::singleShot(0,this,[this,generation]{
           if(generation==m_windowsPlaybackGeneration&&m_inPlayback&&m_rife&&m_rife->ownsFilter())
             m_rife->bypassCurrentItem("filter-error");
+        });
+      }
+      // The same of frame generation, which mpv took in before its script had run once.
+      if (m_proVfgMode >= 0 && !(m_rife && m_rife->ownsFilter()) && msg->log_level <= MPV_LOG_LEVEL_ERROR &&
+          (strncmp(msg->text, "Disabling filter vapoursynth", 28) == 0 || strncmp(msg->text, "Disabling filter tigerest-vfg", 29) == 0 ||
+           (strcmp(msg->prefix, "vapoursynth") == 0 && strncmp(msg->text, "Filter error at frame ", 22) == 0)))
+      {
+        const auto generation = m_windowsPlaybackGeneration;
+        QTimer::singleShot(0, this, [this, generation] {
+          if (generation == m_windowsPlaybackGeneration && m_inPlayback)
+            vfgFailed(QStringLiteral("滤镜没能运行，详情见客户端日志"));
         });
       }
 #endif
@@ -2351,6 +2567,25 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         applyQualityProfile(QString::fromUtf8(msg->args[1]), true);
         break;
       }
+#ifdef Q_OS_WIN
+      if (msg->num_args == 2 && strcmp(msg->args[0], "tigerest-vfg") == 0)
+      {
+        // Chosen in the player's menu, for this film: -1, or a mode of proSetVfg.
+        bool ok = false;
+        const int mode = QString::fromUtf8(msg->args[1]).toInt(&ok);
+        if (!ok || mode < -1 || mode > 2)
+          break;
+        const QVariantMap result = proSetVfg(mode, vfgSettingFactor());
+        const QString name = QStringLiteral("NVIDIA 帧生成");
+        const QString text = !result.value(QStringLiteral("ok")).toBool()
+            ? name + QStringLiteral("没有打开：") + result.value(QStringLiteral("error")).toString()
+            : mode < 0 ? name + QStringLiteral("已关闭")
+            : name + QStringLiteral("已打开（%1 倍）").arg(m_proVfgEffectiveFactor) +
+              (m_largePicture ? QStringLiteral("\n4K 的开销极高，画面跟不上声音时会自动关闭") : QString());
+        m_mpv->commandAsync(QStringList{QStringLiteral("show-text"), text, QStringLiteral("5000")});
+        break;
+      }
+#endif
       if (msg->num_args >= 2 && strcmp(msg->args[0], "tigerest-window-scale") == 0)
       {
         bool ok = false;
@@ -2393,6 +2628,21 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       {
         if (m_seekPreviews)
           m_seekPreviews->request(QByteArray(msg->args[1]));
+        break;
+      }
+      if (msg->num_args == 2 && strcmp(msg->args[0], "tigerest-subtitle-file") == 0)
+      {
+        bool valid = false;
+        const int index = QString::fromUtf8(msg->args[1]).toInt(&valid);
+        // A menu can outlive the item it was made for.
+        for (const QVariant& file : std::as_const(m_subtitleFiles))
+        {
+          if (!valid || file.toMap().value(QStringLiteral("index")).toInt() != index)
+            continue;
+          m_subtitleAsked = true;
+          emit subtitleStreamRequested(index);
+          break;
+        }
         break;
       }
       if (msg->num_args == 2 && strcmp(msg->args[0], "tigerest-playlist-item") == 0)
@@ -2451,6 +2701,8 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         // Calling this lambda will instruct mpv to continue loading the file.
         auto resume = [=] {
           qInfo() << "resuming loading";
+          if (m_startSign->stage() == StartSign::Stage::Display)
+            startStage(m_localPlayback ? StartSign::Stage::LocalFile : StartSign::Stage::Server);
           m_mpv->commandAsync(QStringList() << "hook-ack" << resumeId);
         };
         const bool rangeSwitched = switchDisplayDynamicRange();
@@ -2464,6 +2716,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
           int pause = rateSwitched ? SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO, "refreshrate.delay").toInt() * 1000
                                    : HdrSwitchDelayMs;
           qInfo() << "waiting" << pause << "msec after display mode switch before loading";
+          startStage(StartSign::Stage::Display);
           QTimer::singleShot(pause, resume);
         }
         else
@@ -2495,6 +2748,8 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
         // Calling this lambda will instruct mpv to continue loading the file.
         auto resume = [=] {
           qInfo() << "resuming loading";
+          if (m_startSign->stage() == StartSign::Stage::Display)
+            startStage(m_localPlayback ? StartSign::Stage::LocalFile : StartSign::Stage::Server);
           mpv_hook_continue(m_mpv->mpv(), id);
         };
         const bool rangeSwitched = switchDisplayDynamicRange();
@@ -2508,6 +2763,7 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
           int pause = rateSwitched ? SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO, "refreshrate.delay").toInt() * 1000
                                    : HdrSwitchDelayMs;
           qInfo() << "waiting" << pause << "msec after display mode switch before loading";
+          startStage(StartSign::Stage::Display);
           QTimer::singleShot(pause, resume);
         }
         else
@@ -2530,6 +2786,27 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       m_nativeVideoReady = m_inPlayback && !m_nativeVoTeardownPending;
 #else
       m_nativeVideoReady = m_inPlayback;
+#endif
+#ifdef Q_OS_WIN
+      // Sound without a picture has nothing to wait for.
+      if (m_rifeStartup.waiting() && playsNoPicture())
+      {
+        m_vfgStart = VfgStart::None;
+        finishInterpolationStartup();
+      }
+      if (m_vfgStart != VfgStart::None)
+      {
+        // mpv shows the picture it stands at once more when it takes a filter in.
+        if (m_vfgStart == VfgStart::Taken)
+          m_vfgStart = VfgStart::Awaited;
+        checkPictureSize();
+        startConfiguredVfg();
+        releaseVfgStart();
+      }
+#endif
+      pictureOut();
+#if !defined(Q_OS_MAC) && !defined(Q_OS_WIN)
+      tellStartNotices();   // elsewhere pollInterpolation() does, with what it finds of the picture
 #endif
 #ifdef Q_OS_WIN
       releaseInterpolationResumePrime();
@@ -2579,9 +2856,12 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       break;
 #endif
     case MPV_EVENT_SEEK:
+      m_filmEnd.jump();
 #if defined(Q_OS_MAC) || defined(Q_OS_WIN)
       m_nativeVideoReady = false;
 #ifdef Q_OS_WIN
+      // Its positions before and after a seek say nothing of the picture's speed, and a quick one is over before the timer looks.
+      m_vfgLag.reset();
       if(m_windowsRifePlayback)m_windowsRifePlayback->onSeek();
 #else
       if(m_rife)m_rife->onSeek();
@@ -2645,7 +2925,9 @@ void PlayerComponent::updateInterpolationPreparationOverlay()
 {
   if(!m_rifeAccess)return;
   const auto elapsed=m_rifeStartup.elapsed(m_rifeClock.elapsed());
-  const bool visible=m_inPlayback&&m_rifeStartup.waiting()&&elapsed>=350;
+  // The start of a film tells it on its black (showStartSign).
+  const bool visible=m_inPlayback&&m_rifeStartup.waiting()&&elapsed>=350&&m_vfgStart==VfgStart::None&&!(m_startBlack&&m_startSign->running());
+  if(m_startBlack&&m_startSign->running())showStartSign();
   if(!visible&&!m_windowsPreparationOverlayVisible)return;
   const bool compiling=m_windowsRifePlayback&&m_windowsRifePlayback->preparingEngine();
   m_rifeAccess->interface().commandAsync(rife::preparationOverlay(visible,compiling,m_rifeStartup.waitingToPlay(),elapsed));
@@ -2672,6 +2954,7 @@ void PlayerComponent::publishInterpolationPause()
 #ifdef Q_OS_WIN
   updateInterpolationPreparationOverlay();
 #endif
+  if(!waiting&&m_pictureOut)pictureOut();
 }
 void PlayerComponent::finishInterpolationStartup()
 {
@@ -2743,7 +3026,9 @@ void PlayerComponent::watchDisplaySync()
   // the video lagged 0.8 s and every later item played on the audio clock
   // (trial of 2026-11-17). Professional mode shows that as its own load.
   const bool watching=m_inPlayback&&m_nativeVideoReady&&!m_paused&&mode.startsWith(QLatin1String("display-"))&&
-      state!=rife::State::Preparing&&state!=rife::State::Active&&m_proVfgMode<0&&avsync.isValid()&&
+      state!=rife::State::Preparing&&state!=rife::State::Active&&m_proVfgMode<0&&
+      // Nor while the picture runs after the sound once that was switched off.
+      (m_vfgGaveUpAt<0||m_rifeClock.elapsed()-m_vfgGaveUpAt>10000)&&avsync.isValid()&&
       !m_rifeAccess->value("seeking").toBool()&&!m_rifeAccess->value("paused-for-cache").toBool();
   if(!watching){m_displaySyncDrift.reset();return;}
   if(!m_displaySyncDrift.update(m_rifeClock.elapsed(),avsync.toDouble(),
@@ -2771,17 +3056,111 @@ void PlayerComponent::updateInterpolationPresentation()
 void PlayerComponent::startConfiguredVfg()
 {
   // Waits for the first frame: the frame rate and the decoder are known then.
-  if(!m_vfgStartPending||m_shuttingDown||!m_mpv||!m_inPlayback||!m_nativeVideoReady)return;
+  if(!m_vfgStartPending||m_pictureUnchecked||m_shuttingDown||!m_mpv||!m_inPlayback||!m_nativeVideoReady)return;
   m_vfgStartPending=false;
   const int mode=vfgSettingMode();
-  if(mode<0||m_proVfgMode>=0||!(m_mpv->getProperty("container-fps").toDouble()>1))return;
+  if(mode<0||m_proVfgMode>=0||m_largePicture||!(m_mpv->getProperty("container-fps").toDouble()>1))return;
   const QVariantMap result=proSetVfg(mode,vfgSettingFactor());
-  if(result.value(QStringLiteral("ok")).toBool())return;
+  if(result.value(QStringLiteral("ok")).toBool()){
+    if(m_vfgStart==VfgStart::Awaited)m_vfgStart=VfgStart::Sent;
+    return;
+  }
   const QString reason=result.value(QStringLiteral("error")).toString();
   qInfo()<<"Frame generation not started for this item:"<<reason;
   // A frame rate already near the target is no fault; the rest needs a word.
   if(!reason.contains(QStringLiteral("目标帧率")))
     m_mpv->commandAsync(QStringList{QStringLiteral("show-text"),QStringLiteral("NVIDIA 帧生成没有启动：")+reason,QStringLiteral("6000")});
+}
+bool PlayerComponent::rifeTakesSize(int width,int height)const
+{
+  return !rife::largePicture(width,height)||SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO,"aiRife4k").toBool();
+}
+void PlayerComponent::checkPictureSize()
+{
+  if(!m_pictureUnchecked||m_shuttingDown||!m_mpv||!m_rifeAccess||!m_inPlayback||!m_nativeVideoReady)return;
+  const auto params=m_rifeAccess->value("video-params").toMap();
+  const int width=params.value("w").toInt(),height=params.value("h").toInt();
+  if(width<=0||height<=0)return;
+  m_pictureUnchecked=false;
+  m_largePicture=rife::largePicture(width,height);
+  // Whether the card can do it is asked of the driver, once and beside the window.
+  if(vfgFiles().complete()&&!m_vapoursynthRoot.isEmpty())
+    QThreadPool::globalInstance()->start([this,self=QPointer<PlayerComponent>(this)]{
+      rife::cudaComputeCapability();
+      QMetaObject::invokeMethod(qApp,[this,self]{
+        if(!self||m_shuttingDown)return;
+        m_vfgOffered=vfgUnavailable().isEmpty();
+        publishVfg();
+      });
+    });
+  if(!m_largePicture)return;
+  auto& settings=SettingsComponent::Get();
+  const bool generation=vfgSettingMode()>=0&&vfgUnavailable().isEmpty();
+  const bool rife=settings.value(SETTINGS_SECTION_VIDEO,"aiRife").toBool();
+  // Its size was not known before it was opened.
+  if(rife&&!rifeTakesSize(width,height)&&m_rife){
+    auto polling=m_rifeAccess->enterPolling();
+    m_rife->bypassCurrentItem("large-picture");
+  }
+  const bool interpolates=rife&&rifeTakesSize(width,height);
+  if(interpolates||(!generation&&!rife))return;
+  qInfo()<<"A 4K picture:"<<width<<"x"<<height<<"; interpolation is left to the viewer";
+  if(m_largePictureTold.contains(m_mediaId))return;
+  m_largePictureTold.insert(m_mediaId);
+  m_startNotices<<(generation?QStringLiteral("4K 视频不自动补帧。想试的话，点控制栏的设置，打开「NVIDIA 帧生成」")
+      :m_rangeDolbyVisionProfile>0?QStringLiteral("杜比视界视频保持原帧播放")
+      :QStringLiteral("4K 视频不自动补帧。想试的话，在「设置 → 视频」里打开「4K 视频也用 RIFE 补帧」"));
+}
+void PlayerComponent::watchFrameGeneration()
+{
+  if(m_proVfgMode<0||m_shuttingDown||!m_mpv||!m_rifeAccess||!m_inPlayback||!m_nativeVideoReady||m_paused||
+      m_rifeAccess->value("seeking").toBool()||m_rifeAccess->value("paused-for-cache").toBool()||
+      !m_rifeAccess->value("playback-time").isValid()){m_vfgLag.reset();return;}
+  const QVariant audio=m_rifeAccess->value("audio-pts"),speed=m_rifeAccess->value("speed");
+  // A delay of the sound sets the two apart by just that. Changed while it plays, it takes a moment to arrive in both.
+  const double delay=m_rifeAccess->value("audio-delay").toDouble();
+  if(delay!=m_vfgLagDelay){m_vfgLagDelay=delay;m_vfgLagFrom=m_rifeClock.elapsed()+3000;}
+  if(m_rifeClock.elapsed()<m_vfgLagFrom){m_vfgLag.reset();return;}
+  if(!m_vfgLag.update(m_rifeClock.elapsed(),m_rifeAccess->value("playback-time").toDouble(),
+                      audio.isValid()?audio.toDouble()+delay:std::numeric_limits<double>::quiet_NaN(),
+                      speed.isValid()?speed.toDouble():1.))return;
+  qWarning()<<"Frame generation does not keep up: the picture is"<<m_vfgLag.seconds()<<"s behind; mode"<<m_proVfgMode
+            <<"factor"<<m_proVfgEffectiveFactor<<"; switched off for this film";
+  m_vfgLag.reset();
+  proSetVfg(-1,0);
+  m_vfgGaveUpAt=m_rifeClock.elapsed();
+  m_mpv->commandAsync(QStringList{QStringLiteral("show-text"),QStringLiteral("显卡跟不上，已关闭补帧"),QStringLiteral("6000")});
+}
+// Frame generation goes into a film that stands at its first picture, as RIFE does (beginInterpolationItem): put into one
+// that runs, it stops the picture for half a second, and mpv drops pictures for two more to be with the sound again.
+void PlayerComponent::releaseVfgStart()
+{
+  if(m_vfgStart==VfgStart::None)return;
+  if(m_vfgStartPending||m_vfgStart!=VfgStart::Awaited){
+    if(!m_nativeVideoReady)return;
+    if(m_vfgStartSince<0)m_vfgStartSince=m_rifeClock.elapsed();
+    if(m_rifeClock.elapsed()-m_vfgStartSince<3000)return;
+    qWarning()<<"Frame generation did not answer within three seconds; the film begins";
+  }
+  m_vfgStart=VfgStart::None;
+  finishInterpolationStartup();
+}
+// mpv answers the wish for it at once; whether it runs shows only with the next picture.
+void PlayerComponent::vfgFailed(const QString& reason)
+{
+  if(m_proVfgMode<0)return;
+  qWarning().noquote()<<"Frame generation failed:"<<reason;
+  proSetVfg(-1,0);
+  if(m_vfgStart!=VfgStart::None){m_vfgStart=VfgStart::Awaited;releaseVfgStart();}
+  emit proSetFailed(QStringLiteral("vfg"),reason);
+  if(!m_proMode)
+    m_mpv->commandAsync(QStringList{QStringLiteral("show-text"),
+        QStringLiteral("NVIDIA 帧生成没能启动，这个视频按原来的帧率播放"),QStringLiteral("6000")});
+}
+void PlayerComponent::publishVfg()
+{
+  if(m_mpv)m_mpv->setPropertyAsync("user-data/tigerest/vfg",QVariantMap{{QStringLiteral("available"),m_vfgOffered},
+      {QStringLiteral("mode"),m_proVfgMode},{QStringLiteral("factor"),m_proVfgMode>=0?m_proVfgEffectiveFactor:0.}});
 }
 void PlayerComponent::releaseInterpolationResumePrime()
 {
@@ -2791,6 +3170,15 @@ void PlayerComponent::releaseInterpolationResumePrime()
 }
 #endif
 #if defined(Q_OS_MAC) || defined(Q_OS_WIN)
+// mpv gives "no" back as a boolean, not as the word it was set with.
+static bool noTrack(const QVariant& track)
+{
+  return track.typeId()==QMetaType::Bool?!track.toBool():track.toString()=="no";
+}
+bool PlayerComponent::playsNoPicture() const
+{
+  return noTrack(m_mpv->getProperty("vid"));
+}
 void PlayerComponent::beginInterpolationItem()
 {
   if(!m_rife)return;
@@ -2822,8 +3210,10 @@ void PlayerComponent::beginInterpolationItem()
   m_windowsRifeRuntime->select(SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO,"aiRifeModel").toString(),
       SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO,"aiRifeTarget").toInt());
   // Frame generation takes the item where its setting is on and it can run.
-  const bool generation=vfgSettingMode()>=0&&vfgUnavailable().isEmpty();
-  if(m_windowsRifePlayback)m_windowsRifePlayback->beginItem(enabled&&!generation,false,
+  // Neither of them starts by itself on a 4K picture; RIFE has a setting for it.
+  const bool generation=!rife::largePicture(m_mediaSize.width(),m_mediaSize.height())&&vfgSettingMode()>=0&&vfgUnavailable().isEmpty();
+  const bool fits=rifeTakesSize(m_mediaSize.width(),m_mediaSize.height());
+  if(m_windowsRifePlayback)m_windowsRifePlayback->beginItem(enabled&&!generation&&fits,false,
       m_mpv->getProperty("speed").toDouble());
   // A window restored as fullscreen at startup emits no switch.
   m_rife->setFullScreen(WindowManager::Get().isFullScreen());
@@ -2835,9 +3225,14 @@ void PlayerComponent::beginInterpolationItem()
       SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO,"nativeInterpolationTarget").toString());
   m_rife->beginItem(enabled&&!native,false);
 #endif
-  const bool prepare=m_rife->state()==rife::State::Preparing&&
-      m_mpv->getProperty("vid").toString()!="no";
+  bool prepare=m_rife->state()==rife::State::Preparing;
 #ifdef Q_OS_WIN
+  prepare=prepare||(generation&&m_vfgStartPending);
+#endif
+  prepare=prepare&&!playsNoPicture();
+#ifdef Q_OS_WIN
+  m_vfgStart=prepare&&generation?VfgStart::Awaited:VfgStart::None;
+  m_vfgStartSince=-1;
   m_rifeResumePrime.cancel();
 #endif
   m_rifeStartup.begin(prepare,m_mpv->getProperty("pause").toBool(),m_rifeClock.elapsed());
@@ -2861,8 +3256,12 @@ void PlayerComponent::pollInterpolation()
   m_rifeStartup.setEnginePreparing(m_windowsRifePlayback&&m_windowsRifePlayback->preparingEngine(),m_rifeClock.elapsed());
   updateInterpolationPreparationOverlay();
   watchDisplaySync();
+  checkPictureSize();
   if(m_vfgStartPending)startConfiguredVfg();
+  releaseVfgStart();
+  watchFrameGeneration();
 #endif
+  if(m_nativeVideoReady)tellStartNotices();
   // This path must stay asynchronous even while Cocoa creates the VO. An
   // audio-only/failed load must never be left paused waiting for video metrics.
   if(m_mpv&&!m_rifeResumeRequest&&m_rifeStartup.expired(m_rifeClock.elapsed())) {
@@ -2878,6 +3277,11 @@ void PlayerComponent::pollInterpolation()
   // Render API also reports provisional color metadata during a replacement;
   // wait for its first ready frame before fixing this item's source identity.
   if(!m_rife||!m_mpv||!m_rifeAccess||!m_inPlayback||!m_nativeVideoReady)return;
+#ifdef Q_OS_MAC
+  // Sound without a picture has nothing to wait for, and the cover of a song stands still.
+  if(m_rifeStartup.waiting()&&(noTrack(m_rifeAccess->value("vid"))||m_rifeAccess->value("current-tracks/video/albumart").toBool()))
+    finishInterpolationStartup();
+#endif
   // Property-change events are delivered by libmpv without waiting for its
   // core. The timer must never use mpv_get_property or mpv_command while
   // macvk can be waiting for this same Cocoa main thread to remove its VO.
@@ -2918,7 +3322,11 @@ void PlayerComponent::pollInterpolation()
 #ifdef Q_OS_WIN
   m_rifeStartup.setEnginePreparing(m_windowsRifePlayback&&m_windowsRifePlayback->preparingEngine(),m_rifeClock.elapsed());
 #endif
-  if(m_rifeStartup.waiting()&&m_rife->state()!=rife::State::Preparing) {
+  if(m_rifeStartup.waiting()&&m_rife->state()!=rife::State::Preparing
+#ifdef Q_OS_WIN
+      &&m_vfgStart==VfgStart::None
+#endif
+      ) {
     finishInterpolationStartup();
   }
 }
@@ -3142,10 +3550,217 @@ void PlayerComponent::notifyStreamingBitrateResult(qint64 bitrate, bool success,
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+void PlayerComponent::expectPlayback(bool coming, bool follows)
+{
+  m_filmFollows = coming && follows;
+  // While a film plays, its end is not in sight yet. The theme song of a page
+  // covers nothing.
+  m_filmAsked = coming && m_inPlayback;
+  m_filmAskedSince.start();
+  if (coming && (!m_inPlayback || m_songPlays) && !m_startSign->running())
+  {
+    m_startSignLoaded = false;
+    beginStart(true, StartSign::Stage::Asked);
+  }
+  else if (!coming && m_startSign->stage() == StartSign::Stage::Asked)
+    m_startSign->end();
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+bool PlayerComponent::leaveStart()
+{
+  if (!m_startSign->running())
+    return false;
+  qInfo() << "The viewer left before the first picture";
+  if (m_startSign->loading())
+    stop();
+  else
+  {
+    m_startSign->end();
+    emit startLeft(false);
+  }
+  return true;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+void PlayerComponent::setStartLook(double unit, bool still, bool calm)
+{
+  m_startStill = still;
+  m_startCalm = calm;
+  m_startUnit = unit > 0 ? unit : 1;
+  placeCurtain();
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+bool PlayerComponent::startStill() const
+{
+  return m_startStill || StartCurtain::systemKeepsStill() ||
+      SettingsComponent::Get().value(QStringLiteral("appearance"), QStringLiteral("motion")).toString() == QLatin1String("off");
+}
+
+int PlayerComponent::startMs(int ms) const
+{
+  return startStill() ? qMin(ms, StartStillMs) : ms;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+void PlayerComponent::beginStart(bool black, StartSign::Stage stage)
+{
+  m_startDark = m_startDark || m_startLinger.isActive();
+  m_startLinger.stop();
+  m_startGuard.stop();
+  const bool began = !m_startSign->running();
+  if (black && (began || !m_startBlack))
+  {
+    m_startBlack = true;
+    m_startBlackSince.start();
+    if (m_startSignTurn.isActive() && m_mpv)
+      m_mpv->commandAsync(StartSign::overlay({}, 0));
+    m_startSignTurn.stop();
+    emit startBlackChanged(true, startMs(StartCloseMs));
+  }
+  else if (began)
+    m_startBlack = false;
+  m_startSign->enter(stage, std::exchange(m_filmFollows, false));
+}
+
+void PlayerComponent::startStage(StartSign::Stage stage)
+{
+  if (m_startSignLoaded && m_startSign->loading())
+    m_startSign->enter(stage);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// The page darkens from the click on; mpv's window goes on from there.
+void PlayerComponent::closeCurtain()
+{
+  if (!m_startBlack || !m_nativeVideoOutput)
+    return;
+  placeCurtain();
+  m_startCurtain->close(startMs(StartCloseMs), int(m_startBlackSince.elapsed()) + (m_startDark ? StartCloseMs : 0));
+  m_startDark = false;
+  showStartSign();
+}
+
+void PlayerComponent::placeCurtain()
+{
+  QSize size(m_osdWidth, m_osdHeight);
+#ifndef Q_OS_MAC
+  // mpv has no window yet; it will have the size of its place among the pages. On the Mac it is one of its own.
+  if (const auto* video = size.isEmpty() && m_window ? m_window->findChild<QQuickItem*>(QStringLiteral("video")) : nullptr)
+    size = (QSizeF(video->width(), video->height()) * m_window->effectiveDevicePixelRatio()).toSize();
+#endif
+  m_startCurtain->setMovement(startStill() ? 0 : m_startCalm ? 0.5 : 1);
+  m_startCurtain->setPlace(size, m_startUnit);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+void PlayerComponent::pictureOut()
+{
+  m_pictureOut = m_inPlayback;
+  if (!m_pictureOut || !m_startSignLoaded || !m_startSign->running())
+    return;
+#if defined(Q_OS_MAC) || defined(Q_OS_WIN)
+  // It stands still until interpolation is ready.
+  if (m_rifeStartup.waiting())
+    return showStartSign();
+#endif
+  if (m_nativeVideoOutput && !m_windowVisible)
+  {
+    // Its window comes next; a film without a picture has none.
+    m_startGuard.start();
+    return;
+  }
+  m_startSign->end();
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// The start is over: the film is there, or the pages come back.
+void PlayerComponent::endStart()
+{
+  m_startGuard.stop();
+  m_startDark = false;
+  if (!std::exchange(m_startBlack, false))
+    return;
+  const bool film = m_pictureOut && m_inPlayback;
+  if (film)
+    m_startCurtain->open(startMs(StartOpenMs));
+  else
+    m_startCurtain->drop();
+  qInfo() << "The black of the start ends after" << m_startBlackSince.elapsed() << "ms," << (film ? "the film is there" : "without a film");
+  emit startBlackChanged(false, startMs(film ? StartOpenMs : StartLeaveMs));
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+void PlayerComponent::showStartSign()
+{
+  StartWords words = m_startSign->words();
+#if defined(Q_OS_MAC) || defined(Q_OS_WIN)
+  // The file is there and stands at its first picture.
+  if (m_startBlack && !words.title.isEmpty() && m_startSignLoaded && m_pictureOut && m_rifeStartup.waiting())
+  {
+    words.detail = WaitWords::engine();
+    words.progress.clear();
+#ifdef Q_OS_WIN
+    if (m_vfgStart == VfgStart::None)
+    {
+      const auto preparation = rife::preparationWords(m_windowsRifePlayback && m_windowsRifePlayback->preparingEngine(),
+                                                      m_rifeStartup.elapsed(m_rifeClock.elapsed()));
+      words.detail = preparation.title;
+      words.progress = preparation.progress;
+    }
+#endif
+    if (!m_rifeStartup.waitingToPlay())
+      words.progress += (words.progress.isEmpty() ? QString() : QStringLiteral(" · ")) + QStringLiteral("准备完成后保持暂停");
+  }
+#endif
+  if (m_startBlack || words.title.isEmpty())
+  {
+    m_startCurtain->setSign(words);
+    if (words != m_startWords)
+    {
+      m_startWords = words;
+      emit startSignChanged(words.title.isEmpty() ? QVariantMap()
+                                                  : QVariantMap{{"title", words.title}, {"progress", words.progress}, {"detail", words.detail},
+                                                                {"leave", WaitWords::leavePage()}, {"opening", words.opening}, {"since", words.since}});
+    }
+  }
+  if (!m_startBlack && !words.title.isEmpty())
+    m_startSignTurn.start();
+  drawStartSign();
+}
+
+void PlayerComponent::drawStartSign()
+{
+  if (!m_startSignTurn.isActive() || !m_mpv)
+    return;
+  bool shown = !m_startSign->words().title.isEmpty();
+  if (!shown)
+    m_startSignTurn.stop();
+#if defined(Q_OS_MAC) || defined(Q_OS_WIN)
+  // That one covers the whole picture and says what it waits for.
+  shown = shown && !m_rifeStartup.waiting();
+#endif
+  StartWords said = shown ? m_startSign->words() : StartWords();
+  // The card has no room for more, and the page has a word of its own when this takes long.
+  if (!said.detail.isEmpty())
+    said.detail = StartSign::waitingFor(m_startSign->stage());
+  m_mpv->commandAsync(StartSign::overlay(said, m_startSignTurns));
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
 void PlayerComponent::stop()
 {
 #ifdef Q_OS_WIN
   if (m_shuttingDown) return;
+#endif
+  // The page may stop one film because it has asked for another.
+  if (m_startSign->loading())
+  {
+    m_pictureOut = false;
+    m_startSign->end();
+  }
+#ifdef Q_OS_WIN
   ++m_windowsPlaybackGeneration;m_windowsReplacementTargetEntryId=-1;
   m_replacementPending=false;m_windowsRecoveryLoads.clear();
   if(m_windowsRifePlayback)m_windowsRifePlayback->endItem();
@@ -3160,6 +3775,7 @@ void PlayerComponent::stop()
   if (!m_deferredMediaLoads.isEmpty())
   {
     m_deferredMediaLoads.clear();
+    m_startSign->end();
     if (!m_inPlayback)
     {
       QTimer::singleShot(0, this, [this] {
@@ -3177,6 +3793,10 @@ void PlayerComponent::stop()
     m_audioOutputWarningTimer.stop();
     m_reloadAudioTimer.stop();
   }
+#endif
+#ifndef Q_OS_WIN     // done above
+  // What was to take the film's place is stopped with it: the film's end is an end.
+  m_replacementPending = false;
 #endif
   if (!m_mpv) {
     qWarning() << "PlayerComponent::stop: mpv not initialized yet";
@@ -3606,6 +4226,46 @@ QVariantList PlayerComponent::findStreamsForURL(const QString &url)
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+// The query can hold the key of the account. Scripts and mpv's log get the address without it.
+static QString addressWithoutQuery(const QString& url)
+{
+  return QUrl(url).adjusted(QUrl::RemoveQuery | QUrl::RemoveFragment).toString(QUrl::FullyEncoded);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+void PlayerComponent::readSubtitleFiles(const QVariantList& given)
+{
+  m_subtitleFiles.clear();
+  m_subtitleAsked = false;
+  for (const QVariant& value : given)
+  {
+    const QVariantMap file = value.toMap();
+    bool valid = false;
+    const int index = file.value(QStringLiteral("index")).toInt(&valid);
+    const QString address = addressWithoutQuery(file.value(QStringLiteral("url")).toString());
+    if (!valid || index < 0 || address.isEmpty())
+      continue;
+    m_subtitleFiles.append(QVariantMap{{QStringLiteral("index"), index},
+                                       {QStringLiteral("title"), file.value(QStringLiteral("title")).toString()},
+                                       {QStringLiteral("lang"), file.value(QStringLiteral("language")).toString()},
+                                       {QStringLiteral("file"), address}});
+  }
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+QVariantMap PlayerComponent::subtitleFile(const QString& url) const
+{
+  const QString address = addressWithoutQuery(url);
+  for (const QVariant& value : m_subtitleFiles)
+  {
+    const QVariantMap file = value.toMap();
+    if (file.value(QStringLiteral("file")).toString() == address)
+      return file;
+  }
+  return {};
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
 void PlayerComponent::reselectStream(const QVariant &streamSelection, MediaType target)
 {
   if (!m_mpv) {
@@ -3687,6 +4347,10 @@ void PlayerComponent::reselectStream(const QVariant &streamSelection, MediaType 
       const uint64_t reply = StreamAddReply | (++m_streamAddSerial & 0xffffff);
       m_pendingStreamAdds.insert(reply, {target, streamSelection, streamID, streamName});
       QStringList args = (QStringList() << streamAddCommandName << streamName << "auto");
+      // The server's name for it. mpv would call every one of them "Stream.ass".
+      const QVariantMap file = target == MediaType::Subtitle ? subtitleFile(streamName) : QVariantMap();
+      if (!file.isEmpty())
+        args << file.value(QStringLiteral("title")).toString() << file.value(QStringLiteral("lang")).toString();
       if (m_mpv->commandAsync(args, int(reply)) >= 0)
         return;
       m_pendingStreamAdds.remove(reply);
@@ -3739,34 +4403,61 @@ void PlayerComponent::holdPreloadedHook(std::function<void()> resume)
   reselectStream(m_currentSubtitleStream, MediaType::Subtitle);
   reselectStream(m_currentAudioStream, MediaType::Audio);
   finishPreloadedStreams();
-  if (m_preloadedResume)
-    QTimer::singleShot(m_preloadedStreamWaitMs, this, [this, hold] { startWithoutPendingStreams(hold); });
+  if (!m_preloadedResume)
+    return;
+  const bool sound = std::any_of(m_pendingStreamAdds.cbegin(), m_pendingStreamAdds.cend(),
+                                 [](const PendingStreamAdd& add) { return !add.stale && add.target == MediaType::Audio; });
+  startStage(sound ? StartSign::Stage::Audio : StartSign::Stage::Subtitle);
+  QTimer::singleShot(m_subtitleWaitMs, this, [this, hold] { startWithoutPendingStreams(hold, MediaType::Subtitle); });
+  QTimer::singleShot(m_soundWaitMs, this, [this, hold] { startWithoutPendingStreams(hold, MediaType::Audio); });
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
-void PlayerComponent::startWithoutPendingStreams(quint64 hold)
+void PlayerComponent::startWithoutPendingStreams(quint64 hold, MediaType target)
 {
-  // Report: Emby had not answered a subtitle of a 24 GB file after 73 s, the
-  // item never left the hook and the startup watchdog stopped it. The add
-  // keeps running in mpv; its reply selects the track during playback.
+  // Reports: Emby had not answered a subtitle of a 24 GB file after 73 s, the
+  // item never left the hook and the startup watchdog stopped it; with a limit
+  // of ten seconds a film stood black for all of them. The add keeps running
+  // in mpv; its reply selects the track during playback.
   if (hold != m_preloadedHold || !m_preloadedResume || !m_mpv)
     return;
+  for (auto& add : m_pendingStreamAdds)
+    if (!add.stale && add.target == target)
+      add.late = true;
+  finishPreloadedStreams();
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+void PlayerComponent::tellStartNotices()
+{
+  if (!m_mpv || !m_inPlayback || !m_nativeVideoReady)
+    return;
+#if defined(Q_OS_MAC) || defined(Q_OS_WIN)
+  // The picture is still behind the notice that interpolation gets ready.
+  if (m_rifeStartup.waiting())
+    return;
+#endif
   QStringList waiting;
   for (auto& add : m_pendingStreamAdds)
   {
-    if (add.stale)
+    if (add.stale || !add.late || add.told)
       continue;
-    add.late = true;
-    const QString name = add.target == MediaType::Subtitle ? QStringLiteral("字幕") : QStringLiteral("音轨");
-    if (!waiting.contains(name))
-      waiting << name;
+    add.told = true;
+    const QString words = add.target == MediaType::Subtitle ? WaitWords::subtitleComes() : WaitWords::audio();
+    if (!waiting.contains(words))
+      waiting << words;
   }
-  qInfo() << "External streams still loading after" << m_preloadedStreamWaitMs << "ms; starting playback without them";
-  if (!waiting.isEmpty())
-    m_mpv->commandAsync(QStringList{QStringLiteral("show-text"),
-        QStringLiteral("服务器还在准备%1，先开始播放，准备好后自动加载").arg(waiting.join(QStringLiteral("和"))),
-        QStringLiteral("6000")});
-  resumePreloadedHook();
+  if (waiting.isEmpty() && m_startNotices.isEmpty())
+    return;
+  // What stays to be read when the track comes a moment later.
+  m_startNoticeKept = m_startNotices.join(QLatin1Char('\n'));
+  m_startNoticeSince.start();
+  m_startNotices.clear();
+  QStringList lines = waiting + QStringList{m_startNoticeKept};
+  lines.removeAll(QString());
+  qInfo().noquote() << "Told at the first picture:" << lines.join(QStringLiteral(" / "));
+  m_mpv->commandAsync(QStringList{QStringLiteral("show-text"), lines.join(QLatin1Char('\n')),
+                                  lines.size() > 1 ? QStringLiteral("8000") : QStringLiteral("6000")});
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3787,16 +4478,23 @@ void PlayerComponent::completeStreamAdd(uint64_t reply, int error)
   if (!add.stale && current == add.selection)
   {
     selectStream(add.target, add.streamID, add.streamName);
-    // The viewer was told this track would follow; say how that ended.
-    if (add.late)
-    {
-      const QString name = add.target == MediaType::Subtitle ? QStringLiteral("字幕") : QStringLiteral("音轨");
-      qInfo() << "Late external" << (add.target == MediaType::Subtitle ? "subtitle" : "audio")
+    const QString name = add.target == MediaType::Subtitle ? QStringLiteral("字幕") : QStringLiteral("音轨");
+    const QString failed = QStringLiteral("%1加载失败，可以在菜单里重新选择").arg(name);
+    if (add.late || add.asked)
+      qInfo() << (add.late ? "Late external" : "Chosen external") << (add.target == MediaType::Subtitle ? "subtitle" : "audio")
               << "stream" << (error < 0 ? "failed" : "loaded");
-      m_mpv->commandAsync(QStringList{QStringLiteral("show-text"),
-          error < 0 ? QStringLiteral("%1加载失败，可以在菜单里重新选择").arg(name) : QStringLiteral("%1已加载").arg(name),
-          QStringLiteral("4000")});
+    // The viewer was told this track would follow, or chose it in a menu that
+    // closed at once; say how that ended. A failure is said in any case, before
+    // the first picture together with whatever else is to be told then.
+    if (add.told || add.asked || (error < 0 && add.late && m_nativeVideoReady))
+    {
+      QString text = error < 0 ? failed : QStringLiteral("%1已加载").arg(name);
+      if (!m_startNoticeKept.isEmpty() && m_startNoticeSince.elapsed() < 6000)
+        text += QLatin1Char('\n') + m_startNoticeKept;
+      m_mpv->commandAsync(QStringList{QStringLiteral("show-text"), text, QStringLiteral("4000")});
     }
+    else if (error < 0 && (add.late || m_preloadedResume))
+      m_startNotices << failed;
   }
   finishPreloadedStreams();
 }
@@ -3806,9 +4504,17 @@ void PlayerComponent::finishPreloadedStreams()
 {
   if (!m_preloadedResume)
     return;
+  int late = 0;
   for (const auto& add : std::as_const(m_pendingStreamAdds))
-    if (!add.stale)
+  {
+    if (add.stale)
+      continue;
+    if (!add.late)
       return;
+    ++late;
+  }
+  if (late)
+    qInfo() << "External streams still loading:" << late << "; starting playback without them";
   resumePreloadedHook();
 }
 
@@ -3819,6 +4525,7 @@ void PlayerComponent::resumePreloadedHook()
     return;
   auto resume = std::move(m_preloadedResume);
   m_preloadedResume = nullptr;
+  startStage(StartSign::Stage::Reading);
 #ifdef Q_OS_WIN
   if(m_windowsRifeReloaded) {
     if(m_windowsCurrentLoad.restoreAudioId.isValid())m_mpv->setProperty("aid",m_windowsCurrentLoad.restoreAudioId);
@@ -3838,7 +4545,13 @@ void PlayerComponent::setSubtitleStream(const QVariant &subtitleStream)
 #ifdef Q_OS_WIN
   m_windowsCurrentLoad.subtitleStream=subtitleStream;
 #endif
+  const bool asked = std::exchange(m_subtitleAsked, false);
   reselectStream(m_currentSubtitleStream, MediaType::Subtitle);
+  if (!asked)
+    return;
+  for (auto& add : m_pendingStreamAdds)
+    if (!add.stale && add.target == MediaType::Subtitle && add.selection == m_currentSubtitleStream)
+      add.asked = true;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -5865,6 +6578,7 @@ QVariantMap PlayerComponent::proSetVfg(int mode, double requestedFactor)
     if (m_proVfgMode >= 0)
       m_mpv->commandAsync(remove);
     m_proVfgMode = -1;
+    publishVfg();
     if (!m_vfgStatsPath.isEmpty())
       QFile::remove(m_vfgStatsPath);
     return {{QStringLiteral("ok"), true}};
@@ -5924,8 +6638,14 @@ QVariantMap PlayerComponent::proSetVfg(int mode, double requestedFactor)
     m_rife->bypassCurrentItem(QStringLiteral("external-filter"));
   if (m_proVfgMode >= 0)
     m_mpv->commandAsync(remove);
+  // A 4K frame spends most of its time being converted, which the processor
+  // does for several frames side by side: with two at a time an RTX 4090 made
+  // 15 new frames a second where 36 were due, with six 30 to 40.
+  const QVariantMap picture = m_mpv->getProperty("video-params").toMap();
+  const bool large = rife::largePicture(picture.value(QStringLiteral("w")).toInt(), picture.value(QStringLiteral("h")).toInt());
   const QString filter = QStringLiteral("@tigerest-vfg:vapoursynth=file=") + mpvQuoted(files.script) +
-      QStringLiteral(":buffered-frames=4:concurrent-frames=2:eof-aware=yes:user-data=") +
+      (large ? QStringLiteral(":buffered-frames=8:concurrent-frames=6") : QStringLiteral(":buffered-frames=4:concurrent-frames=2")) +
+      QStringLiteral(":eof-aware=yes:user-data=") +
       mpvQuoted(QString::fromUtf8(QJsonDocument(options).toJson(QJsonDocument::Compact)));
   const uint64_t reply = ProReply | (++m_proRequestSerial & 0xffffff);
   m_proRequests.insert(reply, QStringLiteral("vfg"));
@@ -5937,6 +6657,8 @@ QVariantMap PlayerComponent::proSetVfg(int mode, double requestedFactor)
   m_proVfgMode = mode;
   m_proVfgFactor = requestedFactor;
   m_proVfgEffectiveFactor = factor;
+  m_vfgLag.reset();
+  publishVfg();
   qInfo() << "Frame generation: mode" << mode << "factor" << factor << "source fps" << fps;
   return {{QStringLiteral("ok"), true}, {QStringLiteral("factor"), factor}};
 }

@@ -161,6 +161,8 @@ Window
 
   // The ring round a work is there again if the keyboard had put it there.
   function giveFocus() {
+    if (startWaits)
+      return loadingSign.forceActiveFocus()
     if (!nativePageActive)
       return web.forceActiveFocus()
     nativeStage.forceActiveFocus()
@@ -181,9 +183,24 @@ Window
     return !!stage && typeof stage[name] === "function" && stage[name](argument) === true
   }
 
+  // A film that was asked for and has no picture yet: the way back ends the wait instead of leaving the page.
+  readonly property bool startWaits: loadingSign.starting && !nativeVideoVisible
+  function leaveStart() {
+    return startWaits && components.player.leaveStart()
+  }
+  // The keys and clicks of that time are not for the page, which is not seen.
+  onStartWaitsChanged: {
+    if (startWaits)
+      loadingSign.forceActiveFocus()
+    else if (!nativeVideoVisible)
+      giveFocus()
+  }
+
   // The one way back from a native page, for Esc, Backspace, Alt+Left and the Back of a mouse, keyboard
   // or remote: something open in it, then Emby's router. A web page has the view's history, as ever.
   function goBack() {
+    if (leaveStart())
+      return
     if (!nativePageActive)
       webBack()
     else if (!askStage("handleBack"))
@@ -375,16 +392,23 @@ Window
     onTriggered: web.zoomFactor = 1.0
   }
 
+  Action
+  {
+    enabled: mainWindow.startWaits
+    shortcut: "Escape"
+    onTriggered: mainWindow.leaveStart()
+  }
+
   // What the web page does for these keys while it has the keyboard.
   // On the Mac the standard key is Cmd+Left too, which goes to the start of the line in a field.
-  Action { enabled: mainWindow.nativePageActive; shortcut: Qt.platform.os === "osx" ? "Ctrl+[" : StandardKey.Back; onTriggered: mainWindow.goBack() }
-  Action { enabled: mainWindow.nativePageActive; shortcut: StandardKey.Forward; onTriggered: mainWindow.goForward() }
-  Action { enabled: mainWindow.nativePageActive; shortcut: "Ctrl+,"; onTriggered: nativePages.call("ui", {open: "settings"}) }
-  Action { enabled: mainWindow.nativePageActive; shortcut: "Ctrl+O"; onTriggered: nativePages.call("ui", {open: "localFiles"}) }
-  Action { enabled: mainWindow.nativePageActive; shortcut: "F5"; onTriggered: mainWindow.reloadWebClient() }
-  Action { enabled: mainWindow.nativePageActive; shortcut: "Ctrl+="; onTriggered: mainWindow.zoomPage(0.1) }
-  Action { enabled: mainWindow.nativePageActive; shortcut: "Ctrl++"; onTriggered: mainWindow.zoomPage(0.1) }
-  Action { enabled: mainWindow.nativePageActive; shortcut: "Ctrl+-"; onTriggered: mainWindow.zoomPage(-0.1) }
+  Action { enabled: mainWindow.nativePageActive && !mainWindow.startWaits; shortcut: Qt.platform.os === "osx" ? "Ctrl+[" : StandardKey.Back; onTriggered: mainWindow.goBack() }
+  Action { enabled: mainWindow.nativePageActive && !mainWindow.startWaits; shortcut: StandardKey.Forward; onTriggered: mainWindow.goForward() }
+  Action { enabled: mainWindow.nativePageActive && !mainWindow.startWaits; shortcut: "Ctrl+,"; onTriggered: nativePages.call("ui", {open: "settings"}) }
+  Action { enabled: mainWindow.nativePageActive && !mainWindow.startWaits; shortcut: "Ctrl+O"; onTriggered: nativePages.call("ui", {open: "localFiles"}) }
+  Action { enabled: mainWindow.nativePageActive && !mainWindow.startWaits; shortcut: "F5"; onTriggered: mainWindow.reloadWebClient() }
+  Action { enabled: mainWindow.nativePageActive && !mainWindow.startWaits; shortcut: "Ctrl+="; onTriggered: mainWindow.zoomPage(0.1) }
+  Action { enabled: mainWindow.nativePageActive && !mainWindow.startWaits; shortcut: "Ctrl++"; onTriggered: mainWindow.zoomPage(0.1) }
+  Action { enabled: mainWindow.nativePageActive && !mainWindow.startWaits; shortcut: "Ctrl+-"; onTriggered: mainWindow.zoomPage(-0.1) }
 
   WebChannel
   {
@@ -457,6 +481,11 @@ Window
     // One receiver at a time: native/inputPlugin.js leaves these actions alone while a native page is active.
     function onHostInput(actions)
     {
+      if (mainWindow.startWaits) {
+        if (actions.includes("back") || actions.includes("stop"))
+          mainWindow.leaveStart()
+        return
+      }
       if (!mainWindow.nativePageActive)
         return
       for (const action of actions) {
@@ -473,6 +502,14 @@ Window
   Connections
   {
     target: components.player
+    function onStartSignChanged(said)
+    {
+      loadingSign.tell(said)
+    }
+    function onStartBlackChanged(black, ms)
+    {
+      loadingSign.start(black, ms)
+    }
     function onWindowVisible(visible)
     {
       // It is said more than once for one playback: the focus stays where it went the first time.
@@ -588,15 +625,26 @@ Window
       serverSelection = null;
       hostSettings.setValue("main", "userWebClient", pending.previousAddress);
       hostSettings.setValue("main", "serverConnectionMode", pending.previousMode);
+      if (pending.remembered)
+        hostSettings.setValue("main", "knownServers", pending.previousServers);
     }
-    function rollbackServerSelection() {
+    // Many a shared server answers its interface only and keeps its web page shut: with one of these, or with a page that
+    // has nothing in it. Its interface has just answered when this is asked.
+    function keptShut(code) { return code === 403 || code === 404 || code === 410 || code === -324 /* closed without a word */; }
+    // The pages of Emby and Jellyfin are made by scripts. One that only leads on to another page may still get there.
+    readonly property string hasPage: "Boolean(document.scripts.length || document.querySelector('meta[http-equiv=refresh i], iframe, frame'))"
+    function rollbackServerSelection(problem) {
       if (!serverSelection) return;
+      // At the start it is the server in use that is opened. Its own card says it then.
+      const plain = function(address) { return String(address).replace(/\/$/, ""); };
+      if (problem && plain(serverSelection.server) === plain(serverSelection.previousAddress))
+        problem += "-here";
       endServerSelection();
       // With error pages disabled, failures before commit leave the chooser
       // document in place. Unlock it rather than going back past it.
-      components.system.markServerSelectionError();
+      components.system.markServerSelectionError(problem || true);
       web.stop();
-      web.runJavaScript("Boolean(window.tigerestServerSelectionFailed?.())", function(handled) {
+      web.runJavaScript("Boolean(window.tigerestServerSelectionFailed?.(" + JSON.stringify(problem || "") + "))", function(handled) {
         if (handled) components.system.takeServerSelectionError();
         else web.goBack();
       });
@@ -626,9 +674,10 @@ Window
       components.system.serverSelectionFinished.connect(function(server, mode, target, history) {
         if (web.serverSelection) return;
         web.serverSelection = {
-          target: target, started: false, history: history,
+          server: server, target: target, started: false, history: history,
           previousAddress: components.settings.value("main", "userWebClient"),
-          previousMode: components.settings.value("main", "serverConnectionMode")
+          previousMode: components.settings.value("main", "serverConnectionMode"),
+          previousServers: components.settings.value("main", "knownServers"), remembered: false
         };
         // Pages may not write these (SettingsComponent::setValue); the client does, through hostSettings.
         hostSettings.setValue("main", "userWebClient", server);
@@ -676,6 +725,10 @@ Window
         errorLabel.alone = errorLabel.alone || nativePages.covering || mainWindow.startupCoverVisible;
         web.processEnded = false;
         nativePages.pageLeaving();
+        // Who asked the server for a film is gone.
+        components.player.expectPlayback(false);
+        // The server just chosen has been asked already, and goes back to the chooser when its page fails.
+        addressPage.started(web.serverSelection ? "" : loadingInfo.url);
         console.log("WebEngineLoadRequest starting: " + loadingInfo.url);
       }
       else if (loadingInfo.status == WebEngineView.LoadSucceededStatus)
@@ -685,6 +738,7 @@ Window
       else if (loadingInfo.status == WebEngineView.LoadStoppedStatus)
       {
         errorLabel.alone = false
+        addressPage.left();
         nativePages.pageStayed();
       }
       else if (loadingInfo.status == WebEngineView.LoadFailedStatus)
@@ -694,11 +748,15 @@ Window
         if (loadingInfo.errorCode === 0) {
           if (web.processEnded)
             return;
+          addressPage.left();
           unsureLoad.asked = 0
           unsureLoad.start()
         }
-        else
-          web.failed(loadingInfo.errorString + " [" + loadingInfo.errorCode + "]");
+        else {
+          if (!web.serverSelection)
+            addressPage.failed(loadingInfo.url, loadingInfo.errorCode);
+          web.failed(loadingInfo.errorString + " [" + loadingInfo.errorCode + "]", web.keptShut(loadingInfo.errorCode) ? "no-page" : "");
+        }
       }
     }
 
@@ -708,11 +766,24 @@ Window
         web.endServerSelection();
       if (web.serverSelection && web.serverSelection.started && address === web.url.toString()) {
         // Only a loaded server page becomes a remembered server.
-        if (web.serverSelection.history)
-          hostSettings.setValue("main", "knownServers", web.serverSelection.history);
+        const selection = web.serverSelection;
+        if (selection.history) {
+          hostSettings.setValue("main", "knownServers", selection.history);
+          selection.remembered = true;
+        }
         web.serverSelection = null;
-        web.history.clear();
+        web.runJavaScript(web.hasPage, function(there) {
+          if (web.serverSelection) return;
+          if (there !== false) {
+            web.history.clear();
+            return;
+          }
+          console.warn("The server has no web page: what it sent is empty.");
+          web.serverSelection = selection;
+          web.rollbackServerSelection("no-page");
+        });
       }
+      addressPage.loaded();
       console.log("WebEngineLoadRequest success: " + address);
       // Let the first composed web frame replace the startup cover instead
       // of briefly exposing Emby's blue loading canvas.
@@ -724,15 +795,15 @@ Window
       }
     }
 
-    function failed(details) {
+    function failed(details, problem) {
       if (web.serverSelection && web.serverSelection.started) {
-        web.rollbackServerSelection();
+        web.rollbackServerSelection(problem);
         return;
       }
       mainWindow.startupCoverVisible = false
       errorLabel.visible = true
-      errorLabel.text = "无法加载 Emby 网页客户端。<br>" +
-                        "请先尝试<a href='reload'>重新加载</a>。<br><br>错误详情：<pre>" +
+      errorLabel.crashed = false
+      errorLabel.rest = "<br><br>错误详情：<pre>" +
                         details + "</pre><br><br>" +
                         "Provide the <a target='_blank' href='file://"+ components.system.logFilePath + "'>logfile</a> as well."
     }
@@ -745,7 +816,9 @@ Window
         return;
       console.warn("The web page's process ended, status " + terminationStatus + ", exit code " + exitCode);
       nativePages.pageLeaving();
+      components.player.expectPlayback(false);
       unsureLoad.stop();
+      addressPage.left();
       processEnded = true;
       const again = Date.now() - lastProcessEnd < 60000;
       lastProcessEnd = Date.now();
@@ -759,7 +832,7 @@ Window
       }
       mainWindow.startupCoverVisible = false
       errorLabel.alone = true
-      errorLabel.text = "网页进程意外退出。<br>请<a href='reload'>重新加载</a>。"
+      errorLabel.crashed = true
       errorLabel.visible = true
     }
 
@@ -920,6 +993,26 @@ Window
     }
   }
 
+  // Over the pages and a video that is drawn among them. The window's own bar stays, as it does with a film in the window.
+  LoadingSign
+  {
+    id: loadingSign
+    objectName: "loadingSign"
+    readonly property bool still: nativePages.prefs.motion === "off" || components.settings.value("appearance", "motion") === "off"
+    readonly property bool calm: nativePages.prefs.motion === "calm" || components.settings.value("appearance", "motion") === "calm"
+    readonly property var look: [unit * Screen.devicePixelRatio, still, calm]
+    movement: still ? 0 : calm ? 0.5 : 1
+    onLookChanged: components.player.setStartLook(look[0], look[1], look[2])
+    Component.onCompleted: components.player.setStartLook(look[0], look[1], look[2])
+    readonly property bool film: mainWindow.nativeVideoVisible && video.nativeGpuNext && mainWindow.useUoscPlaybackUi && !mainWindow.proLayout
+    onFilmChanged: cover(film, mainWindow.nativeVideoVisible ? 0 : still ? 100 : 200)
+    zoom: web.zoomFactor
+    anchors.fill: parent
+    anchors.topMargin: mainWindow.chromeHeight
+    z: 250
+    onLeave: mainWindow.leaveStart()
+  }
+
   Rectangle
   {
     id: startupCover
@@ -980,16 +1073,43 @@ Window
     }
   }
 
+  Binding
+  {
+    // While somebody has only the error to look at, the client asks for the server again by itself. A page that is
+    // still there keeps what was typed into it.
+    target: addressPage
+    property: "watched"
+    value: errorLabel.visible && errorLabel.alone && !errorLabel.crashed && !mainWindow.nativeVideoVisible &&
+           mainWindow.visible && mainWindow.visibility !== Window.Minimized
+  }
+
+  Connections
+  {
+    target: addressPage
+    function onLoadAgain(page)
+    {
+      // After a failure the document before it is still there, and reload() would take that one.
+      if (web.url.toString().split("#")[0] === page.toString().split("#")[0])
+        web.reload();
+      else
+        web.url = page;
+    }
+  }
+
   Text
   {
     id: errorLabel
     // Behind a page that is still there; above everything when there is none.
     property bool alone: false
+    property bool crashed: false
+    property string rest: ""
     z: alone ? 155 : 5
     anchors.centerIn: parent
     color: "#999999"
     linkColor: "#a85dc3"
-    text: "Generic error"
+    text: crashed ? "网页进程意外退出。<br>请<a href='reload'>重新加载</a>。"
+        : (addressPage.text ? addressPage.text + "<br>也可以现在就<a href='reload'>重新加载</a>。"
+                            : "无法加载 Emby 网页客户端。<br>请先尝试<a href='reload'>重新加载</a>。") + rest
     font.pixelSize: 32
     font.bold: true
     visible: false

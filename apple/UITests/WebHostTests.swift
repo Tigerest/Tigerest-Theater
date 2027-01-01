@@ -100,6 +100,7 @@ final class WebHostTests: XCTestCase {
     @MainActor private func keep(_ app: XCUIApplication, _ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
     }
+    private let noPage = "这台服务器没有开放网页端，暂时打不开。大河影院正在更新这一块，日后会支持。"
     @MainActor func testServerSelectionPreservesOldPageUntilHTMLLoadsAndClearsHistoryOnSuccess() {
         continueAfterFailure = false
         let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
@@ -118,7 +119,7 @@ final class WebHostTests: XCTestCase {
         app.buttons["连接服务器"].tap()
         XCTAssertTrue(app.staticTexts["事务页面 selection-old 就绪"].waitForExistence(timeout: 15))
         let identity = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '页面身份 '")).firstMatch.label
-        for failedServer in ["selection-denied", "selection-disconnected", "selection-delayed"] {
+        for failedServer in ["selection-denied", "selection-disconnected", "selection-empty", "selection-locked", "selection-delayed"] {
             app.webViews.buttons["切换服务器"].tap()
             XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 5))
             Thread.sleep(forTimeInterval: 0.8) // Wait for the sheet to settle before tapping.
@@ -129,7 +130,12 @@ final class WebHostTests: XCTestCase {
             if failedServer == "selection-delayed" {
                 Thread.sleep(forTimeInterval: 1)
             } else {
-                XCTAssertTrue(app.staticTexts["连接错误"].waitForExistence(timeout: 15), "HTML failure must return to the chooser")
+                let wrong = app.staticTexts["连接错误"]
+                XCTAssertTrue(wrong.waitForExistence(timeout: 15), "HTML failure must return to the chooser")
+                // A server that wants a sign-in for its page is in trouble, and not one without a page.
+                if failedServer == "selection-locked" { XCTAssertTrue(wrong.label.hasPrefix("无法连接服务器"), wrong.label) }
+                else { XCTAssertEqual(wrong.label, noPage, failedServer) }
+                if failedServer == "selection-empty" { keep(app, "chosen-without-page") }
             }
             app.buttons["取消"].tap()
             XCTAssertTrue(app.webViews.staticTexts[identity].waitForExistence(timeout: 5), "Cancel/failure must preserve the original document")
@@ -139,6 +145,11 @@ final class WebHostTests: XCTestCase {
             XCTAssertTrue(saved.waitForExistence(timeout: 5))
             XCTAssertTrue(saved.label.contains(original) && saved.label.contains("模式 custom") && saved.label.contains("会话 original-session") && saved.label.contains("缓存 150") && saved.label.contains("历史 selection-old"))
         }
+        app.webViews.buttons["检查没有网页的服务器"].tap()
+        let heard = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '没有网页的服务器 '")).firstMatch
+        XCTAssertTrue(heard.waitForExistence(timeout: 30))
+        XCTAssertEqual(heard.label, "没有网页的服务器 empty false no-page false；denied false no-page false；gone false no-page false；disconnected false no-page false；locked false true false；broken false true false；old false no-page-here false")
+        XCTAssertTrue(app.webViews.staticTexts[identity].exists)
         app.webViews.buttons["检查非法切服目标"].tap()
         XCTAssertTrue(app.staticTexts["非法目标和模式已拒绝"].waitForExistence(timeout: 5))
         app.webViews.buttons["切换服务器"].tap()
@@ -196,7 +207,7 @@ final class WebHostTests: XCTestCase {
 
         let started = Date()
         app.buttons["重试"].tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '暂时无法连接'")).firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '连不上服务器。'")).firstMatch.waitForExistence(timeout: 20))
         XCTAssertLessThan(Date().timeIntervalSince(started), 20, "An address that never answers must end well before the page's own minute")
 
         other.tap()
@@ -211,6 +222,99 @@ final class WebHostTests: XCTestCase {
             XCTAssertTrue(switchServer.exists, "nothing says that the app is connecting: " + app.debugDescription)
         }
         fixture("unsilence/selection-home"); fixture("unsilence/selection-away")
+    }
+    /// The server was only away: it is asked again by itself, and its page opens without a tap.
+    @MainActor func testAServerThatComesBackIsOpenedByItself() {
+        continueAfterFailure = false
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        func fixture(_ path: String) { let done = expectation(description: path); URLSession.shared.dataTask(with: URL(string: base + path)!) { _, _, _ in done.fulfill() }.resume(); wait(for: [done], timeout: 5) }
+        func says(_ beginning: String) -> XCUIElement { app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", beginning)).firstMatch }
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let field = app.textFields["服务器地址"]; XCTAssertTrue(field.waitForExistence(timeout: 5)); field.tap(); field.typeText(base + "selection-back")
+        tapOnceStill(app.buttons["连接服务器"])
+        XCTAssertTrue(app.staticTexts["事务页面 selection-back 就绪"].waitForExistence(timeout: 15))
+        fixture("silence/selection-back"); defer { fixture("unsilence/selection-back") }
+        app.terminate(); app.launchArguments.append("--ui-testing-keep-profile"); app.launch()
+        XCTAssertTrue(says("连不上服务器。").waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.buttons["重试"].exists)
+        keep(app, "connection-waiting")
+        XCTAssertTrue(says("服务器没有回应，正在再试").waitForExistence(timeout: 20), app.debugDescription)
+        keep(app, "connection-asking")
+        XCTAssertTrue(says("连不上服务器。").waitForExistence(timeout: 15), app.debugDescription)
+        fixture("unsilence/selection-back")
+        XCTAssertTrue(app.staticTexts["事务页面 selection-back 就绪"].waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["暂时无法打开媒体库"].exists)
+    }
+    /// The server in use sends an empty page at the start: it says so instead of showing it, asks no more by
+    /// itself, and says the same in the server list and for another remembered server without a page.
+    @MainActor func testAServerWhosePageIsEmptySaysSoAndIsNotAskedAgain() {
+        continueAfterFailure = false
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        @discardableResult func fixture(_ path: String) -> String {
+            let done = expectation(description: path); nonisolated(unsafe) var said = ""
+            URLSession.shared.dataTask(with: URL(string: base + path)!) { data, _, _ in said = String(decoding: data ?? Data(), as: UTF8.self); done.fulfill() }.resume()
+            wait(for: [done], timeout: 5); return said
+        }
+        let both = ["selection-bare", "selection-other"]
+        both.forEach { fixture("page/\($0)/0") }; defer { both.forEach { fixture("page/\($0)/0") } }
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        func ready(_ server: String) { XCTAssertTrue(app.staticTexts["事务页面 \(server) 就绪"].waitForExistence(timeout: 15), app.debugDescription) }
+        for server in both.reversed() {
+            if server == "selection-bare" { app.webViews.buttons["切换服务器"].tap(); XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 5)); Thread.sleep(forTimeInterval: 0.8) }
+            app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+            let field = app.textFields["服务器地址"]; XCTAssertTrue(field.waitForExistence(timeout: 5)); field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            let old = field.value as? String ?? ""
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old == "服务器地址" ? 0 : old.count) + base + server)
+            tapOnceStill(app.buttons["连接服务器"]); ready(server)
+        }
+        let failure = app.staticTexts["connection.failure"]
+        both.forEach { fixture("page/\($0)/200") }
+        app.terminate(); app.launchArguments.append("--ui-testing-keep-profile"); app.launch()
+        XCTAssertTrue(failure.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertEqual(failure.label, noPage)
+        keep(app, "in-use-without-page")
+        let asked = fixture("asked/selection-bare")
+        XCTAssertNotEqual(asked, "0")
+        // A server that was only away would have been asked again twice by now.
+        for _ in 0..<20 { Thread.sleep(forTimeInterval: 1); XCTAssertEqual(failure.label, noPage) }
+        XCTAssertEqual(fixture("asked/selection-bare"), asked, "Nobody asks again for a page that is not there")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH '改用 '")).firstMatch.tap()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(failure.waitForExistence(timeout: 15)); XCTAssertEqual(failure.label, noPage)
+        app.buttons["选择服务器"].tap()
+        XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 5)); Thread.sleep(forTimeInterval: 0.8)
+        app.buttons["server.connect.custom:" + base + "selection-other/"].tap()
+        XCTAssertTrue(app.staticTexts["连接错误"].waitForExistence(timeout: 15)); XCTAssertEqual(app.staticTexts["连接错误"].label, noPage)
+        keep(app, "list-without-page")
+        app.buttons["取消"].tap()
+        // Refused at the start, the page of the server in use is told of as before: it may be there again.
+        fixture("page/selection-bare/403"); app.buttons["重试"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '服务器页面加载失败'")).firstMatch.waitForExistence(timeout: 15), app.debugDescription)
+        fixture("page/selection-bare/0"); app.buttons["重试"].tap()
+        ready("selection-bare")
+        XCTAssertFalse(failure.exists)
+    }
+    /// The web pages of real servers must not be taken for empty ones. TIGEREST_TEST_SERVERS names stock servers on
+    /// the loopback, set up with nothing but what they come with, with commas between them.
+    @MainActor func testTheStockPagesOfRealServersOpen() throws {
+        guard let servers = ProcessInfo.processInfo.environment["TIGEREST_TEST_SERVERS"]?.split(separator: ",").map(String.init), !servers.isEmpty else { throw XCTSkip("Stock servers required") }
+        continueAfterFailure = false
+        for (number, server) in servers.enumerated() {
+            let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+            app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+            let field = app.textFields["服务器地址"]; XCTAssertTrue(field.waitForExistence(timeout: 5)); field.tap(); field.typeText(server)
+            tapOnceStill(app.buttons["连接服务器"])
+            for visit in ["chosen", "started"] {
+                XCTAssertTrue(app.webViews.staticTexts.firstMatch.waitForExistence(timeout: 40), server + " " + visit + ": " + app.debugDescription)
+                XCTAssertTrue(field.waitForNonExistence(timeout: 5)); XCTAssertFalse(app.staticTexts["连接错误"].exists)
+                Thread.sleep(forTimeInterval: 5)
+                XCTAssertFalse(app.staticTexts["connection.failure"].exists, server + " " + visit)
+                keep(app, "stock-\(number)-" + visit)
+                if visit == "chosen" { app.terminate(); app.launchArguments.append("--ui-testing-keep-profile"); app.launch() }
+            }
+            app.terminate()
+        }
     }
     @MainActor func testRememberedServersConnectEditRemoveAndReturn() {
         continueAfterFailure = false
@@ -284,8 +388,11 @@ final class WebHostTests: XCTestCase {
         let address = app.textFields["服务器地址"]; address.tap(); address.typeText(base + "selection-old")
         app.buttons["连接服务器"].tap()
         XCTAssertTrue(app.staticTexts["事务页面 selection-old 就绪"].waitForExistence(timeout: 15))
-        app.webViews.buttons["设置专属启动测试"].tap()
-        XCTAssertTrue(app.staticTexts["专属启动设置就绪"].waitForExistence(timeout: 5))
+        app.webViews.buttons["切换服务器"].tap()
+        XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 5)); Thread.sleep(forTimeInterval: 0.8)
+        app.buttons["连接大河李斯特专属 EMBY 服务器"].tap()
+        XCTAssertTrue(app.staticTexts["事务页面 selection-delayed 就绪"].waitForExistence(timeout: 25))
+        Thread.sleep(forTimeInterval: 0.8) // The sheet is on its way out.
         app.webViews.buttons["切换服务器"].tap()
         XCTAssertTrue(app.buttons["管理配置档"].waitForExistence(timeout: 5)); Thread.sleep(forTimeInterval: 0.8)
         app.buttons["管理配置档"].tap()
@@ -296,6 +403,41 @@ final class WebHostTests: XCTestCase {
         XCTAssertTrue(app.buttons["默认配置"].waitForExistence(timeout: 5)); Thread.sleep(forTimeInterval: 0.8)
         app.buttons["默认配置"].tap()
         XCTAssertTrue(app.staticTexts["事务页面 selection-delayed 就绪"].waitForExistence(timeout: 25), "Dismissing the old profile chooser must not cancel the selected profile's dedicated startup")
+    }
+
+    /// The dedicated server is opened anew at every start. An empty page is told of as with any other server; one
+    /// refused at the start may be there again, and chosen in the list it is a server without a page.
+    @MainActor func testTheDedicatedServerWithoutAPageSaysSo() throws {
+        guard ProcessInfo.processInfo.environment["TIGEREST_TEST_PRESET_URL"] != nil else {
+            throw XCTSkip("Build the isolated validation app with a fixture-only server_defaults.json")
+        }
+        continueAfterFailure = false
+        let base = URL(string: fixtureURL)!.deletingLastPathComponent().absoluteString
+        func page(_ status: Int) { let done = expectation(description: "page"); URLSession.shared.dataTask(with: URL(string: base + "page/selection-delayed/\(status)")!) { _, _, _ in done.fulfill() }.resume(); wait(for: [done], timeout: 5) }
+        page(0); defer { page(0) }
+        let app = makeApplication(); app.launchArguments = ["--ui-testing", "-TigerestPlaybackGesturesSeen", "YES"]; app.launch()
+        app.buttons["连接自建 Emby / Jellyfin 服务器"].tap()
+        let address = app.textFields["服务器地址"]; XCTAssertTrue(address.waitForExistence(timeout: 5)); address.tap(); address.typeText(base + "selection-old")
+        tapOnceStill(app.buttons["连接服务器"])
+        XCTAssertTrue(app.staticTexts["事务页面 selection-old 就绪"].waitForExistence(timeout: 15))
+        app.webViews.buttons["切换服务器"].tap()
+        XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 5)); Thread.sleep(forTimeInterval: 0.8)
+        app.buttons["连接大河李斯特专属 EMBY 服务器"].tap()
+        XCTAssertTrue(app.staticTexts["事务页面 selection-delayed 就绪"].waitForExistence(timeout: 25))
+        Thread.sleep(forTimeInterval: 0.8) // The sheet is on its way out.
+        page(200)
+        app.terminate(); app.launchArguments.append("--ui-testing-keep-profile"); app.launch()
+        let failure = app.staticTexts["connection.failure"]
+        XCTAssertTrue(failure.waitForExistence(timeout: 20), app.debugDescription); XCTAssertEqual(failure.label, noPage)
+        page(403); app.buttons["重试"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '专属服务器暂时无法连接'")).firstMatch.waitForExistence(timeout: 15), app.debugDescription)
+        app.buttons["选择服务器"].tap()
+        XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 5)); Thread.sleep(forTimeInterval: 0.8)
+        app.buttons["连接大河李斯特专属 EMBY 服务器"].tap()
+        XCTAssertTrue(app.staticTexts["连接错误"].waitForExistence(timeout: 15)); XCTAssertEqual(app.staticTexts["连接错误"].label, noPage)
+        app.buttons["取消"].tap()
+        page(0); app.buttons["重试"].tap()
+        XCTAssertTrue(app.staticTexts["事务页面 selection-delayed 就绪"].waitForExistence(timeout: 25))
     }
 
     @MainActor func testSPAPageHideAndRealDocumentReplacementKeepBridgeLifecycleCorrect() {
@@ -495,11 +637,15 @@ extension WebHostTests {
     /// Tests/fixtures/slow.html at /slowstart/.
     @MainActor func testASlowServerIsWaitedForUntilItsFileOpens() {
         let (app, status) = openSlowServer("很慢的服务器")
-        let picture = app.descendants(matching: .any)["playerVideo"]
+        let picture = app.descendants(matching: .any)["playerVideo"], sign = app.descendants(matching: .any)["player.waiting"]
         Thread.sleep(forTimeInterval: 45)
-        XCTAssertTrue(picture.exists, "45 秒时还在等：" + app.debugDescription)
+        XCTAssertTrue(sign.exists, "45 秒时还在等：" + app.debugDescription)
+        XCTAssertTrue(sign.label.contains("或者返回后重试"), "要说怎么离开：" + sign.label)
         XCTAssertEqual(app.alerts.count, 0)
         keep(app, "慢服务器-等待中")
+        // (The tree lists the picture under the black as well.)
+        XCTAssertTrue(sign.waitForNonExistence(timeout: 80), "画面出来，黑场结束：" + app.debugDescription)
+        XCTAssertTrue(picture.exists, app.debugDescription)
         // It opens after a minute and a half, plays its 12 seconds and leaves the player.
         XCTAssertTrue(picture.waitForNonExistence(timeout: 110), "打开以后要能播完：" + app.debugDescription)
         XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
@@ -514,14 +660,9 @@ extension WebHostTests {
         XCTAssertTrue(label.contains("原生出错「无法播放此媒体"), label)
     }
 
-    /// The page's timer ends this one, although the player was paused and played again meanwhile.
+    /// The page's timer ends this one.
     @MainActor func testThePageEndsTheWaitForAServerThatHardlySends() {
-        let label = waitForTheEnd("每秒一个字节的服务器") { app, picture in
-            for title in ["暂停", "播放"] {
-                if !app.buttons[title].exists { picture.tap() }
-                XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 5), app.debugDescription); app.buttons[title].tap()
-            }
-        }
+        let label = waitForTheEnd("每秒一个字节的服务器")
         XCTAssertTrue(label.contains("播放器启动超时") && label.contains("服务器没有传来视频数据"), label)
         XCTAssertFalse(label.contains("原生出错"), label)
     }
@@ -532,14 +673,15 @@ extension WebHostTests {
         var (app, status) = openSlowServer("看了一半，服务器很慢")
         Thread.sleep(forTimeInterval: 3)
         keep(app, "half-watched-waiting")
-        if !app.buttons["退出播放"].exists { app.descendants(matching: .any)["playerVideo"].tap() }
-        app.buttons["退出播放"].tap()
+        app.buttons["player.start.leave"].tap()
         XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.descendants(matching: .any)["player.waiting"].waitForNonExistence(timeout: 2), app.debugDescription)
         print("Left before the picture: " + status.label)
         XCTAssertTrue(status.label.contains("停在6.0@"), status.label)
         XCTAssertFalse(status.label.contains("首报"), status.label)
         app.terminate()
         (app, status) = openSlowServer("看了一半，换清晰度")
+        XCTAssertTrue(app.descendants(matching: .any)["playerVideo"].waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertTrue(app.descendants(matching: .any)["playerVideo"].waitForNonExistence(timeout: 40), app.debugDescription)
         XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
         print("Another quality before the picture: " + status.label)
@@ -547,13 +689,13 @@ extension WebHostTests {
         XCTAssertTrue((5.5...7.5).contains(first ?? 0), status.label)
     }
 
-    @MainActor private func waitForTheEnd(_ button: String, meanwhile: (XCUIApplication, XCUIElement) -> Void = { _, _ in }) -> String {
+    @MainActor private func waitForTheEnd(_ button: String) -> String {
         let (app, status) = openSlowServer(button)
-        let picture = app.descendants(matching: .any)["playerVideo"]
-        meanwhile(app, picture)
+        let sign = app.descendants(matching: .any)["player.waiting"]
         Thread.sleep(forTimeInterval: 40)
-        XCTAssertTrue(picture.exists, "40 秒时还在等：" + app.debugDescription)
-        XCTAssertTrue(picture.waitForNonExistence(timeout: 90), "不能一直等")
+        XCTAssertTrue(sign.exists, "40 秒时还在等：" + app.debugDescription)
+        XCTAssertTrue(sign.waitForNonExistence(timeout: 90), "不能一直等，黑场也不能留下")
+        XCTAssertFalse(app.descendants(matching: .any)["playerVideo"].exists, app.debugDescription)
         keep(app, button + "-结束后")
         if app.alerts.firstMatch.exists { app.alerts.firstMatch.buttons.firstMatch.tap() }
         XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
@@ -561,6 +703,101 @@ extension WebHostTests {
         XCTAssertTrue(status.label.contains("询问「"), "要告诉用户：" + status.label)
         XCTAssertFalse(status.label.contains("原生播放@"), status.label)
         return status.label
+    }
+
+    /// 3.5.1: a film starts in black. The viewer can leave while it is black, also while the page
+    /// has not even asked for the file yet, and black never stays: not for a film that the page
+    /// gives up, not after the app was behind another.
+    @MainActor func testAFilmStartsInBlackAndBlackNeverStays() {
+        let (app, status) = openSlowServer("看了一半，服务器很慢")
+        let sign = app.descendants(matching: .any)["player.waiting"], leave = app.buttons["player.start.leave"], picture = app.descendants(matching: .any)["playerVideo"]
+        func press(_ title: String) { let button = app.buttons[title]; for _ in 0..<4 where !button.isHittable { app.webViews.firstMatch.swipeUp() }; button.tap() }
+        XCTAssertTrue(sign.waitForExistence(timeout: 3), app.debugDescription)
+        // (The tree of the tests lists what is hidden as well, the page under a film included.)
+        XCTAssertFalse(picture.isHittable || app.buttons["playbackTime"].isHittable || app.sliders.firstMatch.isHittable, "no player on the black: " + app.debugDescription)
+        Thread.sleep(forTimeInterval: 5)
+        XCTAssertTrue(sign.label.contains("正在加载") && (sign.label.contains("正在哄服务器交出影片") || sign.label.contains("影片来啦")), "after some seconds it says what it waits for: " + sign.label)
+        keep(app, "black-start")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.springboard").icons.firstMatch.waitForExistence(timeout: 10))
+        app.activate()
+        XCTAssertTrue(leave.waitForExistence(timeout: 5), app.debugDescription)
+        leave.tap()
+        XCTAssertTrue(sign.waitForNonExistence(timeout: 2), app.debugDescription)
+        XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription)
+        // The page announces a film and says later that none comes.
+        press("说要播，三秒后作罢")
+        XCTAssertTrue(sign.waitForExistence(timeout: 2), app.debugDescription)
+        XCTAssertTrue(sign.waitForNonExistence(timeout: 6), app.debugDescription)
+        // The viewer leaves before the page has the film's address: it is not played after all.
+        press("说要播，五秒后才播")
+        XCTAssertTrue(leave.waitForExistence(timeout: 2), app.debugDescription); leave.tap()
+        XCTAssertTrue(sign.waitForNonExistence(timeout: 2), app.debugDescription)
+        Thread.sleep(forTimeInterval: 7)
+        XCTAssertFalse(picture.exists || sign.exists, app.debugDescription)
+        print("Left before the address: " + status.label)
+        XCTAssertTrue(status.label.contains("stopped") && !status.label.contains("原生出错") && !status.label.contains("播放被拒"), status.label)
+        // Pressed on a native page and left before the server's page has said a word: what it says later neither
+        // brings the black back nor plays the film.
+        press("在原生页面点播放，五秒后才播")
+        XCTAssertTrue(leave.waitForExistence(timeout: 2), app.debugDescription); leave.tap()
+        XCTAssertTrue(sign.waitForNonExistence(timeout: 2), app.debugDescription)
+        for _ in 0..<14 { Thread.sleep(forTimeInterval: 0.5); XCTAssertFalse(picture.exists || sign.exists, "it came by itself: " + app.debugDescription) }
+        // And the next one plays.
+        press("很快的服务器")
+        XCTAssertTrue(picture.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(sign.waitForNonExistence(timeout: 2), app.debugDescription)
+        keep(app, "out-of-black")
+        XCTAssertTrue(picture.waitForNonExistence(timeout: 40), "it ends by itself, and nothing is left")
+        XCTAssertFalse(sign.exists, app.debugDescription)
+    }
+
+    /// 3.5.1: from one episode to the next the screen is black, also while the page has not asked for the next one yet.
+    @MainActor func testTheNextEpisodeComesOutOfBlackAndNotOutOfThePage() {
+        let (app, _) = openSlowServer("有下一集，要等三秒")
+        let sign = app.descendants(matching: .any)["player.waiting"], next = app.buttons["下一集"], leave = app.buttons["player.start.leave"]
+        XCTAssertTrue(sign.waitForNonExistence(timeout: 10), app.debugDescription)
+        if !next.isHittable { app.descendants(matching: .any)["playerVideo"].tap() }
+        XCTAssertTrue(next.waitForExistence(timeout: 5), app.debugDescription); next.tap()
+        XCTAssertTrue(sign.waitForExistence(timeout: 2), "black takes the first one's place: " + app.debugDescription)
+        Thread.sleep(forTimeInterval: 1.5)
+        // (The tree lists the page under the black as well: what is seen decides.)
+        XCTAssertTrue(sign.exists && leave.exists, app.debugDescription)
+        XCTAssertLessThan(brightest(app, app.buttons["很慢的服务器"].frame), 0.1, "the page shows between two episodes")
+        keep(app, "between-two-episodes")
+        XCTAssertTrue(sign.waitForNonExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.descendants(matching: .any)["playerVideo"].exists, app.debugDescription)
+        // The viewer leaves: no black for an episode that was chosen before.
+        if !app.buttons["退出播放"].isHittable { app.descendants(matching: .any)["playerVideo"].tap() }
+        app.buttons["退出播放"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["playerVideo"].waitForNonExistence(timeout: 3), app.debugDescription)
+        XCTAssertFalse(sign.waitForExistence(timeout: 2), app.debugDescription)
+    }
+
+    /// 3.5.1: a jump made in a pause says what it waits for, as one while the film runs.
+    @MainActor func testAJumpInAPauseSaysThatItIsWaitedFor() {
+        let (app, _) = openSlowServer("跳转要等六秒的服务器")
+        let sign = app.descendants(matching: .any)["player.loading"], picture = app.descendants(matching: .any)["playerVideo"]
+        XCTAssertTrue(app.descendants(matching: .any)["player.waiting"].waitForNonExistence(timeout: 10), app.debugDescription)
+        if !app.buttons["暂停"].isHittable { picture.tap() }
+        app.buttons["暂停"].tap()
+        XCTAssertTrue(app.buttons["播放"].waitForExistence(timeout: 3), app.debugDescription)
+        app.sliders.firstMatch.adjust(toNormalizedSliderPosition: 0.8)
+        XCTAssertTrue(sign.waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertTrue(sign.label.contains("正在跳过去"), sign.label)
+        keep(app, "jump-in-a-pause")
+        XCTAssertTrue(sign.waitForNonExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.buttons["播放"].exists, "it is still paused: " + app.debugDescription)
+    }
+
+    /// How bright the brightest point in this part of the screen is, from 0 to 1.
+    @MainActor private func brightest(_ app: XCUIApplication, _ frame: CGRect) -> Double {
+        guard let image = app.screenshot().image.cgImage, app.frame.width > 0 else { return 1 }
+        let scale = CGFloat(image.width) / app.frame.width
+        guard let part = image.cropping(to: frame.applying(CGAffineTransform(scaleX: scale, y: scale))) else { return 1 }
+        let width = 40, height = 20; var pixels = [UInt8](repeating: 255, count: width * height)
+        pixels.withUnsafeMutableBytes { CGContext(data: $0.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)?.draw(part, in: CGRect(x: 0, y: 0, width: width, height: height)) }
+        return Double(pixels.max() ?? 255) / 255
     }
 
     /// 3.5.0: a film refused because of a phone call is asked about once at a time, and may be tried as often as the viewer likes.

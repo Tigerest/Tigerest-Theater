@@ -10,6 +10,9 @@ public struct IntroSkip: Sendable {
     private var seekDeadline: Double?
     public private(set) var button = false
 
+    /// Where the opening lies, when it is known.
+    public var span: ClosedRange<Double>? { end > start ? start...end : nil }
+
     public init() {}
 
     public mutating func clear() { self = Self() }

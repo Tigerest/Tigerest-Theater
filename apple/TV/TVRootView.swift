@@ -6,18 +6,16 @@ struct TVRootView: View {
     @Environment(\.tvAccent) private var accent
     @FocusState private var focused: String?
     @State private var showQuality = false
-    @State private var choosingSort = false
-    @State private var searchText = ""
     /// The player or its 播放提示 is on screen (the usage tour waits for the home page).
     var playing = false
     @StateObject private var tourStore = TVTourStore()
     @State private var tour: TVTour?
     @State private var tourFrames: [String: CGRect] = [:]
     @State private var homeDialog = false
+    @State private var leavingAccount = false
     @State private var homeActivity = 0
     /// How far the detail page showing now has scrolled; its picture follows.
     @State private var detailScroll: CGFloat = 0
-    private let columns = [GridItem(.adaptive(minimum: 210, maximum: 260), spacing: 32, alignment: .top)]
 
     var body: some View {
         let exitContext = model.navigationContext
@@ -40,13 +38,15 @@ struct TVRootView: View {
                     if let item = model.selectedItem {
                         TVDetailView(model: model, item: item) { detailScroll = $0 }
                     } else if let page = model.currentPage, ["Series", "Season"].contains(page.item["Type"].string ?? "") {
-                        TVDetailView(model: model, item: page.item, children: page.items, hasMore: page.hasMore) { detailScroll = $0 }
+                        TVDetailView(model: model, item: page.item, children: page.items, hasMore: page.hasMore, read: page.readAt != nil) { detailScroll = $0 }
                     } else if model.currentPage == nil {
                         TVHomeView(model: model) { dialogOpen in homeDialog = dialogOpen; homeActivity += 1 }
                     } else if let wall = model.currentAnimeWall {
                         TVAnimeWallView(app: model, wall: wall)
-                    } else {
-                        browsing
+                    } else if model.currentPage?.kind == .search, let search = model.search {
+                        TVSearchView(app: model, search: search)
+                    } else if let page = model.currentWall {
+                        TVLibraryWallView(app: model, page: page).id(page.id)
                     }
                 } else {
                     TVLoginView(model: model)
@@ -55,6 +55,7 @@ struct TVRootView: View {
             .padding(.horizontal, 64)
             .padding(.vertical, 32)
         }
+        .overlay(alignment: .bottom) { TVNotice(text: model.notice) }
         .preferredColorScheme(.dark)
         .modifier(TVExitHandler(enabled: !showQuality && !model.showServerPicker && (model.canGoBack || (!model.isAuthenticated && model.serverMode != nil))) {
             model.handleExit(from: exitContext)
@@ -71,6 +72,10 @@ struct TVRootView: View {
                 TVTourView(tour: tour, frames: tourFrames) { change in changeTour(change) }
                     .presentationBackground(.clear)
             }
+        }
+        .fullScreenCover(isPresented: $leavingAccount) {
+            TVPlayedConfirm(title: "退出登录？", message: "这台电视会忘掉这个服务器的登录，下次要重新输入密码。最近的搜索和存下的片名一并删除。",
+                            action: "退出登录", destructive: true) { Task { await model.logout() } }
         }
         .onPreferenceChange(TVTourFrames.self) { tourFrames = $0 }
         .onChange(of: model.focusTarget) { _, target in focused = target }
@@ -115,7 +120,7 @@ struct TVRootView: View {
     /// The home page is showing and nothing covers it.
     private var onHome: Bool {
         model.isAuthenticated && model.currentPage == nil && model.selectedItem == nil
-            && !playing && !showQuality && !model.showServerPicker && !homeDialog
+            && !playing && !showQuality && !model.showServerPicker && !homeDialog && !leavingAccount
     }
     private var homeIdle: Bool {
         onHome && !model.libraries.isEmpty && !model.homeLoading && !model.busy && model.error == nil && model.homeError == nil
@@ -141,35 +146,44 @@ struct TVRootView: View {
                 }
             }
             Spacer()
-            if model.fixtureMode {
-                Label("隔离测试", systemImage: "testtube.2")
-                    .font(.callout).foregroundStyle(.orange)
-                    .accessibilityIdentifier("tv.fixture").accessibilityValue("引导 " + tourStore.progress)
-            }
-            if model.busy {
-                ProgressView().accessibilityLabel("正在加载")
-            }
-            if model.isAuthenticated {
-                Button { model.openServerSettings() } label: { Label("服务器", systemImage: "server.rack") }
-                    .accessibilityIdentifier("tv.servers").focused($focused, equals: "tv.servers")
-                    .tvTourTarget("tv.servers")
-                Button { showQuality = true } label: { Label("播放设置", systemImage: "slider.horizontal.3") }
-                    .accessibilityIdentifier("tv.quality")
-                    .focused($focused, equals: "tv.quality")
-                    .tvTourTarget("tv.quality")
-                if !model.canGoBack {
-                    Button { Task { await model.refresh() } } label: { Label("刷新", systemImage: "arrow.clockwise") }
-                        .disabled(model.busy)
-                        .accessibilityIdentifier("tv.refresh")
-                        .focused($focused, equals: "tv.refresh")
-                        .tvTourTarget("tv.refresh")
+            // Never narrower than their words: a long name beside them gives way.
+            HStack(spacing: 24) {
+                if model.fixtureMode {
+                    Label("隔离测试", systemImage: "testtube.2")
+                        .font(.callout).foregroundStyle(.orange)
+                        .accessibilityIdentifier("tv.fixture").accessibilityValue("引导 " + tourStore.progress)
                 }
-                Button { Task { await model.logout() } } label: { Label("退出登录", systemImage: "rectangle.portrait.and.arrow.right") }
-                    .accessibilityIdentifier("tv.logout")
-                    .focused($focused, equals: "tv.logout")
-                    .tvTourTarget("tv.logout")
+                if model.busy {
+                    ProgressView().accessibilityLabel("正在加载")
+                }
+                if model.isAuthenticated {
+                    if model.search == nil {
+                        Button { Task { await model.openSearch() } } label: { Label("搜索", systemImage: "magnifyingglass") }
+                            .accessibilityIdentifier("tv.search").focused($focused, equals: "tv.search")
+                    }
+                    Button { model.openServerSettings() } label: { Label("服务器", systemImage: "server.rack") }
+                        .accessibilityIdentifier("tv.servers").focused($focused, equals: "tv.servers")
+                        .tvTourTarget("tv.servers")
+                    Button { showQuality = true } label: { Label("播放设置", systemImage: "slider.horizontal.3") }
+                        .accessibilityIdentifier("tv.quality")
+                        .focused($focused, equals: "tv.quality")
+                        .tvTourTarget("tv.quality")
+                    if !model.canGoBack {
+                        Button { Task { await model.refresh() } } label: { Label("刷新", systemImage: "arrow.clockwise") }
+                            .disabled(model.busy)
+                            .accessibilityIdentifier("tv.refresh")
+                            .focused($focused, equals: "tv.refresh")
+                            .tvTourTarget("tv.refresh")
+                    }
+                    Button { leavingAccount = true } label: { Label("退出登录", systemImage: "rectangle.portrait.and.arrow.right") }
+                        .accessibilityIdentifier("tv.logout")
+                        .focused($focused, equals: "tv.logout")
+                        .tvTourTarget("tv.logout")
+                }
             }
+            .fixedSize()
         }
+        .lineLimit(1)
     }
 
     private func errorBanner(_ message: String) -> some View {
@@ -178,6 +192,8 @@ struct TVRootView: View {
             Text(message).font(.callout).lineLimit(3)
             Spacer(minLength: 16)
             if model.isAuthenticated {
+                // Trying again is refused again: the way out stands first.
+                if TVAppModel.signInExpired(message) { TVSignInAgain(model: model) }
                 Button("重试") { Task { await model.retry() } }
                     .disabled(model.busy)
                     .accessibilityIdentifier("tv.retry")
@@ -188,104 +204,19 @@ struct TVRootView: View {
         .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 18))
         .accessibilityIdentifier("tv.error")
     }
+}
 
-    private var browsing: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 44) {
-                    if let page = model.currentPage {
-                        Text(page.title).font(.largeTitle.bold())
-                        if model.currentPageIsLibrary { libraryTools(page) }
-                        if page.items.isEmpty, !model.busy, model.error == nil {
-                            if page.search.isEmpty { emptyState("这里还没有媒体", symbol: "film") }
-                            else { emptyState("没有找到「\(page.search)」", symbol: "magnifyingglass") }
-                        }
-                        itemGrid(page.items)
-                        if page.hasMore {
-                            Button("加载更多") { Task { await model.loadMore() } }
-                                .disabled(model.busy)
-                                .accessibilityIdentifier("tv.loadMore")
-                                .focused($focused, equals: "tv.loadMore")
-                        }
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 24)
-            }
-            .onAppear { revealBrowseTarget(model.focusTarget, using: proxy) }
-            .onChange(of: model.focusTarget) { _, target in revealBrowseTarget(target, using: proxy) }
-        }
-        .accessibilityIdentifier("tv.browse")
-    }
-
-    /// Sort and search for a library's poster wall.
-    private func libraryTools(_ page: TVBrowsePage) -> some View {
-        HStack(spacing: 28) {
-            Button { choosingSort = true } label: {
-                Label("排序：" + model.librarySort.title, systemImage: "arrow.up.arrow.down")
-            }
-            .disabled(model.busy)
-            .accessibilityIdentifier("tv.library.sort")
-            .focused($focused, equals: "tv.library.sort")
-            TextField("搜索这个媒体库", text: $searchText)
-                .frame(width: 560)
-                .onSubmit { Task { await model.searchLibrary(searchText) } }
-                .accessibilityIdentifier("tv.library.search")
-                .focused($focused, equals: "tv.library.search")
-            if !page.search.isEmpty {
-                Button("清除搜索") { searchText = ""; Task { await model.searchLibrary("") } }
-                    .disabled(model.busy)
-                    .accessibilityIdentifier("tv.library.clearSearch")
-            }
-            Spacer()
-        }
-        .font(.system(size: 24, weight: .semibold))
-        .focusSection()
-        .onAppear { searchText = page.search }
-        .onChange(of: page.id) { _, _ in searchText = page.search }
-        .confirmationDialog("排序", isPresented: $choosingSort) {
-            ForEach(EmbyLibrarySort.allCases, id: \.rawValue) { sort in
-                Button((sort == model.librarySort ? "✓ " : "") + sort.title) { Task { await model.setLibrarySort(sort) } }
-            }
-        }
-    }
-
-    private func revealBrowseTarget(_ target: String?, using proxy: ScrollViewProxy) {
-        guard let target, target.hasPrefix("tv.item.") else { return }
-        proxy.scrollTo(String(target.dropFirst("tv.item.".count)), anchor: .center)
-        focused = target
-    }
-
-    private func itemGrid(_ items: [JSONValue]) -> some View {
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 40) {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                Button { Task { await model.open(item) } } label: {
-                    TVMediaCard(item: item, imageURL: model.client?.homeArtworkURL(for: item, purpose: .poster), artworkAspectRatio: 2.0 / 3.0)
-                }
-                .buttonStyle(TVGalleryButtonStyle()).focusEffectDisabled()
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(focused == "tv.item.\(TVMedia.id(item))" ? accent.color : .clear, lineWidth: 3))
-                .scaleEffect(focused == "tv.item.\(TVMedia.id(item))" ? 1.025 : 1)
-                .accessibilityLabel([TVMedia.title(item), TVMedia.subtitle(item)].filter { !$0.isEmpty }.joined(separator: ", "))
-                .accessibilityIdentifier("tv.item.\(TVMedia.id(item))")
-                .focused($focused, equals: "tv.item.\(TVMedia.id(item))")
-                .id(TVMedia.id(item))
-            }
-        }
-    }
-
-    private func emptyState(_ title: String, symbol: String) -> some View {
-        VStack(spacing: 20) {
-            Image(systemName: symbol).font(.system(size: 65)).foregroundStyle(.secondary)
-            Text(title).font(.title3).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, minHeight: 300)
-    }
+/// The way out of a sign-in the server does not know any more.
+struct TVSignInAgain: View {
+    @ObservedObject var model: TVAppModel
+    var body: some View { Button("重新登录") { model.signInAgain() }.accessibilityIdentifier("tv.signInAgain") }
 }
 
 struct TVLoginView: View {
     @ObservedObject var model: TVAppModel
     @State private var username = ""
     @State private var password = ""
+    @State private var showsPassword = false
     @FocusState private var focused: String?
 
     var body: some View {
@@ -306,20 +237,29 @@ struct TVLoginView: View {
                         TextField("服务器地址（含 http:// 或 https://）", text: $model.serverURL)
                             .accessibilityIdentifier("tv.login.server")
                             .focused($focused, equals: "server")
+                            .onSubmit { model.findServer() }
+                        if let found = model.foundServer {
+                            Label(found, systemImage: "checkmark.circle").font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                                .accessibilityIdentifier("tv.login.found")
+                        }
                     }
                     TextField("用户名", text: $username)
                         .textContentType(.username)
                         .accessibilityIdentifier("tv.login.username")
                         .focused($focused, equals: "username")
-                    SecureField("密码", text: $password)
+                    Group {
+                        if showsPassword { TextField("密码", text: $password).textInputAutocapitalization(.never).autocorrectionDisabled() }
+                        else { SecureField("密码", text: $password) }
+                    }
                         .textContentType(.password)
                         .accessibilityIdentifier("tv.login.password")
                         .focused($focused, equals: "password")
+                    Button { showsPassword.toggle() } label: { Label("显示密码", systemImage: showsPassword ? "checkmark.square.fill" : "square").font(.callout) }
+                        .accessibilityIdentifier("tv.login.showPassword").accessibilityValue(showsPassword ? "开" : "关")
                     HStack(spacing: 24) {
                         Button("登录") {
-                            let submittedPassword = password
-                            password = ""
-                            Task { await model.login(username: username, password: submittedPassword) }
+                            // Kept for another try; the form is gone once the server has accepted it.
+                            Task { await model.login(username: username, password: password) }
                         }
                         .disabled(model.busy)
                         .accessibilityIdentifier("tv.login.submit")
@@ -346,12 +286,13 @@ struct TVLoginView: View {
         }
         .padding(.horizontal, 30)
         .frame(maxHeight: .infinity)
-        .onAppear { focused = model.serverMode == nil ? "dedicated" : model.serverMode == .selfHosted ? "server" : "username" }
-        .onChange(of: model.serverMode) { _, mode in
-            password = ""
-            focused = mode == nil ? "dedicated" : mode == .selfHosted ? "server" : "username"
-        }
+        .onAppear { focused = first }
+        .onChange(of: model.serverMode) { _, _ in password = ""; showsPassword = false; focused = first }
+        .onChange(of: model.loginFault) { _, fault in if let fault { focused = fault.field.rawValue } }
     }
+
+    /// What is still missing: the address, unless it is known.
+    private var first: String { model.serverMode == nil ? "dedicated" : model.serverMode == .selfHosted && model.serverURL.isEmpty ? "server" : "username" }
 
     private func modeButton(_ title: String, subtitle: String, symbol: String, mode: TVServerMode) -> some View {
         Button { model.selectServer(mode) } label: {
@@ -456,11 +397,17 @@ struct TVWatchProgress: View {
 struct TVArtwork: View {
     let url: URL?
     let symbol: String
+    /// All of the picture, on itself out of focus, where its shape is not the frame's.
+    var whole = false
     var body: some View {
         GeometryReader { geometry in
             AsyncImage(url: url) { phase in
                 if let image = phase.image {
-                    image.resizable().scaledToFill()
+                    if whole {
+                        image.resizable().scaledToFill().frame(width: geometry.size.width, height: geometry.size.height).clipped()
+                            .blur(radius: 24, opaque: true).overlay(.black.opacity(0.45))
+                            .overlay { image.resizable().scaledToFit() }
+                    } else { image.resizable().scaledToFill() }
                 } else {
                     ZStack {
                         LinearGradient(colors: [Color(red: 0.12, green: 0.27, blue: 0.39), Color(red: 0.06, green: 0.12, blue: 0.22)],

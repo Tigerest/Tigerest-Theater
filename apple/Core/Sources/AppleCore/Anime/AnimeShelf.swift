@@ -282,7 +282,7 @@ public actor AnimeShelf {
     private var again: Task<Void, Never>?
     private var index: AnimeIndex?
     private var hidden: [String: String] = [:]
-    private var busy = false, error = ""
+    private var busy = false, failed = false, error = ""
     private var listeners: [UUID: AsyncStream<Snapshot>.Continuation] = [:]
     private var learning: Task<Void, Never>?
 
@@ -326,7 +326,9 @@ public actor AnimeShelf {
     private func fail(_ error: any Error) {
         busy = false
         if stopped || error is CancellationError || (error as? URLError)?.code == .cancelled { return }
-        self.error = (error as? EmbyClientError).map { "\($0)" } ?? error.localizedDescription
+        self.error = error.localizedDescription
+        // Read part of the way: it stays so until it was read to the end, whatever builds the index again meanwhile.
+        failed = !complete
         emit()
     }
 
@@ -338,7 +340,8 @@ public actor AnimeShelf {
         let library = AnimeLibrary(id: view.id, name: view.name, type: view.type, lists: lists)
         hidden = library.hidden
         index = AnimeIndex(library: library, works: works, clock: AnimeClock(now: now(), zone: zone))
-        error = ""
+        if complete { failed = false }
+        if !failed { error = "" }
         emit()
     }
 
@@ -482,8 +485,8 @@ public actor AnimeShelf {
     /// true when the index was built again.
     @discardableResult public func refresh(force: Bool = false) async -> Bool {
         // A first read that failed part way is read again, not left where it stopped.
-        if started, !complete, !error.isEmpty, !busy, !stopped, !refreshing {
-            started = false; error = ""; emit()
+        if started, failed, !busy, !stopped, !refreshing {
+            started = false; failed = false; error = ""; emit()
             await start()
             return complete
         }

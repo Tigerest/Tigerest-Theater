@@ -30,6 +30,10 @@ abstract class Screen(val host: Host) {
     open fun key(event: KeyEvent): Boolean = false
     /** The app goes to the background or comes back while this page is on top. */
     open fun background(on: Boolean) {}
+    /** The page comes over the one it was opened from, which can be seen below it until [Host.covered]. */
+    open val comesOver = false
+    /** How black the screen is because of this page: the page below comes out of that when this one goes. */
+    open val darkness = 0f
     internal fun end() { closed(); scope.cancel() }
 }
 
@@ -37,6 +41,8 @@ interface Host {
     val activity: Activity
     val model: AppModel
     fun open(screen: Screen)
+    /** [screen], which came over another page, hides it now. */
+    fun covered(screen: Screen)
     /** Puts [screen] in the place of the page on top. */
     fun replace(screen: Screen)
     /** Leaves the page on top. */
@@ -49,7 +55,7 @@ interface Host {
     fun choose(title: String, options: List<Option>, selected: Int = -1, onPick: (Int) -> Unit)
     fun confirm(title: String, text: String, yes: String, no: String = "取消", onYes: () -> Unit)
 }
-data class Option(val title: String, val note: String? = null, val enabled: Boolean = true)
+data class Option(val title: String, val note: String? = null, val enabled: Boolean = true, /** In force as well as the selected one: a list may hold two choices in one. */ val marked: Boolean = false)
 
 /** What the player is asked to play. */
 data class PlayRequest(

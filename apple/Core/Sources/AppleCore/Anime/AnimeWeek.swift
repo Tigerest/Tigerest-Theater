@@ -6,11 +6,11 @@ import Foundation
 /// on the index's clock.
 public struct AnimeWeek: Sendable {
     public struct Entry: Sendable, Equatable {
-        /// Its place among the week's entries, in the order they were found.
+        /// Its place among the week's entries, in the order they were found; those beside the week come after them.
         public var at = 0
         public var title: String
         public var minutes: Int
-        /// '25:30'; `timeTitle` then says '次日 01:30'.
+        /// '25:30'; `timeTitle` then says '次日 01:30'. Beside the week the day it ended or begins: '12/24 播完'.
         public var time: String, timeTitle: String
         /// The episode of this week; 0 without one.
         public var number: Double
@@ -41,6 +41,9 @@ public struct AnimeWeek: Sendable {
     /// Finished this quarter, and not yet started (with the day they start).
     public var finished: [String] = []
     public var later: [String] = []
+    /// The same works as entries, a season once: what finished last and what begins first in front. One that goes on this week, or of which more is to come, has not finished.
+    public var finishedBeside: [Entry] = []
+    public var laterBeside: [Entry] = []
     public var totals = Totals()
     public var enriched: Bool
     public var quarter: String
@@ -60,6 +63,11 @@ public struct AnimeWeek: Sendable {
         }
         if aired { return ("wait", "已播出 · 等待入库") }
         return day.today && !label.isEmpty ? ("wait", "今天 \(label) 播出") : ("", "还没播出")
+    }
+
+    /// How far the viewer is with a season that has finished.
+    static func seen(_ season: AnimeSeasonCard) -> (String, String) {
+        season.watched == 0 ? ("in", "已入库") : season.unwatched != 0 ? ("wait", "还有 \(season.unwatched) 集没看") : ("in", "看完了")
     }
 }
 
@@ -91,6 +99,7 @@ extension AnimeIndex {
                     for match in season.matches where owner[match.id] == nil { owner[match.id] = (cardAt, seasonAt, match) }
                 }
             }
+            var over: [(day: String, entry: AnimeWeek.Entry)] = [], ahead: [(day: String, entry: AnimeWeek.Entry)] = []
             for item in answer.items {
                 guard let slot = AnimeSlot(start: item.details.broadcastStart, local: clock.local, near: clock.now), let dayAt = places[slot.weekday] else { continue }
                 let day = week.days[dayAt], found = owner[item.subject]
@@ -106,12 +115,18 @@ extension AnimeIndex {
                 let isMine = card.map(following) ?? false
                 if place == nil, let first = dated.first, let last = dated.last {
                     let listed = shown(card != nil, isMine)
+                    func beside(_ day: String, _ said: String, _ state: (String, String)?) -> (day: String, entry: AnimeWeek.Entry) {
+                        let date = day.split(separator: "-").compactMap { Int($0) }, state = state ?? ("", "片库里没有")
+                        return (day, AnimeWeek.Entry(title: title, minutes: 0, time: (date.count == 3 ? "\(date[1])/\(date[2])" : day) + " " + said, timeTitle: "", number: 0, kind: state.0, state: state.1,
+                                                     card: found?.card, season: found?.season, mine: isMine, carried: item.carried,
+                                                     poster: card.flatMap { Self.poster($0, season) }, image: found == nil ? item.image ?? "" : "", subjectId: item.subject))
+                    }
                     if AnimeText.before(last.airdate, week.days[0].day) {
-                        if listed { week.finished.append(title) }
+                        if listed { week.finished.append(title); over.append(beside(last.airdate, "播完", season.map(AnimeWeek.seen))) }
                         continue
                     }
                     if AnimeText.before(week.days[6].day, first.airdate) {
-                        if listed { week.later.append(title + " " + AnimeText.replacingFirst(AnimeText.slice(first.airdate, 5), "-", "/")) }
+                        if listed { week.later.append(title + " " + AnimeText.replacingFirst(AnimeText.slice(first.airdate, 5), "-", "/")); ahead.append(beside(first.airdate, "开播", season.map { _ in ("", "还没播出") })) }
                         continue
                     }
                 }
@@ -131,6 +146,20 @@ extension AnimeIndex {
                                            card: found?.card, season: found?.season, mine: isMine, carried: item.carried,
                                            poster: card.flatMap { Self.poster($0, season) }, image: found == nil ? item.image ?? "" : "", subjectId: item.subject))
             }
+            // Two parts of one season are one work here: where it goes on, or what is to come of it, is what counts.
+            var told = Set(week.entries.compactMap(Self.place))
+            func once(_ list: [(day: String, entry: AnimeWeek.Entry)], last: Bool) -> [AnimeWeek.Entry] {
+                list.enumerated().sorted { a, b in
+                    var order = AnimeText.order(a.element.day, b.element.day) * (last ? -1 : 1)
+                    if order == 0 { order = AnimeText.order(a.element.entry.title, b.element.entry.title) }
+                    if order == 0 { order = AnimeText.order(a.element.entry.subjectId, b.element.entry.subjectId) }
+                    return order != 0 ? order < 0 : a.offset < b.offset
+                }.map(\.element.entry).filter { entry in Self.place(entry).map { told.insert($0).inserted } ?? true }
+            }
+            week.laterBeside = once(ahead, last: false)
+            week.finishedBeside = once(over, last: true)
+            for at in week.finishedBeside.indices { week.finishedBeside[at].at = week.entries.count + at }
+            for at in week.laterBeside.indices { week.laterBeside[at].at = week.entries.count + week.finishedBeside.count + at }
         } else {
             // Emby alone: what is airing in the library, on the weekday its last three episodes share.
             for (cardAt, card) in cards.enumerated() {
@@ -157,4 +186,7 @@ extension AnimeIndex {
         }
         return week
     }
+
+    /// The season an entry of the week stands for; nil for a show the library does not have.
+    private static func place(_ entry: AnimeWeek.Entry) -> [Int]? { entry.card.flatMap { card in entry.season.map { [card, $0] } } }
 }

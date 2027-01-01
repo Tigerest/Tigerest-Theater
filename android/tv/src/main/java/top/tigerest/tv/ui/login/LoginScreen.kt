@@ -3,6 +3,7 @@ package top.tigerest.tv.ui.login
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.text.InputType
 import android.text.method.PasswordTransformationMethod
 import android.view.Gravity
@@ -21,6 +22,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.tigerest.theater.DiagnosticsLog
+import top.tigerest.theater.Repeats
 import top.tigerest.theater.ServerCheck
 import top.tigerest.tv.core.ServerRecord
 import top.tigerest.tv.core.Session
@@ -44,6 +47,14 @@ class LoginScreen(host: Host, private val canLeave: Boolean, private val again: 
     /** The server of the list that is being connected to. */
     private var connecting: String? = null
     private val busy get() = job?.isActive == true
+    /** A server that did not answer: how it is asked, where words about it go, and what follows when it is there. */
+    private class Away(val mode: String, val address: String, val say: (String) -> Unit, val load: () -> Unit)
+    private var away: Away? = null
+    /** Asks that server again by itself. Only questions: a password is sent when 登录 is pressed, and never again. */
+    private val repeats = Repeats(scope, { model.schedule(away?.address.orEmpty()) }, { limit -> away?.let { signIn.answers(it.mode, it.address, limit) } == true }, { away?.load?.invoke() }, { away?.say?.invoke(it.text) },
+        { withContext(Dispatchers.IO) { away?.let { ServerCheck.online(it.address) } != false } }, SystemClock::elapsedRealtime, { DiagnosticsLog.app.record("info", it) })
+    private fun repeat(away: Away) { this.away = away; repeats.failed() }
+    private fun forgetAway() { repeats.stop(); away = null }
 
     override fun create(): View = FrameLayout(context).apply {
         val sky = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
@@ -62,17 +73,27 @@ class LoginScreen(host: Host, private val canLeave: Boolean, private val again: 
     private fun picture(name: String, sample: Int) = runCatching { context.assets.open("shared/home-art/$name.png").use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) } }.getOrNull()
 
     override fun shown(first: Boolean) {
+        repeats.watch(true)
         if (!first) return
         val current = model.servers.records.firstOrNull { it.key == model.servers.currentKey }
         if (again && current != null) form(current, "登录已失效，请重新输入密码") else servers()
     }
     override fun back(): Boolean {
         val form = form
+        forgetAway()
         if (busy) { stop(); if (form != null) form.say(null) else servers(connecting); return true }
         if (form == null || first) return false
         servers(form.record?.key); return true
     }
     override fun closed() = stop()
+    override fun hidden() = repeats.watch(false)
+    override fun background(on: Boolean) = repeats.watch(!on)
+    /** Any key: the viewer turns to something else, and nothing this page does by itself may get in the way. */
+    override fun key(event: KeyEvent): Boolean {
+        val left = away ?: return false
+        if (event.action == KeyEvent.ACTION_DOWN) { if (form == null) job?.cancel(); look?.cancel(); forgetAway(); left.say(Repeats.NO_ANSWER) }
+        return false
+    }
     private fun stop() { job?.cancel(); look?.cancel() }
 
     private fun show(content: View, focus: View?) {
@@ -87,14 +108,14 @@ class LoginScreen(host: Host, private val canLeave: Boolean, private val again: 
 
     /** [focus]: the key of the server to stand on, else the one in use or the first. */
     private fun servers(focus: String? = null, problem: String? = null) {
-        look?.cancel(); form = null; first = false; rows.clear()
+        look?.cancel(); forgetAway(); form = null; first = false; rows.clear()
         hint.text = if (canLeave) "切换、添加或管理服务器。\n按返回键回到首页。" else "选择服务器，开始观看你的媒体库。"
         val records = model.servers.records
         val list = context.column(12) {
             setPadding(dp(12), dp(40), dp(12), dp(30))
             if (records.isNotEmpty()) addView(context.label("已连接的服务器", 17, bold = true))
             for (record in records) addView(context.row(12) {
-                val card = card(record.title, if (record.key == model.servers.currentKey) "当前" else null) { connect(record) }
+                val card = card(record.title, if (record.key == model.servers.currentKey) "当前" else null) { forgetAway(); repeats.viewer(); connect(record) }
                 rows[record.key] = card
                 addView(card.card, linear(0, WRAP, 1f)); addView(TvButton(context, "管理") { manage(record) }.apply { contentDescription = "管理 " + record.title })
             }, linear(MATCH))
@@ -133,7 +154,10 @@ class LoginScreen(host: Host, private val canLeave: Boolean, private val again: 
         if (canLeave && record.key == model.servers.currentKey) { host.close(); return }
         val session = model.servers.session(record.key) ?: return form(record, null)
         connecting = record.key; rows[record.key]?.state?.say("正在连接…", Look.TEXT)
-        attempt({ servers(record.key, it.message) }) {
+        attempt({ problem ->
+            servers(record.key, problem.message)
+            if (problem.unanswered) repeat(Away(record.mode, record.address, { rows[record.key]?.state?.say(it, Look.WARN) }) { connect(record) })
+        }) {
             try {
                 val (found, info) = signIn.resume(record, session)
                 enter(found, record.mode, info.name, record.key)
@@ -178,6 +202,8 @@ class LoginScreen(host: Host, private val canLeave: Boolean, private val again: 
         fun say(text: String?, problem: Boolean = false, working: Boolean = false) { line.text = text; line.setTextColor(if (problem) Look.WARN else Look.MUTED); spinner.visible(working) }
         fun viewOf(field: SignInProblem.Field) = when (field) { SignInProblem.Field.ADDRESS -> address; SignInProblem.Field.USER -> name; SignInProblem.Field.PASSWORD -> password; SignInProblem.Field.NONE -> null }
             ?.takeIf { it.isAttachedToWindow } ?: buttons.getChildAt(0)
+        /** An address that was just typed is the first thing to look at. */
+        fun away(mode: String, address: String, load: () -> Unit) = Away(mode, address, { say(if (this.address.isAttachedToWindow) it.replace(Repeats.NO_ANSWER, NO_ANSWER_TYPED) else it, problem = true) }, load)
         fun fail(problem: SignInProblem) { say(problem.message, problem = true); viewOf(problem.field).requestFocus() }
     }
     /** Up and down always leave a field (its own cursor would take the first press), and the keyboard's button goes the same way. */
@@ -208,15 +234,20 @@ class LoginScreen(host: Host, private val canLeave: Boolean, private val again: 
 
     /** [record]: a server from the list, whose address is known. [moved]: the new address of that server. */
     private fun signInForm(mode: String, record: ServerRecord?, moved: String?, message: String?) {
+        forgetAway()
         val asks = mode == ServerRecord.CUSTOM && record == null
         val form = Form(record, record?.title ?: if (asks) "自己的服务器" else "专用服务器", if (asks) "Emby 或 Jellyfin" else moved ?: record?.address?.takeUnless { record.dedicated } ?: "自动选择可用线路")
         fun address() = moved ?: record?.address ?: form.address.text.toString()
         fun submit() {
             if (busy) return
-            look?.cancel(); closeKeyboard(); form.say("正在登录…", working = true)
+            look?.cancel(); forgetAway(); repeats.viewer(); closeKeyboard(); form.say("正在登录…", working = true)
             // What was typed at this moment: the fields can be changed while the server is asked.
             val address = address(); val user = form.name.text.toString(); val password = form.password.text.toString()
-            attempt(form::fail) { signIn.signIn(mode, address, user, password).let { (session, info) -> enter(session, mode, info.name, record?.key) } }
+            attempt({ problem ->
+                form.fail(problem)
+                // Who is there is all that is asked for again.
+                if (problem.unanswered) repeat(form.away(mode, address) { look(form, mode, address, "，请再按一次「登录」") })
+            }) { signIn.signIn(mode, address, user, password).let { (session, info) -> enter(session, mode, info.name, record?.key) } }
         }
         val reveal = TvButton(context, "显示密码") {}
         reveal.setOnClickListener { val hide = !form.password.hidden; form.password.hide(hide); reveal.text = if (hide) "显示密码" else "隐藏密码" }
@@ -227,23 +258,24 @@ class LoginScreen(host: Host, private val canLeave: Boolean, private val again: 
             var seen = ""
             form.address.onFocusChangeListener = View.OnFocusChangeListener { _, on ->
                 val typed = form.address.text.toString().trim()
-                if (!on && typed.isNotEmpty() && typed != seen && !busy) { seen = typed; look(form, typed) }
+                if (!on && typed.isNotEmpty() && typed != seen && !busy) { seen = typed; repeats.viewer(); look(form, ServerRecord.CUSTOM, typed) }
             }
         }
         hint.text = "使用 Emby 或 Jellyfin 账户登录。\n在输入框上按确定键打开键盘。"
         this.form = form
         show(content, if (asks) form.address else if (form.name.length() > 0) form.password else form.name)
     }
-    /** Says who is at the address as soon as it is typed: a mistake in it is found before the password is typed too. */
-    private fun look(form: Form, address: String) {
-        look?.cancel(); form.say("正在查找服务器…", working = true)
+    /** Says who is at the address as soon as it is typed: a mistake in it is found before the password is typed too. [then]: that 登录 was pressed already and has to be pressed again, which one press does. */
+    private fun look(form: Form, mode: String, address: String, then: String = "") {
+        look?.cancel(); forgetAway(); form.say("正在查找服务器…", working = true)
         look = scope.launch {
-            try { signIn.find(ServerRecord.CUSTOM, address).info.let { form.say("已找到「${it.name}」（${it.kind.name.lowercase().replaceFirstChar(Char::uppercase)}${it.version?.let { version -> " $version" } ?: ""}）") } }
-            catch (problem: SignInProblem) { form.say(problem.message, problem = true) }
+            try { signIn.find(mode, address).info.let { model.schedule(address).through(SystemClock.elapsedRealtime()); form.say("已找到「${it.name}」（${it.kind.name.lowercase().replaceFirstChar(Char::uppercase)}${it.version?.let { version -> " $version" } ?: ""}）$then") }; if (then.isNotEmpty()) form.viewOf(SignInProblem.Field.NONE).requestFocus() }
+            catch (problem: SignInProblem) { form.say(problem.message, problem = true); if (problem.unanswered) repeat(form.away(mode, address) { look(form, mode, address, then) }) }
         }
     }
 
     private fun edit(record: ServerRecord) {
+        forgetAway()
         val form = Form(record, "修改服务器", record.title)
         fun save() {
             val address = try { SignIn.checked(form.address.text.toString()) } catch (problem: SignInProblem) { form.fail(problem); return }
@@ -273,5 +305,8 @@ class LoginScreen(host: Host, private val canLeave: Boolean, private val again: 
         model.stopPlayer(); model.signIn(session, mode, name, replacing)
         if (before != null && model.client.value === before) host.close()
     }
-    private companion object { const val DEDICATED = "+dedicated"; const val CUSTOM = "+custom" }
+    private companion object {
+        const val DEDICATED = "+dedicated"; const val CUSTOM = "+custom"
+        const val NO_ANSWER_TYPED = "连不上服务器。请检查地址，也可能没有开机，或者网络断了。"
+    }
 }

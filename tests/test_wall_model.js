@@ -105,7 +105,7 @@ test('typing searches at every key, by pinyin too, and offers filters', () => {
     const one = opened();
     one.call('sort', {value: 'score'});
     const pinyin = one.view('text', {value: 'dengta', seq: 7});
-    assert.deepEqual([one.ids(pinyin)[0], pinyin.textSeq, pinyin.reason, pinyin.controls.sort, pinyin.controls.sorts[0], pinyin.controls.text], ['4000', 7, 'text', 'match', ['match', '匹配度'], 'dengta']);
+    assert.deepEqual([one.ids(pinyin)[0], pinyin.textSeq, pinyin.reason, pinyin.controls.sort, pinyin.controls.sorts[0], pinyin.controls.text], ['4000', 7, 'text', 'match', ['match', '匹配度', ''], 'dengta']);
     assert.deepEqual(pinyin.controls.chips, [['text', '搜索：dengta']]);
     const tag = one.view('text', {value: '治愈', seq: 8});
     assert.deepEqual(tag.controls.chips.at(-1), ['suggest', 'tag', '治愈', '标签：治愈']);
@@ -171,9 +171,75 @@ test('orders, both looks, and what is remembered of them on the device', () => {
     assert.deepEqual(one.view('view', {value: 'list'}).groups, quarters.groups, 'the list has the same headings');
     one.call('tagMode', {mode: 'all'});
     one.call('text', {value: 'x', seq: 1});
-    assert.deepEqual(JSON.parse(one.storage['tigerest-wall-prefs']), {'sample|viewer|11': {sort: 'premiere', view: 'list', tagMode: 'all'}}, 'as the web page keeps them; the order of a search is not one of them');
+    assert.deepEqual(JSON.parse(one.storage['tigerest-wall-prefs']), {'sample|viewer|11': {sort: 'premiere', direction: '', view: 'list', tagMode: 'all'}}, 'as the web page keeps them; the order of a search is not one of them');
     const later = page(shows, {storage: one.storage}), controls = of(later.open(), 'view')[0].controls;
     assert.deepEqual([controls.sort, controls.view, controls.tagMode, controls.text], ['premiere', 'list', 'all', '']);
+});
+
+test('the direction of an order: turned round, its own again with another order, and kept with the library', () => {
+    const one = opened(), said = view => [view.controls.sort, view.controls.direction], sort = args => one.view('sort', args), kept = () => JSON.parse(one.storage['tigerest-wall-prefs'])['sample|viewer|11'];
+    assert.deepEqual(said(of(one.first, 'view')[0]), ['recent', 'desc']);
+    assert.deepEqual(of(one.first, 'view')[0].controls.sorts.map(([order, , own]) => [order, own]), [['recent', 'desc'], ['premiere', 'desc'], ['rank', 'asc'], ['score', 'desc'], ['collects', 'desc'], ['played', 'desc'], ['added', 'desc'], ['name', 'asc']]);
+    // 开播时间 from the first quarter on: the headings go the same way.
+    const newest = sort({value: 'premiere'}), oldest = sort({direction: 'asc'});
+    assert.deepEqual([said(newest), said(oldest)], [['premiere', 'desc'], ['premiere', 'asc']]);
+    const dated = view => view.groups.map(group => group[1]).filter(label => label !== '时间不明');
+    assert.deepEqual(dated(oldest), dated(newest).reverse());
+    assert.deepEqual(oldest.groups.map(group => group[0]), oldest.groups.map((group, at) => oldest.groups.slice(0, at).reduce((sum, before) => sum + before[2], 0)));
+    assert.deepEqual([kept().sort, kept().direction], ['premiere', 'asc']);
+    assert.deepEqual(said(sort({direction: 'desc'})), ['premiere', 'desc']);
+    assert.equal(kept().direction, '', 'its own direction is kept as none');
+    // Another order begins in its own direction, whichever the one before was turned to.
+    sort({direction: 'asc'});
+    assert.deepEqual([said(sort({value: 'added'})), kept().direction], [['added', 'desc'], '']);
+    sort({direction: 'asc'});
+    assert.deepEqual(said(sort({value: 'collects', turn: true})), ['collects', 'desc'], 'on a head of the list as well');
+    // A press on a head of the list: the order's own way first, then round, and round again.
+    assert.deepEqual([sort({value: 'name', turn: true}), sort({value: 'name', turn: true}), sort({value: 'name', turn: true})].map(said), [['name', 'asc'], ['name', 'desc'], ['name', 'asc']]);
+    sort({value: 'name', turn: true});
+    assert.deepEqual(said(sort({value: 'name'})), ['name', 'desc'], 'the order it has already, chosen again, changes nothing');
+    assert.deepEqual(said(sort({value: 'score'})), ['score', 'desc'], 'another order begins in its own direction');
+    const low = sort({direction: 'asc'});
+    // A search goes by how well it matches, which has no direction, and gives both back.
+    const found = one.view('text', {value: 'dengta', seq: 1});
+    assert.deepEqual([said(found), kept().sort, kept().direction], [['match', ''], 'score', 'asc']);
+    assert.deepEqual(said(sort({value: 'match', turn: true})), ['match', '']);
+    assert.deepEqual([kept().sort, kept().direction], ['score', 'asc'], 'a search\'s order is not the library\'s');
+    one.call('view', {value: 'list'});
+    const back = one.view('clearText', {});
+    assert.deepEqual([said(back), back.order], [['score', 'asc'], low.order]);
+    assert.equal(one.call('text', {value: 'qqq', seq: 2, open: true}).out.barren, true);
+    assert.deepEqual(said(one.view('view', {value: 'poster'})), ['score', 'asc'], 'letters that find nothing leave it as it is');
+    // The next visit begins with it.
+    const later = page(shows, {storage: one.storage});
+    assert.deepEqual(said(of(later.open(), 'view')[0]), ['score', 'asc']);
+    // What the storage says is only taken when it is a direction, and not the order's own.
+    for (const [direction, expected] of [['desc', ['score', 'desc']], ['up', ['score', 'desc']], [undefined, ['score', 'desc']]])
+        assert.deepEqual(said(of(page(shows, {storage: {'tigerest-wall-prefs': JSON.stringify({'sample|viewer|11': {sort: 'score', direction, view: 'poster', tagMode: 'one'}})}}).open(), 'view')[0]), expected);
+});
+
+test('without data from Bangumi an order that needs them gives way to the first one, in its own direction', () => {
+    const kept = {sort: 'collects', direction: 'asc', view: 'poster', tagMode: 'one'}, storage = {'tigerest-wall-prefs': JSON.stringify({'sample|viewer|11': kept})};
+    const {controls} = of(page(shows, {storage}).open({stage: 'plain'}), 'view')[0];
+    assert.deepEqual([controls.sort, controls.direction, controls.sorts.map(([order]) => order)], ['recent', 'desc', ['recent', 'premiere', 'score', 'played', 'added', 'name']]);
+    assert.deepEqual(JSON.parse(storage['tigerest-wall-prefs'])['sample|viewer|11'], kept, 'what was chosen waits for them');
+    const later = of(page(shows, {storage}).open(), 'view')[0].controls;
+    assert.deepEqual([later.sort, later.direction], ['collects', 'asc']);
+});
+
+test('a shortcut brings its own order and direction, and gives back the library\'s', () => {
+    const one = opened(), said = view => [view.controls.sort, view.controls.direction], lit = view => view.controls.presets.filter(preset => preset[2]).map(preset => preset[0]);
+    one.call('sort', {value: 'recent'});
+    one.call('sort', {direction: 'asc'});
+    const [key] = of(one.first, 'view')[0].controls.presets.find(([name]) => name === 'quarter');
+    const on = one.view('preset', {key});
+    assert.deepEqual([lit(on), said(on)], [[key], ['recent', 'desc']]);
+    assert.deepEqual(lit(one.view('sort', {direction: 'asc'})), [], 'turned round it is not what the shortcut asks for');
+    assert.deepEqual(lit(one.view('sort', {direction: 'desc'})), [key]);
+    one.call('sort', {direction: 'asc'});
+    one.call('preset', {key});
+    const off = one.view('preset', {key});
+    assert.deepEqual([lit(off), said(off), off.order.length], [[], ['recent', 'asc'], 60]);
 });
 
 test('shortcuts are lit while the wall shows what they ask for', () => {
@@ -292,6 +358,14 @@ test('the schedule: the week, the two switches, an entry chosen, and the way bac
     assert.equal(again.entries[again.focus].title, '夜风咖啡馆');
     const all = of(one.call('scheduleToggle', {all: true}).sent, 'schedule')[0], absent = all.entries.findIndex(entry => !entry.id);
     assert.ok(all.all && all.entries.length > week.entries.length && all.entries[absent].image.startsWith('sample:poster/subject-'));
+    // What has no day this week is a line below the days: folded, unfolded by a press, folded by the next.
+    assert.deepEqual(all.beside.map(({key, name, count, items}) => [key, name, count, items.map(at => all.entries[at].title + ' ' + all.entries[at].time)]),
+        [['finished', '这一季已经播完', '3 部', ['歌岛 12/6 播完', '旅猫 12/5 播完', '已播完丁 11/19 播完']], ['later', '还没开播', '1 部', ['未开播戊 12/25 开播']]]);
+    const press = key => of(one.call('scheduleToggle', {beside: key}).sent, 'schedule')[0].open;
+    assert.deepEqual([all.open, press('finished'), press('later'), press('later'), press('later')], ['', 'finished', 'later', '', 'later']);
+    assert.equal(of(one.call('scheduleFocus', {at: all.beside[0].items[1]}).sent, 'strip')[0].id, '1023', 'a work there comes into the strip like any other');
+    assert.deepEqual([false, true].map(on => of(one.call('scheduleToggle', {all: on}).sent, 'schedule')[0].open), ['', 'later'], 'chosen still, when there is something of the kind again');
+    assert.equal(press('later'), '');
     const missing = of(one.call('scheduleFocus', {at: absent}).sent, 'strip')[0];
     assert.deepEqual([missing.missing, missing.main, missing.id, missing.progress.text], [true, null, '', '片库里没有这部']);
     const mine = of(one.call('scheduleToggle', {mine: true, all: false}).sent, 'schedule')[0];
@@ -387,13 +461,20 @@ test('back at an older visit of a wall, the native page is told of it again wher
     }
 });
 
-test('a library the bridge does not take is said to be too large', () => {
-    const one = page(), {send} = one.wall.hooks;
+test('a library the bridge does not take is said to be too large, and opens as a directory', () => {
+    const one = page(), {send} = one.wall.hooks, browsed = [];
+    one.wall.hooks.browse = data => browsed.push(plain(data));
     one.wall.hooks.send = (name, data) => name === 'works' ? false : send(name, data);
     const state = messages => of(messages, 'status').at(-1)?.state;
     assert.equal(state(one.open()), 'failed');
-    one.wall.draw('data');
+    const directory = {id: '11', title: '番剧', kind: 'folder', type: 'tvshows', replace: true};
+    one.world.shelf.rebuild();
     assert.equal(state(one.take()), 'failed', 'and newer data do not take that back');
+    assert.deepEqual(browsed, [directory], 'once for a visit: whoever went on from there stays where he is');
+    // Back at the wall itself, when the directory browser was given up meanwhile: its button leads there again.
+    one.world.calls.length = 0;
+    one.call('retry', {});
+    assert.deepEqual([browsed, plain(one.world.calls.filter(([name]) => name === 'retry'))], [[directory, directory], []], 'and the library is not read once more for nothing');
     one.wall.hooks.send = send;
     one.call('ready', {}); one.wall.draw('data');
     assert.equal(state(one.take()), 'cards');

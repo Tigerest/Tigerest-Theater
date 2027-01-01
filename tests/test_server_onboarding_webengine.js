@@ -86,12 +86,16 @@ async function devtools(url) {
         requests.push(`${req.method} ${req.url}${req.headers['sec-fetch-mode'] ? ' (page)' : ''}`);
         if (req.url === '/disconnect/web/index.html') {
             req.socket.destroy();
-        } else if (req.url === '/emby/System/Info/Public' || req.url === '/badweb/System/Info/Public' || req.url === '/disconnect/System/Info/Public' || req.url === '/jellyfin/System/Info/Public') {
+        } else if (req.url === '/emby/System/Info/Public' || req.url === '/badweb/System/Info/Public' || req.url === '/disconnect/System/Info/Public' || req.url === '/blank/System/Info/Public' || req.url === '/jellyfin/System/Info/Public') {
             res.setHeader('Content-Type', 'application/json');
             res.end(JSON.stringify({ Id: 'onboarding-test-server', ServerName: 'Fixture', Version: req.url.startsWith('/jellyfin/') ? '10.11.11' : '4.9' }));
         } else if (req.url === '/emby/web/index.html' || req.url === '/jellyfin/web/index.html') {
             res.setHeader('Content-Type', 'text/html; charset=utf-8');
-            res.end('<!doctype html><title>Fixture Emby</title><p id="fixture">自己的 Emby 已连接</p>');
+            // As a real page: made by this script, which the filter for what a server adds (serverSkinFilter.js) leaves alone.
+            res.end('<!doctype html><title>Fixture Emby</title><script src="apploader.js" defer></script><p id="fixture">自己的 Emby 已连接</p>');
+        } else if (req.url === '/blank/web/index.html') {
+            res.setHeader('Content-Type', 'text/html; charset=utf-8');
+            res.end();
         } else {
             res.writeHead(403); res.end('Forbidden');
         }
@@ -199,11 +203,20 @@ async function devtools(url) {
         await switchServer();
         await until(() => cdp.evaluate("Boolean(document.querySelector('#choose-custom') && window.api && !document.querySelector('#choose-custom').disabled)"), 'chooser before disconnected document');
         await cdp.evaluate("document.querySelector('#choose-custom').click()");
+        // A server that keeps its web page shut says so, whether it sends nothing at all or an empty page.
         await submit(`${origin}/disconnect`);
-        await until(() => cdp.evaluate("Boolean(document.querySelector('#server-choice') && !document.querySelector('#server-choice').hidden && document.querySelector('#choice-description').textContent.includes('失败'))"), 'connection failure unlocks original chooser');
+        await until(() => cdp.evaluate("Boolean(document.querySelector('#server-choice') && !document.querySelector('#server-choice').hidden && document.querySelector('#choice-description').textContent.includes('没有开放网页端'))"), 'connection failure unlocks original chooser');
         assert.equal(JSON.parse(fs.readFileSync(path.join(profile, 'Tigerest Theater.conf'), 'utf8')).sections.main.userWebClient, `${origin}/emby`);
         await cdp.evaluate("document.querySelector('#cancel-switch-button').click()");
         await until(() => cdp.evaluate("Boolean(document.querySelector('#fixture'))"), 'cancel after disconnected document');
+        await switchServer();
+        await until(() => cdp.evaluate("Boolean(document.querySelector('#choose-custom') && window.api && !document.querySelector('#choose-custom').disabled)"), 'chooser before empty document');
+        await cdp.evaluate("document.querySelector('#choose-custom').click()");
+        await submit(`${origin}/blank`);
+        await until(() => cdp.evaluate("Boolean(document.querySelector('#server-choice') && !document.querySelector('#server-choice').hidden && document.querySelector('#choice-description').textContent.includes('没有开放网页端'))"), 'connection failure unlocks original chooser');
+        assert.equal(JSON.parse(fs.readFileSync(path.join(profile, 'Tigerest Theater.conf'), 'utf8')).sections.main.userWebClient, `${origin}/emby`);
+        await cdp.evaluate("document.querySelector('#cancel-switch-button').click()");
+        await until(() => cdp.evaluate("Boolean(document.querySelector('#fixture'))"), 'cancel after empty document');
         assert.deepEqual(remembered().map(x => x.address), [`${origin}/emby/`], 'failed and cancelled HTML loads never enter history');
         await switchServer();
         await until(() => cdp.evaluate("Boolean(document.querySelector('#choose-custom') && window.api && !document.querySelector('#choose-custom').disabled)"), 'chooser before second base path');

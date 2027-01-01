@@ -69,7 +69,7 @@ FocusScope {
 
     function usable(index) { const one = items[index]; return one !== undefined && !one.disabled && !one.head }
     function step(by, from) {
-        for (let turn = 0, next = from === undefined ? at : from; turn < items.length; ++turn) {
+        for (let turn = 0, next = from !== undefined ? from : at < 0 && by < 0 ? 0 : at; turn < items.length; ++turn) {     // Up in a menu without a mark: the last entry
             next = (next + by + items.length) % items.length;
             if (usable(next)) { at = next; byKeys = true; list.positionViewAtIndex(next, ListView.Contain); return }
         }

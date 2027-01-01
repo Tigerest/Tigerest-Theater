@@ -11,6 +11,9 @@ import SwiftUI
 struct RootView: View {
     @ObservedObject var model: AppModel
     @State private var playbackActive = false
+    @Environment(\.scenePhase) private var scenePhase
+    /// Nothing lies over the page of the failure, and the app is to be seen.
+    private var failureSeen: Bool { scenePhase != .background && !playbackActive && !model.showConnection && !model.showOffline && !model.showProfiles }
     var body: some View {
         ZStack(alignment: .top) {
             #if NATIVE_PIP
@@ -25,7 +28,10 @@ struct RootView: View {
             if let failure = model.connectionFailure {
                 ContentUnavailableView {
                     Label("暂时无法打开媒体库", systemImage: "wifi.exclamationmark")
-                } description: { Text(failure) } actions: {
+                } description: {
+                    Text(failure).lineLimit((model.rounds.active ? 2 : 1)...8).accessibilityIdentifier("connection.failure")
+                    if model.rounds.active, let server = model.awaited { Text(server).lineLimit(1).truncationMode(.middle) }
+                } actions: {
                     Button("重试") { model.start() }.buttonStyle(.borderedProminent)
                     OtherServerButtons(model: model)
                     Button("选择服务器") { model.openServerSettings() }
@@ -47,9 +53,10 @@ struct RootView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: model.passing)
+        .onChange(of: failureSeen, initial: true) { _, seen in model.rounds.watched = seen }
         .overlay { PlayerPresentation(player: model.player) }
         .statusBarHidden(playbackActive)
-        .onReceive(model.player.$presented.removeDuplicates()) { playbackActive = $0 }
+        .onReceive(model.player.$presented.combineLatest(model.player.$curtain).map { $0 || $1.black }.removeDuplicates()) { playbackActive = $0 }
         .onAppear {
             model.start()
             #if DEBUG
@@ -127,9 +134,13 @@ struct PlayerPresentation: View {
     @ObservedObject var player: PlaybackController
     var body: some View {
         // Behind the settings window the player stays mounted: its surface and its place are kept.
-        if player.presented {
-            PlayerView(player: player).opacity(player.settingsShown ? 0 : 1)
-                .allowsHitTesting(!player.settingsShown).accessibilityHidden(player.settingsShown)
+        // Until the first picture the page lies under the black, or the film before.
+        let hidden = player.settingsShown || player.curtain.black && !player.curtain.film
+        ZStack {
+            if player.presented {
+                PlayerView(player: player).opacity(hidden ? 0 : 1).allowsHitTesting(!hidden).accessibilityHidden(hidden || player.curtain.black)
+            }
+            if player.curtain.shown { StartCover(player: player) }
         }
     }
 }

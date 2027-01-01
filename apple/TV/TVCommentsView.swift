@@ -56,6 +56,17 @@ actor TVCommentTokenStore: CommunityTokenStore {
     @Published private(set) var left = false
     @Published var blocked: [JSONValue] = []
     @Published private(set) var blockedCursor: String?
+    /// The public discussion can name this work, so there is a place to write. Known once the work's identity is.
+    @Published private(set) var publicPossible = true
+    /// The public discussion can name this episode by itself, too.
+    @Published private(set) var episodePossible: Bool
+    /// Under which of the names the server's old discussion holds any comment; nil until somebody looked.
+    @Published private var old: Set<String>?
+    /// The old discussion is worth a tab: there is something in it to read, and another one to come back to.
+    var oldOffered: Bool { privateAvailable && publicPossible && (channel == .privateServer || old?.isEmpty == false) }
+    /// The episode has comments of its own in the discussion shown, or can have.
+    var episodeOffered: Bool { item["Type"].string == "Episode" && (episodePossible || channel == .privateServer) }
+    private var looking: Task<Void, Never>?
     private var retryAfterTerms = false
     private var flagAttempts: [String: String] = [:]
     private let emby: EmbyClient
@@ -76,6 +87,7 @@ actor TVCommentTokenStore: CommunityTokenStore {
 
     init(item: JSONValue, client: EmbyClient, session: EmbySession, community: CommunityClient? = nil) {
         self.item = item; self.emby = client; scope = item["Type"].string == "Episode" ? "episode" : "work"
+        episodePossible = item["Type"].string == "Episode"
         self.community = community ?? CommunityClient(emby: session, store: TVCommentTokenStore(session: session), clientHeaders: TVClient.headers)
     }
     func start() { started = true; refresh() }
@@ -87,6 +99,12 @@ actor TVCommentTokenStore: CommunityTokenStore {
     }
     func select(channel: CommunityChannel? = nil, scope: String? = nil) {
         if channel != nil { hasSelectedChannel = true }
+        // Another discussion opens where it has something, or takes something.
+        var scope = scope
+        if let channel, channel != self.channel, scope == nil {
+            if channel == .privateServer, let old, !old.contains(self.scope) { scope = old.first }
+            if channel == .publicCommunity, self.scope == "episode", !episodePossible { scope = "work" }
+        }
         updateSelection(channel: channel, scope: scope)
         comments = []; nextCursor = nil; topic = .null; me = .null; hasLoadedComments = false
         run { try await self.load($0, reset: true) }
@@ -108,16 +126,27 @@ actor TVCommentTokenStore: CommunityTokenStore {
             moderation = try await community.moderation(); terms = try await community.terms()
             guard current(id) else { return }
         }
-        if channel == .publicCommunity, series == .null,
-           ["Episode", "Season"].contains(item["Type"].string ?? ""), let seriesID = item["SeriesId"].string {
+        // A card of a list may come without what names the work.
+        let part = ["Episode", "Season"].contains(item["Type"].string ?? "")
+        if channel == .publicCommunity, part ? item["SeriesId"].string == nil : item["ProviderIds"].object == nil, let itemID = item["Id"].string {
+            let item = try await emby.item(id: itemID)
+            guard current(id) else { return }
+            self.item = item
+        }
+        if channel == .publicCommunity, series == .null, part, let seriesID = item["SeriesId"].string {
             let series = try await emby.item(id: seriesID)
             guard current(id) else { return }
             self.series = series
         }
-        // Every new comment goes to v2; a trusted item without a reliable TMDB identity
-        // still shows its old dedicated discussion, read-only.
-        if !hasSelectedChannel, channel == .publicCommunity, privateAvailable,
-           (try? CommunityClient.mediaIdentity(item: item, series: series, scope: scope)) == nil { updateSelection(channel: .privateServer) }
+        // Every new comment goes to v2, to the work's when the episode has no number everybody agrees on.
+        // Only a work without a reliable TMDB identity still shows its old dedicated discussion, read-only.
+        if channel == .publicCommunity {
+            publicPossible = named("work"); episodePossible = item["Type"].string == "Episode" && named("episode")
+            if !hasSelectedChannel, !publicPossible, privateAvailable { updateSelection(channel: .privateServer) }
+            else if publicPossible, scope == "episode", !episodePossible { updateSelection(scope: "work") }
+            // Nowhere to write and nothing old to read: that is an answer, not a failure.
+            if channel == .publicCommunity, !publicPossible { comments = []; nextCursor = nil; topic = .null; loginRequired = false; status = ""; return }
+        }
         let channel = channel, scope = scope
         let me = try await community.me(channel: channel)
         let topic = try await community.resolve(item: item, series: series, scope: scope, channel: channel)
@@ -127,11 +156,30 @@ actor TVCommentTokenStore: CommunityTokenStore {
         self.me = me; self.topic = topic; self.loginRequired = false; self.left = false; self.title = topic["title"].string ?? item["Name"].string ?? ""
         termsRequired = channel == .publicCommunity && terms["version"].string != nil && me["termsAcceptedVersion"] != terms["version"]
         merge(page["items"].array ?? [], reset: reset); nextCursor = page["nextCursor"].string; hasLoadedComments = true
-        status = me["muted"].bool == true ? "你已被禁言，可浏览评论。" : "以 \(me["author"]["name"].string ?? "当前账号") 的身份发言"
+        status = readOnly ? "" : me["muted"].bool == true ? "你已被禁言，可浏览评论。" : "以 \(me["author"]["name"].string ?? "当前账号") 的身份发言"
     }
-    func more() { guard nextCursor != nil else { return }; run { try await self.load($0, reset: false) } }
+    private func named(_ scope: String) -> Bool { (try? CommunityClient.mediaIdentity(item: item, series: series, scope: scope)) != nil }
+    /// Whether the old discussion holds anything, asked quietly once the public one is there.
+    /// Without an answer it is asked again with the next reading.
+    private func lookAtOld() {
+        guard started, hasDiscovered, privateAvailable, publicPossible, old == nil, channel == .publicCommunity, looking == nil else { return }
+        let item = item, series = series
+        looking = Task { [weak self, community] in
+            var found: Set<String>? = []
+            for scope in item["Type"].string == "Episode" ? ["episode", "work"] : ["work"] {
+                guard let topic = try? await community.resolve(item: item, series: series, scope: scope, channel: .privateServer)["id"].string,
+                      let page = try? await community.comments(topicID: topic, itemID: item["Id"].string ?? "", channel: .privateServer) else { found = nil; break }
+                if page["items"].array?.isEmpty == false { found?.insert(scope) }
+            }
+            guard let self, !Task.isCancelled else { return }
+            looking = nil
+            // The tab comes in at the end of the row: nothing under the focus moves.
+            if let found { old = found }
+        }
+    }
+    func more() { guard nextCursor != nil, !busy else { return }; run { try await self.load($0, reset: false) } }
     func moreReplies(_ comment: JSONValue) {
-        guard let cursor = comment["repliesNextCursor"].string, let rootID = comment["id"].string else { return }
+        guard !busy, let cursor = comment["repliesNextCursor"].string, let rootID = comment["id"].string else { return }
         run { id in
             let page = try await self.community.replies(rootID: rootID, itemID: self.item["Id"].string ?? "", channel: self.channel, cursor: cursor)
             guard self.current(id), let index = self.comments.firstIndex(where: { $0["id"].string == rootID }), var fields = self.comments[index].object else { return }
@@ -230,14 +278,26 @@ actor TVCommentTokenStore: CommunityTokenStore {
     func login(username: String, password: String) {
         run { id in try await self.community.login(username: username, password: password); try await self.load(id, reset: true) }
     }
-    func close() { started = false; generation = UUID(); job?.cancel(); job = nil; busy = false }
+    /// Only for an account with a password of its own: one that comes with the media server would be signed in again at once.
+    var canLogOut: Bool { me["account"]["authKind"].string == "password" }
+    func logOut() {
+        run { id in
+            await self.community.logout()
+            guard self.current(id) else { return }
+            self.me = .null; self.comments = []; self.nextCursor = nil; self.topic = .null; self.hasLoadedComments = false; self.draft = ""; self.reply = nil
+            self.loginRequired = true; self.status = "已退出评论账号。"
+        }
+    }
+    func close() { started = false; generation = UUID(); job?.cancel(); job = nil; looking?.cancel(); looking = nil; busy = false }
     private func current(_ id: UUID) -> Bool { generation == id && !Task.isCancelled }
     private func merge(_ items: [JSONValue], reset: Bool) {
         let prior = reset ? [] : comments, ids = Set(prior.compactMap { $0["id"].string })
         comments = prior + items.filter { !ids.contains($0["id"].string ?? "") }
     }
+    private static let loading = "正在加载…"
     private func run(_ work: @escaping @MainActor (UUID) async throws -> Void) {
-        job?.cancel(); let id = UUID(); generation = id; busy = true; status = "正在加载…"
+        let before = status == Self.loading ? "" : status
+        job?.cancel(); let id = UUID(); generation = id; busy = true; status = Self.loading
         job = Task { [weak self] in
             guard let self else { return }
             do { try await work(id) }
@@ -248,7 +308,8 @@ actor TVCommentTokenStore: CommunityTokenStore {
                     loginRequired = ["LOGIN_REQUIRED", "AUTH_REQUIRED", "AUTH_INVALID", "DELETION_UNKNOWN"].contains(code)
                 }
             }
-            if current(id) { busy = false }
+            // What had nothing to say, such as more replies, leaves what was said before.
+            if current(id) { busy = false; if status == Self.loading { status = before }; lookAtOld() }
         }
     }
 }
@@ -260,6 +321,7 @@ struct TVCommentsView: View {
     private let focusRequest: Int
     @FocusState private var focused: String?
     @State private var username = ""
+    @State private var loggingOut = false
     @State private var password = ""
     @State private var deleting: JSONValue?
     @State private var flagging: JSONValue?
@@ -287,19 +349,22 @@ struct TVCommentsView: View {
                     .accessibilityIdentifier("tv.comments.refresh")
             }.focusSection()
             HStack(spacing: 22) {
-                if model.privateAvailable {
-                    Button(model.channel == .privateServer ? "✓ 专属评论（只读）" : "专属评论（只读）") { model.select(channel: .privateServer) }
-                        .accessibilityIdentifier("tv.comments.private")
-                }
-                Button(model.channel == .publicCommunity ? "✓ 公共评论" : "公共评论") { model.select(channel: .publicCommunity) }
-                    .accessibilityIdentifier("tv.comments.public")
-                Spacer()
-                if model.item["Type"].string == "Episode" {
+                if model.episodeOffered {
                     Button(model.scope == "episode" ? "✓ 本集评论" : "本集评论") { model.select(scope: "episode") }
                         .accessibilityIdentifier("tv.comments.episode")
                 }
-                Button(model.scope == "work" ? "✓ 作品评论" : "作品评论") { model.select(scope: "work") }
-                    .accessibilityIdentifier("tv.comments.work")
+                if model.publicPossible || model.readOnly {
+                    Button(model.scope == "work" ? "✓ 作品评论" : "作品评论") { model.select(scope: "work") }
+                        .accessibilityIdentifier("tv.comments.work")
+                }
+                Spacer()
+                // One discussion is no choice. The old one comes last, so that nothing moves when it is found.
+                if model.oldOffered {
+                    Button(model.channel == .publicCommunity ? "✓ 公共评论" : "公共评论") { model.select(channel: .publicCommunity) }
+                        .accessibilityIdentifier("tv.comments.public")
+                    Button(model.channel == .privateServer ? "✓ 专属评论（只读）" : "专属评论（只读）") { model.select(channel: .privateServer) }
+                        .accessibilityIdentifier("tv.comments.private")
+                }
             }.disabled(model.busy).focusSection()
             if !model.title.isEmpty { Text(model.title).font(.title3).lineLimit(2) }
             HStack {
@@ -341,7 +406,8 @@ struct TVCommentsView: View {
                             row(comment)
                             ForEach(comment["replies"].array ?? [], id: \.commentID) { reply in row(reply).padding(.leading, 50) }
                             if comment["repliesNextCursor"].string != nil {
-                                Button("更多回复") { model.moreReplies(comment) }.disabled(model.busy)
+                                // Not disabled while it reads: that would take the focus away from it.
+                                Button("更多回复") { model.moreReplies(comment) }
                                     .accessibilityIdentifier("tv.comments.moreReplies." + comment.commentID)
                             }
                         }
@@ -349,7 +415,7 @@ struct TVCommentsView: View {
                         .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 16))
                     }
                     if model.nextCursor != nil {
-                        Button("下一页评论") { model.more() }.disabled(model.busy)
+                        Button("下一页评论") { model.more() }
                             .accessibilityIdentifier("tv.comments.more")
                     }
                 }.id("tv.comments.list")
@@ -375,6 +441,10 @@ struct TVCommentsView: View {
             Button("取消", role: .cancel) { blocking = nil }
             Button("屏蔽", role: .destructive) { if let blocking { model.block(blocking) }; blocking = nil }
         } message: { Text("屏蔽后你将看不到 TA 的评论、回复和回复通知，对方不会收到提示。") }
+        .alert("退出评论账号？", isPresented: $loggingOut) {
+            Button("取消", role: .cancel) {}
+            Button("退出", role: .destructive) { model.logOut() }
+        } message: { Text("只退出这台 Apple TV 上的评论账号，媒体服务器不受影响。再次发言需要重新登录。") }
         .sheet(isPresented: $showingTerms) {
             ScrollView { Text(model.termsText).font(.body).padding(60).frame(maxWidth: .infinity, alignment: .leading).focusable() }
         }
@@ -387,6 +457,9 @@ struct TVCommentsView: View {
         HStack(spacing: 26) {
             if model.moderation["blocks"].bool == true {
                 Button("已屏蔽的用户") { model.loadBlocked(); showingBlocked = true }.accessibilityIdentifier("tv.comments.blocked")
+            }
+            if model.canLogOut {
+                Button("退出评论账号") { loggingOut = true }.accessibilityIdentifier("tv.comments.logout")
             }
             if model.canDeleteAccount {
                 Button("注销评论账号") { deletionPassword = ""; showingDeletion = true }.accessibilityIdentifier("tv.comments.deleteAccount")
@@ -435,9 +508,12 @@ struct TVCommentsView: View {
     }
 
     @ViewBuilder private var composer: some View {
-        if model.readOnly {
-            Text("专属评论已停止发言。这部作品缺少可靠的 TMDB 信息，暂时无法在公共评论中讨论。")
-                .font(.callout).foregroundStyle(.secondary)
+        if !model.publicPossible {
+            Text("这部作品缺少可靠的 TMDB 信息，暂时不能发表评论。")
+                .font(.callout).foregroundStyle(.secondary).accessibilityIdentifier("tv.comments.unnamed")
+        } else if model.readOnly {
+            Text("旧的专属评论只能查看。想发言请到「公共评论」。")
+                .font(.callout).foregroundStyle(.secondary).accessibilityIdentifier("tv.comments.old")
         } else if model.termsRequired {
             VStack(alignment: .leading, spacing: 16) {
                 Text("发言前请阅读并同意使用条款：对不当内容和辱骂行为零容忍，违规内容会被删除，违规账号会被禁言或封禁。你可以举报评论或屏蔽用户，举报会在 24 小时内处理。")
@@ -472,7 +548,7 @@ struct TVCommentsView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(comment["author"]["name"].string ?? (comment["state"].string == "blocked_by_viewer" ? "已屏蔽的用户" : "已注销用户")).font(.headline)
-                Text(comment["createdAt"].string?.prefix(16).replacingOccurrences(of: "T", with: " ") ?? "")
+                Text(TVReport.time(comment["createdAt"]) ?? "")
                     .font(.caption).foregroundStyle(.secondary)
             }
             TVCommentBody(text: Self.text(comment))

@@ -339,7 +339,7 @@ import AppleCore
     }
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
         if response.isForMainFrame, let http = response.response as? HTTPURLResponse, !(200..<400).contains(http.statusCode) {
-            failed(URLError(.badServerResponse)); decisionHandler(.cancel); return
+            failed(!active && ServerPage.isShut(status: http.statusCode) ? ServerPage.shut : URLError(.badServerResponse)); decisionHandler(.cancel); return
         }
         decisionHandler(.allow)
     }
@@ -349,10 +349,22 @@ import AppleCore
     }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { committed = true; stopped = false }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        if active { model.loading = false; model.connectionFailure = nil }
-        else { completeSelection(.success(())) }
+        let place = webView.url
+        if active {
+            model.pageOpened()
+            // Asked of the page the web client starts with only: a picture or a file of the server's has no scripts either.
+            guard let place, let server = model.server?.baseURL.absoluteString,
+                  ServerHistory.canonicalAddress(place.absoluteString) == ServerHistory.canonicalAddress(server) else { return }
+        }
+        webView.evaluateJavaScript(ServerPage.ask) { [weak self] answer, _ in
+            guard let self else { return }
+            let empty = ServerPage.isEmpty(answer)
+            if empty { model.diagnostics.record("error", "The server has no web page") }
+            if !active { completeSelection(empty ? .failure(ServerPage.empty) : .success(())) }
+            else if empty, view.url == place { model.pageFailed(ServerPage.empty, ServerPage.words) }
+        }
     }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(!active && ServerPage.isShut(error) ? ServerPage.shut : error) }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
     private var lastTermination = -Double.infinity
     private var lostAt: URL?
@@ -365,12 +377,12 @@ import AppleCore
         let place = webView.url
         if active { model.player.pageGone() }
         resetPage()
-        guard active, let address = model.server, let place, Self.origin(place) == address.origin else { failed(URLError(.networkConnectionLost)); return }
+        guard active, let address = model.server, let place, Self.origin(place) == address.origin else { failed(URLError(.unknown)); return }
         model.diagnostics.record("warning", "The page's process ended")
         guard !libraryPaused else { lostAt = place; return }
         // No video is on here, so this is music, which has its controls on the page: the new one would know nothing of it.
         if model.player.active { model.player.stop(notify: false) }
-        guard now - before > 30 else { failed(URLError(.networkConnectionLost)); return }
+        guard now - before > 30 else { failed(URLError(.unknown)); return }
         open(address, target: place)
     }
     private func openLostPage() -> Bool {
@@ -385,7 +397,7 @@ import AppleCore
         if !active { completeSelection(.failure(error)); return }
         if stopped { return }
         model.loading = false
-        if (error as NSError).code != NSURLErrorCancelled { model.connectionFailure = "服务器页面加载失败，请检查地址和网络后重试。（\((error as NSError).code)）" }
+        if (error as NSError).code != NSURLErrorCancelled { model.pageFailed(error, "服务器页面加载失败，请检查地址和网络后重试。（\((error as NSError).code)）") }
     }
 }
 struct WebView: UIViewRepresentable {

@@ -51,8 +51,9 @@ function TigerestPages:init()
 		end
 		request_render()
 	end)
-	for _, name in ipairs({'sid', 'sub-delay', 'sub-visibility', 'aid', 'track-list', 'user-data/uosc_danmaku/style',
-		'user-data/uosc_danmaku/danmaku-switch-on', 'user-data/profile_menu/current', 'user-data/tigerest/danmaku/available'}) do
+	for _, name in ipairs({'sid', 'sub-delay', 'sub-visibility', 'aid', 'track-list', SUBTITLE_FILES, 'user-data/uosc_danmaku/style',
+		'user-data/uosc_danmaku/danmaku-switch-on', 'user-data/profile_menu/current', 'user-data/tigerest/danmaku/available',
+		'user-data/tigerest/vfg'}) do
 		self:observe_mp_property(name, 'native', function() if stage.page == 'set' then request_render() end end)
 	end
 	self:register_mp_event('start-file', function() self.declined, self.asked = false, nil end)
@@ -732,6 +733,7 @@ local function tracks(kind, current, most)
 	for _, track in ipairs(mp.get_property_native('track-list', {})) do
 		if track.type == kind then all[#all + 1] = track end
 	end
+	if kind == 'sub' then itable_append(all, server_subtitles_left(all)) end
 	for _, track in ipairs(all) do
 		-- The chosen one always has a place
 		if #out < most and (#out < most - 1 or track.id == current or not itable_find(all, function(t) return t.id == current end)
@@ -748,13 +750,20 @@ end
 local function danmaku_style(key, value) mp.commandv('script-message-to', 'uosc_danmaku', 'tigerest-style', key, tostring(value)) end
 local function percent(v) return round(v * 100) .. '%' end
 
+-- NVIDIA's frame generation for this film, where the computer has it: {available, mode, factor}.
+local function frame_generation()
+	local state = mp.get_property_native('user-data/tigerest/vfg')
+	return type(state) == 'table' and state.available == true and state or nil
+end
+
 -- From the middle of the first line to that of the last one, and how far apart they are for it.
 local FIRST, LAST = 42, 38 -- from the card's edges to those
 ---@param comments integer rows
+---@param generation boolean
 ---@param room? number
 ---@return number height, number pitch, number gap
-local function set_height(comments, subs, audio, room)
-	local rows = comments + (subs and 3 or 0) + 2 + (audio and 2 or 1) + 2
+local function set_height(comments, subs, audio, generation, room)
+	local rows = comments + (subs and 3 or 0) + (generation and 3 or 2) + (audio and 2 or 1) + 2
 	local headings = (comments > 0 and 1 or 0) + (subs and 1 or 0) + 3
 	local function height(pitch, gap) return (rows + headings - 1) * pitch + headings * 2 + (headings - 1) * gap end
 	local pitch, gap = PITCH, 26
@@ -765,7 +774,7 @@ local function set_height(comments, subs, audio, room)
 	return height(pitch, gap), pitch, gap
 end
 -- What an upright window has to leave free under the picture
-function TigerestPages:set_room() return (set_height(5, true, true)) + GAP + FIRST + LAST + 40 end
+function TigerestPages:set_room() return (set_height(5, true, true, frame_generation() ~= nil)) + GAP + FIRST + LAST + 40 end
 
 function TigerestPages:draw_set(pen, vw, vh, upright)
 	local _, _, right, bottom = Elements.tigerest_stage:seat('set')
@@ -782,16 +791,17 @@ function TigerestPages:draw_set(pen, vw, vh, upright)
 	local subs, sub_count = tracks('sub', mp.get_property_native('sid'), 3)
 	local audio, audio_count = tracks('audio', mp.get_property_native('aid'), 3)
 	local on = comments and mp.get_property_bool('user-data/uosc_danmaku/danmaku-switch-on', true)
+	local generation = frame_generation()
 	-- As high as what is beside it, or higher where all of it needs more. Turning the comments
 	-- off leaves the rest of the card empty: nothing in it moves away from the cursor.
 	local over, under = bottom + GAP, nil
 	local tall, gap
 	if upright then
-		tall, column.pitch, gap = set_height(comments and 5 or 0, sub_count > 0, audio_count > 1)
+		tall, column.pitch, gap = set_height(comments and 5 or 0, sub_count > 0, audio_count > 1, generation ~= nil)
 		under = over + tall + FIRST + LAST
 	else
 		over, under = self:beside()
-		tall, column.pitch, gap = set_height(comments and 5 or 0, sub_count > 0, audio_count > 1, math.max(vh - 2 * EDGE, under - over) - FIRST - LAST)
+		tall, column.pitch, gap = set_height(comments and 5 or 0, sub_count > 0, audio_count > 1, generation ~= nil, math.max(vh - 2 * EDGE, under - over) - FIRST - LAST)
 		local more = tall + FIRST + LAST - (under - over)
 		if more > 0 then over, under = over - more / 2, under + more / 2 end
 	end
@@ -820,6 +830,7 @@ function TigerestPages:draw_set(pen, vw, vh, upright)
 		subs[#subs + 1] = {'关', false}
 		column:choices('语言', subs, mp.get_property_bool('sub-visibility', true) and mp.get_property_native('sid') or false, function(v)
 			if v == 'more' then return mp.add_timeout(0.01, function() mp.command('script-binding uosc/subtitles') end) end
+			if choose_server_subtitle(v) then return end
 			if v then mp.set_property_bool('sub-visibility', true) end
 			mp.set_property_native('sid', v or 'no')
 		end)
@@ -855,6 +866,10 @@ function TigerestPages:draw_set(pen, vw, vh, upright)
 			if v == 'more' then return mp.add_timeout(0.01, function() mp.command('script-binding profile_menu/open') end) end
 			mp.commandv('script-message', 'tigerest-apply-profile', v)
 		end)
+	end
+	if generation then
+		column:choices('NVIDIA 帧生成', {{'关', -1}, {'低', 0}, {'中', 1}, {'高', 2}}, tonumber(generation.mode) or -1,
+			function(v) mp.commandv('script-message', 'tigerest-vfg', tostring(v)) end)
 	end
 
 	column:heading('声音', gap)

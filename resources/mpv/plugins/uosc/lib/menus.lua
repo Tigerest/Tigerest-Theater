@@ -270,7 +270,9 @@ function create_select_tracklist_type_menu_opener(opts)
 				if track['demux-samplerate'] then h(string.format('%.3gkHz', track['demux-samplerate'] / 1000)) end
 				if track.forced then h(t('forced')) end
 				if track.default then h(t('default')) end
-				if track.external then
+				if is_server_subtitle(track) then
+					h(t('external'))
+				elseif track.external then
 					local extension = track.title:match('%.([^%.]+)$')
 					if track.title and escaped_filename and extension then
 						track.title = trim(track.title:gsub(escaped_filename .. '%.?', ''):gsub('%.?([^%.]+)$', ''))
@@ -298,21 +300,32 @@ function create_select_tracklist_type_menu_opener(opts)
 			end
 		end
 
+		if opts.type == 'sub' then
+			for _, file in ipairs(server_subtitles_left(tracklist)) do
+				items[#items + 1] = {
+					title = file.title,
+					hint = (file.lang ~= '' and file.lang .. ', ' or '') .. t('external'),
+					value = file.id,
+				}
+			end
+		end
+
 		return items, active_index or first_item_index
 	end
 
+	-- What mpv has not opened has no number of mpv's
 	local function reload(id)
-		if id then mp.commandv(opts.type .. '-reload', id) end
+		if type(id) == 'number' then mp.commandv(opts.type .. '-reload', id) end
 	end
 	local function remove(id)
-		if id then mp.commandv(opts.type .. '-remove', id) end
+		if type(id) == 'number' then mp.commandv(opts.type .. '-remove', id) end
 	end
 
 	---@param event MenuEventActivate
 	local function handle_activate(event)
 		if event.value == '{load}' then
 			mp.command(event.action == 'download' and opts.download_command or opts.load_command)
-		else
+		elseif not choose_server_subtitle(event.value) then
 			if snd and (event.action == 'as_secondary' or event.modifiers == 'shift') then
 				local _, snd_track_index = get_props()
 				mp.commandv('set', snd.prop, event.value == snd_track_index and 'no' or event.value)

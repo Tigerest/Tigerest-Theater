@@ -20,6 +20,14 @@ The first-run usage tour (`TVTourView.swift`, steps and remote rules in AppleCor
 - **跳过片头** uses the same opening marker and timing rules as iPhone and iPad. On Apple TV, the signed-in Emby server must confirm DVR registration and supply intro markers. The account's **片头** mode decides whether to skip automatically, offer a button or leave the intro alone. While the controls are hidden, Select takes the offer and a directional press brings the controls back. Jellyfin and unconfirmed Emby registrations have no automatic intro action.
 - **播放设置 → 剧集 → 自动播放下一集** is a local opt-in. Natural completion starts the next available neighbour in the same season from the beginning. Back, playback failure, a stream cut short and the end of the season stop playback. The **结束连播** action cancels a pending handoff.
 
+## 3.5.1 changes
+
+- A film starts in black, with a line that says what it waits for. The figure beside the line is the one of the other clients (`WaitingFigure`, `PlaybackWait` in AppleCore; the words are the shared ones). BACK leaves at once. A server that cannot be reached is asked again by itself, only for requests that ask and never for signing in, marks or progress.
+- Every library has the wall of the anime libraries, with sorting both ways, filters, a page for each version of a film and a menu on a long press. The play key plays from the walls and the schedule. The search keeps its rows while a newer text is read.
+- Over the running film: the look of danmaku, the size and timing of subtitles, chapters, opening and ending on the line, and **选集** at the episode that plays. Near the end the next episode is offered, and it goes on with the subtitles, sound, speed and shape chosen by hand.
+- A fault can be reported from the player's **更多**, and where a film broke off; the settings list the reports. Comments show local time and more replies in place, and the account for comments can be signed out.
+- HDR films are still shown converted to SDR.
+
 ## Build
 
 Select the installed Xcode27 Developer directory using `DEVELOPER_DIR` (beta is supported), then from repository root:
@@ -72,6 +80,8 @@ xcodebuild -project apple/TigerestTV.xcodeproj -scheme TigerestTV \
   -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)' test
 python3 apple/tools/generate_tv_project.py
 ```
+
+Further fixture switches, each together with `--tv-fixture`: `--tv-fixture-long-library` (a film library of 201 works that is read in portions, and a film with two versions), `--tv-fixture-wall-fails N` (the first N reads of a wall fail), `--tv-fixture-report-fails N` (the first N fault reports are not accepted), `--tv-fixture-report-outlives-film SECONDS` (the film ends that long after a report over it is opened).
 
 `TVOnboardingTourTests` walks the usage tour with the remote (`--tv-fixture -TigerestOnboardingTour new` or `upgrade`; fixture runs keep the tour off without the argument and keep their progress apart from the real preferences, emptied at launch unless `--tv-fixture-keep-tour` is passed) and reads colours from the screenshot to confirm that the card and the lit area are drawn. It needs no fixture media.
 

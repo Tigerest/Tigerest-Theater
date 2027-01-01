@@ -372,8 +372,21 @@ public struct AnimeEntry: Sendable, Equatable {
     public init(card: Int, season: Int? = nil) { self.card = card; self.season = season }
 }
 
+/// Which way an order runs, the same on every client: `own` is the order's
+/// own way, and what is kept for it is the empty text.
+public enum SortDirection: String, Sendable, CaseIterable {
+    case own = "", ascending = "asc", descending = "desc"
+    /// The way in force; `down` says that the order runs down by itself.
+    public func inForce(descending down: Bool) -> SortDirection { self == .own ? (down ? .descending : .ascending) : self }
+    /// What is kept of a choice: the order's own way needs no word.
+    public func kept(descending down: Bool) -> SortDirection { self == SortDirection.own.inForce(descending: down) ? .own : self }
+    public var title: String { self == .ascending ? "升序" : "降序" }
+    public var arrow: String { self == .ascending ? "↑" : self == .descending ? "↓" : "" }
+}
+
 public struct AnimeSort: Sendable, Equatable {
     public var value: String, label: String
+    /// The direction the order has by itself.
     public var descending = false
     /// Shown in groups by quarter.
     public var grouped = false
@@ -706,32 +719,47 @@ public struct AnimeIndex: Sendable {
         AnimeSort(value: "name", label: "片名"),
     ]
 
-    /// Equal keys fall back to the sort name and then the id, so the order is
-    /// the same everywhere. Only the order by name depends on the platform:
-    /// it uses the platform's own Chinese collation.
-    public func sorted(_ list: [AnimeEntry], by value: String, selection: Selection = [:]) -> [AnimeEntry] {
-        enum Key { case text(String), number(Double) }
+    /// The direction an order stands in.
+    public static func direction(of value: String, _ asked: SortDirection = .own) -> SortDirection {
+        asked.inForce(descending: sorts.first { $0.value == value }?.descending == true)
+    }
+
+    /// A direction turns only what has a value: works without one (no rank, no
+    /// score, no date, never watched) come last both ways, and before them those
+    /// whose score has too few votes. Equal keys fall back to the sort name and
+    /// then the id, ascending both ways, so the order is the same everywhere.
+    /// Only the order by name depends on the platform: it uses the platform's
+    /// own Chinese collation. Every platform's port is checked against
+    /// tests/fixtures/anime-index/sort-directions.json.
+    public func sorted(_ list: [AnimeEntry], by value: String, selection: Selection = [:], direction: SortDirection = .own) -> [AnimeEntry] {
+        enum Key { case text(String), number(Double), few, none }
         let rule = Self.sorts.first { $0.value == value } ?? Self.sorts[0], locale = Locale(identifier: "zh_CN")
-        let keyed: [(key: Key, entry: AnimeEntry)] = list.map { entry in
+        let turn = Self.direction(of: rule.value, direction) == .descending ? -1 : 1
+        func text(_ value: String) -> Key { value.isEmpty ? .none : .text(value) }
+        func number(_ value: Double) -> Key { value == 0 ? .none : .number(value) }
+        let keyed: [(key: Key, place: Int, entry: AnimeEntry)] = list.map { entry in
             var entry = entry
-            let card = cards[entry.card], season = season(entry)
+            let card = cards[entry.card], season = season(entry), key: Key
             switch rule.value {
             case "premiere":
                 entry.premiere = premiere(entry, selection: selection)
-                return (.text(entry.premiere), entry)
-            case "rank":
-                let rank = (season?.rank ?? 0) != 0 ? season?.rank ?? 0 : card.rank
-                return (.number(rank != 0 ? Double(rank) : 1e9), entry)
-            // Too few votes sorts below every counted score and above none at all.
-            case "score": return (.number(!enriched ? card.tmdbRating : card.score == 0 ? 0 : card.votes >= Self.votes ? ((season?.score ?? 0) != 0 ? season?.score ?? 0 : card.score) : 0.01), entry)
-            case "collects": return (.number(Double(card.collects)), entry)
-            case "played": return (.text(card.lastPlayed), entry)
-            case "added": return (.text(card.created), entry)
-            case "name": return (.text(card.sortName), entry)
-            default: return (.text(card.lastAdded), entry)
+                key = text(entry.premiere)
+            case "rank": key = number(Double((season?.rank ?? 0) != 0 ? season?.rank ?? 0 : card.rank))
+            case "score":
+                if !enriched { key = number(card.tmdbRating) }
+                else if card.score == 0 { key = .none }
+                else { key = card.votes >= Self.votes ? .number((season?.score ?? 0) != 0 ? season?.score ?? 0 : card.score) : .few }
+            case "collects": key = number(Double(card.collects))
+            case "played": key = text(card.lastPlayed)
+            case "added": key = text(card.created)
+            case "name": key = text(card.sortName)
+            default: key = text(card.lastAdded)
             }
+            let place = switch key { case .none: 2; case .few: 1; default: 0 }
+            return (key, place, entry)
         }
         return keyed.sorted { a, b in
+            if a.place != b.place { return a.place < b.place }
             var order = 0
             switch (a.key, b.key) {
             case (.number(let x), .number(let y)): order = x < y ? -1 : x > y ? 1 : 0
@@ -739,14 +767,14 @@ public struct AnimeIndex: Sendable {
                 order = rule.value == "name" ? { $0 == .orderedAscending ? -1 : $0 == .orderedDescending ? 1 : 0 }(x.compare(y, locale: locale)) : AnimeText.order(x, y)
             default: break
             }
-            if rule.descending { order = -order }
+            order *= turn
             if order == 0 { order = AnimeText.order(cards[a.entry.card].sortName, cards[b.entry.card].sortName) }
             if order == 0 { order = AnimeText.order(cards[a.entry.card].id, cards[b.entry.card].id) }
             return order < 0
         }.map(\.entry)
     }
 
-    /// The shortcuts above the wall, each with how many cards it leaves.
+    /// The shortcuts above the wall, each with how many cards it leaves. An order one names stands in its own direction.
     public func presets() -> [AnimePreset] {
         var list: [AnimePreset] = []
         let today = clock.today

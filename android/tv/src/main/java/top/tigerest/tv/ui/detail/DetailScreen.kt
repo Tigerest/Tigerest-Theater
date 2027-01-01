@@ -15,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import org.json.JSONObject
+import top.tigerest.theater.Repeats
 import top.tigerest.tv.UserDataChange
 import top.tigerest.tv.core.*
 import top.tigerest.tv.ui.*
@@ -34,6 +35,8 @@ class DetailScreen(host: Host, private var item: JSONObject, private val from: S
     /** What a series or season goes on with. */
     private var next: NextEpisode.Choice? = null
     private var nextPending = false
+    /** OK was pressed before the episode was known. */
+    private var playWhenKnown = false
     /** The server has answered; before that the page has only what the list knew. */
     private var complete = false
     private var problem: String? = null
@@ -62,7 +65,9 @@ class DetailScreen(host: Host, private var item: JSONObject, private val from: S
     private val overview = TextPanel(context, 3, 13, null) { read("剧情简介", ItemText.plain(item.text("Overview").orEmpty())) }.apply { setPadding(dp(10), dp(6), dp(10), dp(6)); isFocusable = false }
     private val main = TvButton(context, "", primary = true, onClick = ::playMain)
     private val restart = TvButton(context, "从头播放") { play(item, resume = false) }
-    private val retry = TvButton(context, "重试") { load() }
+    private val retry = TvButton(context, "重试") { retrying(); load() }
+    /** What is missing again by itself while the page says that the server does not answer. */
+    private val repeats: Repeats = repeats({ text -> if (problem != null) { problem = text; showHint() }; episodes.retell(text) }) { if (problem != null) load() else if (episodes.failing) episodes.reload() }
     private val favorite = TvButton(context, "收藏") { mark(favorite = !item.favorite) }
     private val played = TvButton(context, "标为已看") { askPlayed(item) }
     private val version = TvButton(context, "版本", onClick = ::chooseVersion)
@@ -113,7 +118,7 @@ class DetailScreen(host: Host, private var item: JSONObject, private val from: S
     /** Makes this the page of [next]. */
     private fun show(next: JSONObject) {
         reading?.cancel(); quiet?.cancel(); similarJob?.cancel(); panel?.close(); panel = null; comments.removeAllViews(); comments.visible(false); talk.visible(false)
-        item = marks.settled(next); details = MediaDetails(item); this.next = null; nextPending = container; complete = false; problem = null; versionId = null; beforePlaying = null; playedHere.clear()
+        item = marks.settled(next); details = MediaDetails(item); this.next = null; nextPending = container; playWhenKnown = false; complete = false; problem = null; versionId = null; beforePlaying = null; playedHere.clear()
         similar.submit(emptyList()); similarPart.visible(false)
         bind(); load()
     }
@@ -125,18 +130,22 @@ class DetailScreen(host: Host, private var item: JSONObject, private val from: S
 
     private fun load() {
         val client = model.client.value ?: return
-        reading?.cancel(); quiet?.cancel(); problem = null; showHint()
+        reading?.cancel(); quiet?.cancel(); repeats.stop(); problem = null; showHint()
         reading = scope.launch {
             val known = seriesId != null && (type != "Episode" || Seasons.idOf(item) != null)
             if (hasEpisodes && known) launch { readEpisodes(client) }
-            try { adopt(client.item(id)) } catch (error: ServerException) { problem = error.message; bind(); if (hasEpisodes && !known) episodes.tell(error.message.orEmpty(), ::load); return@launch }
+            try { adopt(client.item(id)) } catch (error: ServerException) { problem = error.message; bind(); if (hasEpisodes && !known) episodes.tell(error.message.orEmpty(), ::load); repeats.failed(error.unanswered); return@launch }
             if (hasEpisodes && !known) launch { readEpisodes(client) }
             if (type == "Series" || type == "Movie") readSimilar(client)
             delay(400); openComments()
         }
     }
     /** The server's record of the item; a mark made while it was on its way is newer. */
-    private fun adopt(full: JSONObject) { item = marks.settled(full); details = MediaDetails(item); complete = true; problem = null; bind() }
+    private fun adopt(full: JSONObject) { item = marks.settled(full); details = MediaDetails(item); complete = true; problem = null; bind(); arrived() }
+    /** Everything the page has to show without a failure is here. */
+    private fun arrived() { if (problem == null && !episodes.failing) repeats.through() }
+    override fun retrying() = repeats.viewer()
+    override fun episodesFailed(error: ServerException) { if (problem == null) repeats.failed(error.unanswered) }
 
     private suspend fun readEpisodes(client: EmbyClient) = coroutineScope {
         val series = seriesId; val own = when (type) { "Season" -> id; "Episode" -> Seasons.idOf(item); else -> null }
@@ -148,7 +157,7 @@ class DetailScreen(host: Host, private var item: JSONObject, private val from: S
         try { showSeasons(readSeasons(client, series)) } catch (error: ServerException) {
             asked?.cancel()
             // The season of the page itself does not need the others.
-            if (own == null) { episodes.tell(error.message.orEmpty(), ::load); nextPending = false; if (main.isFocused) episodes.focusRetry(); bindMain(); return@coroutineScope }
+            if (own == null) { episodes.tell(error.message.orEmpty(), ::load); nextPending = false; if (main.isFocused) episodes.focusRetry(); bindMain(); episodesFailed(error); return@coroutineScope }
         }
         if (type == "Series") {
             val episode = asked?.await()?.let(marks::settled)
@@ -278,6 +287,7 @@ class DetailScreen(host: Host, private var item: JSONObject, private val from: S
         restart.text = if (follow != null) "从头播放本集" else "从头播放"
         if (text != null) main.text = text
         showButton(main, text != null); showButton(restart, again)
+        if (playWhenKnown && !nextPending) { playWhenKnown = false; if (view.isShown && main.isFocused && (next != null || episodes.items.isNotEmpty())) playMain() }
     }
     /** Shows or hides a button; one that goes hands the focus on. */
     private fun showButton(button: View, on: Boolean) {
@@ -319,16 +329,22 @@ class DetailScreen(host: Host, private var item: JSONObject, private val from: S
             follow != null -> play(follow, resume = true)
             !container -> play(item, resume = true)
             next != null -> play(next!!.episode, resume = true)
-            !nextPending -> replay()
+            nextPending -> { playWhenKnown = true; host.notice("正在读取看到哪一集，读到后自动播放") }
+            else -> replay()
         }
     }
+    private var replaying = false
     /** From the first episode on; of a series that is the first season's, wherever the rail is. */
     private fun replay() {
         val client = model.client.value ?: return
         val season = if (type == "Season") item else Seasons.first(episodes.seasons) ?: return
+        if (replaying) return
+        replaying = true; val sign = scope.launch { kotlinx.coroutines.delay(400); host.notice("正在打开第一集…") }
         scope.launch {
-            val first = episodes.window?.takeIf { episodes.season == season.itemId && it.start == 0 }?.items?.firstOrNull()
-                ?: try { EpisodeWindow.of(0, client.episodes(seriesId ?: return@launch, season.itemId, limit = 5)).items.firstOrNull() } catch (error: ServerException) { host.notice(error.message.orEmpty()); null }
+            val first = try {
+                episodes.window?.takeIf { episodes.season == season.itemId && it.start == 0 }?.items?.firstOrNull()
+                    ?: EpisodeWindow.of(0, client.episodes(seriesId ?: return@launch, season.itemId, limit = 5)).items.firstOrNull()
+            } catch (error: ServerException) { host.notice(error.message.orEmpty()); null } finally { sign.cancel(); replaying = false }
             if (first != null && view.isShown) play(first, resume = false)
         }
     }
@@ -408,7 +424,7 @@ class DetailScreen(host: Host, private var item: JSONObject, private val from: S
         val entries = listOfNotNull(Option(if (season.played) "全部标为未看" else "全部标为已看") to { askPlayed(season) }, if (season.itemId != id) Option("打开这一季的页面") to { host.open(DetailScreen(host, season, if (type == "Series") id else null)) } else null)
         host.choose(ItemText.title(season), entries.map { it.first }) { entries[it].second() }
     }
-    override fun episodesChanged() { showFacts(); if (type == "Episode") bindMain() }
+    override fun episodesChanged() { showFacts(); if (type == "Episode") bindMain(); arrived() }
     override fun say(text: String) = host.notice(text)
 
     // A long text in full
@@ -433,7 +449,8 @@ class DetailScreen(host: Host, private var item: JSONObject, private val from: S
         }
         return true
     }
-    override fun shown(first: Boolean) { if (!first) refresh() }
-    override fun background(on: Boolean) { if (!on && complete) refresh() }
+    override fun shown(first: Boolean) { if (!first) refresh(); repeats.watch(true) }
+    override fun hidden() = repeats.watch(false)
+    override fun background(on: Boolean) { if (!on && complete) refresh(); repeats.watch(!on) }
     override fun closed() { panel?.close(); model.images.clear(backdrop); model.images.clear(logo) }
 }

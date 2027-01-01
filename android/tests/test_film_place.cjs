@@ -1,9 +1,9 @@
-// getFilmPosition: -1 as long as a film has no place yet - none loaded, its file not open, its external subtitle still
-// on the way - and never the place of the film before. A watch-together room takes a member's first place from here; a 0
-// from before the start would send everybody to it. "playing" is not told for a file that is not open either.
+// getFilmPosition: -1 as long as a film has no place yet - none loaded, its file not open - and never the place of the
+// film before. A watch-together room takes a member's first place from here; a 0 from before the start would send everybody
+// to it. "playing" is not told for a file that is not open either. An external subtitle still on its way holds up nothing.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const media=path.resolve(__dirname,'../test-artifacts/playback-fixture.mp4');
-let held=[],wait=0;const later=(ms,answer)=>{held.push(setTimeout(answer,ms));return true;};
+let held=[],wait=0,lateAt=0;const later=(ms,answer)=>{held.push(setTimeout(answer,ms));return true;};
 require('./media_fixture.cjs')(async({c,url})=>{
  if(/^emulator-/.test(process.env.ANDROID_SERIAL||''))await c.evaluate(`api.settings.setValue('video','hardwareDecoding','disabled')`);
  await c.evaluate(`(()=>{window.told=[];for(const n of ['playing','paused','error'])api.player[n].connect(()=>told.push(n));
@@ -22,12 +22,12 @@ require('./media_fixture.cjs')(async({c,url})=>{
  await c.evaluate('api.player.play()');let playing;for(let i=0;i<60&&!(playing?.[0]>20500);i++){await new Promise(r=>setTimeout(r,250));playing=await c.evaluate('Promise.all([api.player.getFilmPosition(),api.player.getPosition(),told])');}
  console.log(JSON.stringify({playing}));assert.ok(playing[0]>20500&&playing[1]>=playing[0]&&playing[1]-playing[0]<1500,'an open film: the same place as ever: '+playing);assert.equal(playing[2].at(-1),'playing');
  wait=0;const second=await c.evaluate(`follow('${url}/slow.mp4',40000,'#,${url}/late.srt',false)`);console.log(JSON.stringify({second}));
- assert.ok(second.after>2800,'waits for its subtitle');assert.ok(second.known>5,'also while its length is known');
+ assert.equal(lateAt,0,'the film has its place before the subtitle is there');assert.ok(second.after<2800,'does not wait for its subtitle: '+second.after);
  assert.ok(second.seen.every(ms=>ms===0||Math.abs(ms-40000)<100)&&Math.abs(second.seen.at(-1)-40000)<100,'never the place of the film before: '+second.seen);
  await c.evaluate('api.player.stop()');for(let i=0;i<40&&await c.evaluate('api.player.getFilmPosition()')!==-1;i++)await new Promise(r=>setTimeout(r,50));
  assert.equal(await c.evaluate('api.player.getFilmPosition()'),-1,'stopped: no place');console.log(JSON.stringify({passed:true}));
 },(req,res)=>{
- if(req.url==='/late.srt')return later(3000,()=>{res.setHeader('Content-Type','application/x-subrip');res.end('1\n00:00:00,000 --> 00:01:30,000\n字幕\n');});
+ if(req.url==='/late.srt')return later(3000,()=>{lateAt=Date.now();res.setHeader('Content-Type','application/x-subrip');res.end('1\n00:00:00,000 --> 00:01:30,000\n字幕\n');});
  if(req.url!=='/slow.mp4')return false;
  return later(wait,()=>{const total=fs.statSync(media).size,m=/bytes=(\d+)-(\d*)/.exec(req.headers.range||''),start=m?+m[1]:0,end=m&&m[2]?Math.min(+m[2],total-1):total-1;
   res.writeHead(m?206:200,{'Content-Type':'video/mp4','Accept-Ranges':'bytes','Content-Length':end-start+1,...(m?{'Content-Range':`bytes ${start}-${end}/${total}`}:{})});fs.createReadStream(media,{start,end}).on('error',()=>res.destroy()).pipe(res);});

@@ -18,6 +18,7 @@ import top.tigerest.tv.AppModel
 import top.tigerest.tv.core.EmbyClient
 import top.tigerest.tv.core.EmbyRules
 import top.tigerest.tv.core.ServerKind
+import top.tigerest.tv.core.WallChoices
 import top.tigerest.tv.core.itemId
 import top.tigerest.tv.core.itemName
 import top.tigerest.tv.core.text
@@ -34,7 +35,6 @@ class AnimeWalls(private val model: AppModel) {
     /** All that is read for one user with one pair of settings. */
     private class Reading(val client: EmbyClient, val scope: CoroutineScope, val store: AnimeIndexStore, val backend: AnimeBackend?) { var shelf: AnimeShelf? = null; var pages = 0; var idle: Job? = null }
     private var reading: Reading? = null
-    private val tagModes = HashMap<String, AnimeTagMode>()
     /** Finds a library's titles by a text. A finder that knows pinyin takes this one's place. */
     var finder: (List<AnimeTitle>) -> AnimeFinder = AnimeArranger.PLAIN
 
@@ -85,8 +85,9 @@ class AnimeWalls(private val model: AppModel) {
         scope.launch {
             try { awaitCancellation() } finally { if (--reading.pages == 0) reading.idle = reading.scope.launch { delay(KEPT); reading.shelf?.stop(); reading.shelf = null } }
         }
-        return AnimeWall(library.itemName, kind, tagModes[id] ?: AnimeTagMode.ONE, scope, { shelf(client, AnimeShelf.View(id, library.itemName, type!!), kind) }, { reading(client)?.backend }, finder,
-            { poster, width -> if (poster.cover != null) reading(client)?.backend?.imageUrl(poster.cover) else client.imageUrl(poster.itemId, "Primary", poster.tag, maxWidth = width) }, model.userData, { tagModes[id] = it })
+        val key = WallChoices.key(client.session.address, "anime", id)
+        return AnimeWall(library.itemName, kind, model.prefs.walls[key], scope, { shelf(client, AnimeShelf.View(id, library.itemName, type!!), kind) }, { reading(client)?.backend }, finder,
+            { poster, width -> if (poster.cover != null) reading(client)?.backend?.imageUrl(poster.cover) else client.imageUrl(poster.itemId, "Primary", poster.tag, maxWidth = width) }, model.userData, { model.prefs.walls[key] = it })
     }
     private companion object { const val KEPT = 10 * 60_000L }
 }

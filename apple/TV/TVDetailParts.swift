@@ -325,3 +325,47 @@ struct TVPlayedConfirm: View {
         .accessibilityIdentifier("tv.detail.confirm")
     }
 }
+
+/// The files there are of a film. The system's dialog has no room for what tells them apart.
+struct TVVersionChoices: View {
+    let versions: [EmbyMediaVersion]
+    let chosen: String?
+    let choose: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.tvAccent) private var accent
+    @FocusState private var focused: Int?
+    private var first: Int { versions.firstIndex { $0.id == chosen } ?? 0 }
+
+    var body: some View {
+        Group { if versions.count < 7 { list } else { ScrollView { list }.frame(height: 860) } }
+        .frame(width: 1000)
+        .background(RoundedRectangle(cornerRadius: 40, style: .continuous).fill(Color(red: 0.09, green: 0.09, blue: 0.11).opacity(0.97)))
+        .overlay(RoundedRectangle(cornerRadius: 40, style: .continuous).stroke(.white.opacity(0.08), lineWidth: 1))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .presentationBackground(Color.black.opacity(0.6))
+        .tint(accent.color)
+        .defaultFocus($focused, first).onAppear { focused = first }
+        .onExitCommand { dismiss() }
+    }
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("选择版本").font(.system(size: 38, weight: .bold)).foregroundStyle(TVDetailPalette.text).padding(.bottom, 12)
+            ForEach(Array(versions.enumerated()), id: \.offset) { at, one in
+                Button { choose(one.id); dismiss() } label: {
+                    HStack(spacing: 22) {
+                        Image(systemName: one.id == chosen ? "checkmark.circle.fill" : "circle").font(.system(size: 26))
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(one.name).font(.system(size: 28, weight: .semibold)).lineLimit(2)
+                            if !one.note.isEmpty { Text(one.note).font(.system(size: 22)).opacity(0.7).lineLimit(1) }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 10).multilineTextAlignment(.leading)
+                }
+                .buttonStyle(TVAnimeRowStyle()).focusEffectDisabled().focused($focused, equals: at)
+                .accessibilityIdentifier("tv.version.\(at)").accessibilityValue(one.id == chosen ? "已选" : "")
+            }
+        }
+        .padding(.horizontal, 48).padding(.vertical, 44)
+    }
+}

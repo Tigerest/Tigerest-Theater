@@ -4,6 +4,9 @@ import SwiftUI
 /// 新番时间表 (design of 2026-12-04, section 8): Monday to Sunday in seven
 /// columns, in the device's own time. Left and right on the remote change the
 /// day, up and down walk the day's works; the focus brings up the info bar.
+/// What has no day this week, for it has finished or not begun, is behind a
+/// button of its own below the days: at the end of a season that is nearly all
+/// of it.
 struct TVAnimeScheduleView: View {
     @Environment(\.tvAccent) private var accent
     @ObservedObject var app: TVAppModel
@@ -12,45 +15,51 @@ struct TVAnimeScheduleView: View {
     @State private var choosingQuarter = false
 
     var body: some View {
-        let page = wall.schedulePage
+        let page = wall.schedulePage, folds = page.folds
         VStack(alignment: .leading, spacing: 16) {
             toolbar(page).focusSection()
             if !page.summary.isEmpty {
                 Text(page.summary).font(.system(size: 19)).foregroundStyle(.secondary).padding(.horizontal, 8)
                     .accessibilityIdentifier("tv.anime.schedule.summary")
             }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
-                    if page.days.contains(where: { !$0.entries.isEmpty }) {
-                        HStack(alignment: .top, spacing: 12) {
-                            ForEach(page.days) { day in column(day).focusSection() }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 26) {
+                        if page.week.isEmpty && folds.isEmpty {
+                            Text(empty(page)).font(.title3).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                                .frame(maxWidth: .infinity, minHeight: 280)
+                                .accessibilityIdentifier("tv.anime.schedule.empty")
+                        } else {
+                            HStack(alignment: .top, spacing: Self.gap) {
+                                ForEach(page.days) { day in column(day).focusSection() }
+                            }
+                            // Up from the buttons leads to the show one came from, not to the day over the button.
+                            .focusSection()
+                            .defaultFocus($focused, wall.scheduleWeekEntry.map { Self.slot + $0.id }, priority: .userInitiated)
                         }
-                    } else if page.ended.isEmpty && page.upcoming.isEmpty {
-                        Text("这个季度没有可列出的作品").font(.title3).foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, minHeight: 280)
-                            .accessibilityIdentifier("tv.anime.schedule.empty")
+                        if !folds.isEmpty { buttons(page, folds) }
+                        if let fold = wall.scheduleFold, folds.contains(fold) { shelf(page.entries(fold)).id(fold) }
                     }
-                    // Out of the columns: what has finished this quarter, and what has not begun.
-                    if !page.ended.isEmpty { shelf("已播完", page.ended).focusSection() }
-                    if !page.upcoming.isEmpty { shelf("还没开播", page.upcoming).focusSection() }
+                    .padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 30)
                 }
-                .padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 30)
+                // The button keeps the focus, and its works come up from under the edge.
+                .onChange(of: wall.scheduleFold) { _, fold in
+                    if fold != nil { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(Self.fold, anchor: UnitPoint(x: 0, y: 0.2)) } }
+                }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let entry = wall.scheduleSelected { TVAnimeInfoBar(card: entry.card, note: note(entry)).padding(.top, 8) }
-            }
+            .infoBar { infoBar(page) }
         }
         // The table opens on today's column: the button that opened it is gone,
         // and the focus would otherwise fall on the first tool of the bar.
-        .defaultFocus($focused, wall.scheduleSelectedID.map { "tv.anime.slot." + $0 }, priority: .userInitiated)
+        .defaultFocus($focused, start, priority: .userInitiated)
         .task {
-            let target = wall.scheduleSelectedID.map { "tv.anime.slot." + $0 }
+            let target = start
             focused = target
             try? await Task.sleep(for: .milliseconds(120))
-            if focused != target, !(focused ?? "").hasPrefix("tv.anime.slot.") { focused = target }
+            if focused != target, !(focused ?? "").hasPrefix(Self.slot) { focused = target }
         }
         .onChange(of: focused) { _, target in
-            if let target, target.hasPrefix("tv.anime.slot.") { wall.selectSchedule(String(target.dropFirst("tv.anime.slot.".count))) }
+            if let target, target.hasPrefix(Self.slot) { wall.selectSchedule(String(target.dropFirst(Self.slot.count))) }
         }
         // Back leaves the table for the wall, not the library for the home.
         .onExitCommand { wall.closeSchedule() }
@@ -58,6 +67,18 @@ struct TVAnimeScheduleView: View {
             ForEach(page.quarters) { quarter in
                 Button((quarter.selected ? "✓ " : "") + quarter.title) { wall.setScheduleQuarter(quarter.id) }
             }
+        }
+    }
+
+    private static let slot = "tv.anime.slot.", fold = "tv.anime.schedule.fold.", gap: CGFloat = 12
+    /// Where the focus starts: the show looked at, else the first button of a week without any.
+    private var start: String? { wall.scheduleSelectedID.map { Self.slot + $0 } ?? wall.schedulePage.folds.first.map { Self.fold + $0.id } }
+
+    /// Of the show with the focus. On a button nothing is looked at: the bar keeps its place, so that the table does not move under it.
+    @ViewBuilder private func infoBar(_ page: TVAnimeSchedulePage) -> some View {
+        let bare = wall.scheduleSelected == nil || (focused ?? "").hasPrefix(Self.fold)
+        if let entry = wall.scheduleSelected ?? page.week.first ?? page.ended.first ?? page.upcoming.first {
+            TVAnimeInfoBar(card: entry.card, note: note(entry)).opacity(bare ? 0 : 1).accessibilityHidden(bare)
         }
     }
 
@@ -131,41 +152,55 @@ struct TVAnimeScheduleView: View {
         // On a focused row (filled with the accent) the bar takes the row's ink.
         .overlay(alignment: .leading) {
             if entry.following {
-                Rectangle().fill(focused == "tv.anime.slot." + entry.id ? TVAccent.ink : accent.color).frame(width: 3).padding(.vertical, 8)
+                Rectangle().fill(focused == Self.slot + entry.id ? TVAccent.ink : accent.color).frame(width: 3).padding(.vertical, 8)
             }
         }
-        .focused($focused, equals: "tv.anime.slot." + entry.id)
-        .accessibilityIdentifier("tv.anime.slot." + entry.id)
+        .onPlayPauseCommand { play(entry) }
+        .focused($focused, equals: Self.slot + entry.id)
+        .accessibilityIdentifier(Self.slot + entry.id)
         // The bar is the only mark of 在追: the reader says it too.
         .accessibilityLabel([entry.card.title, entry.following ? "在追" : nil, entry.time, entry.episode, status(entry.state)].compactMap { $0 }.joined(separator: "，"))
     }
 
-    private func shelf(_ title: String, _ entries: [TVAnimeScheduleEntry]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Rectangle().fill(accent.color).frame(width: 3, height: 20)
-                Text(title + " · \(entries.count) 部").font(.system(size: 21, weight: .semibold))
-            }
-            ScrollView(.horizontal) {
-                HStack(spacing: 12) {
-                    ForEach(entries) { entry in
-                        Button { open(entry) } label: {
-                            HStack(spacing: 9) {
-                                // 在追 as on the rows: a bar in the text's colour, so it
-                                // stays on a focused pill (filled with the accent) too.
-                                if entry.following { Capsule().fill(.foreground).frame(width: 3, height: 20) }
-                                Text(entry.card.title).lineLimit(1)
-                            }
-                        }
-                            .buttonStyle(TVAnimePillStyle(selected: entry.following)).focusEffectDisabled()
-                            .focused($focused, equals: "tv.anime.slot." + entry.id)
-                            .accessibilityIdentifier("tv.anime.slot." + entry.id)
-                            .accessibilityLabel(entry.following ? entry.card.title + "，在追" : entry.card.title)
+    /// 「已播完 37 部」: a press puts its works under it, another takes them away.
+    private func buttons(_ page: TVAnimeSchedulePage, _ folds: [TVAnimeScheduleFold]) -> some View {
+        HStack(spacing: 16) {
+            ForEach(folds) { fold in
+                let open = wall.scheduleFold == fold, count = page.entries(fold).count
+                Button { wall.toggleSchedule(fold) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(fold.title)
+                        Text("\(count) 部").font(.system(size: 17)).monospacedDigit().opacity(0.7)
+                        Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 15, weight: .bold)).opacity(0.7)
                     }
                 }
-                .font(.system(size: 19)).padding(.horizontal, 6).padding(.vertical, 6)
+                .buttonStyle(TVAnimePillStyle(selected: open)).focusEffectDisabled()
+                .focused($focused, equals: Self.fold + fold.id)
+                .accessibilityIdentifier(Self.fold + fold.id)
+                .accessibilityLabel(fold.title + "，\(count) 部").accessibilityValue(open ? "已展开" : "已收起")
             }
-            .scrollClipDisabled()
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 21, weight: .semibold))
+        .id(Self.fold)
+        .focusSection()
+        // Up from the works leads to the button they are under.
+        .defaultFocus($focused, wall.scheduleFold.flatMap { folds.contains($0) ? Self.fold + $0.id : nil }, priority: .userInitiated)
+    }
+
+    /// The works of the button that is open, in the days' own columns.
+    private func shelf(_ entries: [TVAnimeScheduleEntry]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(stride(from: 0, to: entries.count, by: 7)), id: \.self) { from in
+                HStack(alignment: .top, spacing: Self.gap) {
+                    ForEach(0..<7, id: \.self) { at in
+                        if from + at < entries.count { slot(entries[from + at]).frame(maxWidth: .infinity, alignment: .topLeading).id(entries[from + at].id) }
+                        else { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+                    }
+                }
+                // A last row that is not full takes the focus from any column.
+                .focusSection()
+            }
         }
     }
 
@@ -184,9 +219,20 @@ struct TVAnimeScheduleView: View {
     private func note(_ entry: TVAnimeScheduleEntry) -> String {
         ([entry.time, entry.episode].compactMap { $0 } + [status(entry.state)]).joined(separator: " · ")
     }
-    /// A work in the library opens; one that is not only shows its info bar.
+    /// Why there is nothing, and what brings it back.
+    private func empty(_ page: TVAnimeSchedulePage) -> String {
+        if wall.scheduleQuery.following { return "这一周没有在追的作品\n关掉「只看我在追的」可以看到其他作品" }
+        if page.canShowEverything, !wall.scheduleQuery.everything { return "片库里没有这个季度的作品\n打开「展示全部当季新番」可以看到其他作品" }
+        return "这个季度没有可列出的作品"
+    }
+    /// A work in the library opens; of one that is not it is said so.
     private func open(_ entry: TVAnimeScheduleEntry) {
-        guard entry.card.item != .null else { return }
+        guard entry.card.item != .null else { return absent(entry) }
         Task { await app.open(entry.card.item) }
     }
+    private func play(_ entry: TVAnimeScheduleEntry) {
+        guard entry.card.item != .null else { return absent(entry) }
+        Task { await app.playWork(await wall.source.nextItem(for: TVMedia.id(entry.card.item)) ?? entry.card.item) }
+    }
+    private func absent(_ entry: TVAnimeScheduleEntry) { app.say("片库里没有《\(entry.card.title)》") }
 }

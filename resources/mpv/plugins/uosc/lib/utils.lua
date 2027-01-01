@@ -868,6 +868,52 @@ function load_track(type, path)
 	end
 end
 
+-- Subtitles the server keeps in files of their own. mpv knows such a file only once it was chosen,
+-- so the client names them all: {index, title, lang, file}, the address without its query.
+SUBTITLE_FILES = 'user-data/tigerest/subtitle-files'
+do
+	local function files()
+		local list = mp.get_property_native(SUBTITLE_FILES)
+		return type(list) == 'table' and list or {}
+	end
+	local function address(track)
+		return track.type == 'sub' and track.external and tostring(track['external-filename'] or ''):gsub('[?#].*$', '') or nil
+	end
+
+	-- Whether mpv got this track of its `track-list` from the server.
+	function is_server_subtitle(track)
+		local at = address(track)
+		return at ~= nil and itable_find(files(), function(file) return file.file == at end) ~= nil
+	end
+
+	-- The ones mpv has not opened, like tracks but with an id that only `choose_server_subtitle` knows.
+	---@param tracklist table[]
+	---@return {id: string; type: 'sub'; title: string; lang: string}[]
+	function server_subtitles_left(tracklist)
+		local open, left = {}, {}
+		for _, track in ipairs(tracklist) do
+			local at = address(track)
+			if at then open[at] = true end
+		end
+		for _, file in ipairs(files()) do
+			if not open[file.file] then
+				left[#left + 1] = {id = 'server:' .. string.format('%d', file.index), type = 'sub', title = file.title, lang = file.lang}
+			end
+		end
+		return left
+	end
+
+	-- Has the client load one of these and show it. The server is told, for the next visit.
+	---@return boolean taken false for anything else
+	function choose_server_subtitle(id)
+		local index = type(id) == 'string' and id:match('^server:(%d+)$')
+		if not index then return false end
+		mp.set_property_bool('sub-visibility', true)
+		mp.commandv('script-message', 'tigerest-subtitle-file', index)
+		return true
+	end
+end
+
 ---@param args (string|number)[]
 ---@return string|nil error
 ---@return table data

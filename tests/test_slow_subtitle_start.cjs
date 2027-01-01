@@ -1,14 +1,14 @@
 // The shipped Windows client must start an item whose external subtitle the
 // server is still preparing. Report: Emby had not answered the subtitle of a
 // 24 GB film after 73 s; playback never left mpv's on_preloaded hook and the
-// startup watchdog stopped it at 75 s. The client now waits 10 s, starts
+// startup watchdog stopped it at 75 s. The client now waits one second, starts
 // without the track and selects it when the same request is answered.
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const {setTimeout: delay} = require('node:timers/promises');
 const withBrowser = require('./community_browser.cjs');
 
-const ANSWER_AFTER_MS = 14000;
+const ANSWER_AFTER_MS = 8000;
 const frame = Buffer.alloc(64 * 36 * 3 / 2, 128);
 frame.fill(32, 0, 64 * 36);
 const video = Buffer.concat([Buffer.from('YUV4MPEG2 W64 H36 F24:1 Ip A1:1 C420jpeg\n'),
@@ -54,21 +54,21 @@ const routes = {
                 let last = -1, asked = 0;
                 for (let i = 0; i < 300; i++) {
                     state = await evaluate('api.player.getFilmPosition().then(place => ({place, ...window.slowSubtitle}))');
-                    if (!state.startedAt && Date.now() - state.loadedAt < 9000) {
+                    if (!state.startedAt && Date.now() - state.loadedAt < 800) {
                         assert.equal(state.place, -1, 'a film that waits for its subtitle has no place yet');
                         asked++;
                     }
                     last = state.place;
                     assert.equal(state.error, '', 'playback error: ' + state.error);
                     if (state.startedAt) break;
-                    await delay(100);
+                    await delay(50);
                 }
                 assert.ok(state.startedAt, 'playback never started while the subtitle was pending');
-                assert.ok(asked > 20 && last >= 0, `no place while it waited (asked ${asked} times), then ${last}`);
+                assert.ok(asked > 1 && last >= 0, `no place while it waited (asked ${asked} times), then ${last}`);
                 const waited = state.startedAt - state.loadedAt;
                 assert.equal(subtitle.requests, 1, 'the subtitle is requested once');
                 assert.equal(subtitle.answeredAt, 0, 'playback must start before the server answers the subtitle');
-                assert.ok(waited >= 9000 && waited < ANSWER_AFTER_MS, 'the start waits about 10 s for the subtitle, waited ' + waited + ' ms');
+                assert.ok(waited >= 900 && waited < 4000, 'the start waits about one second for the subtitle, waited ' + waited + ' ms');
 
                 // The same request is answered during playback and its track is selected.
                 while (!subtitle.answeredAt) await delay(100);
@@ -99,5 +99,5 @@ const routes = {
     }
     console.log(JSON.stringify({slowSubtitleStart: result,
         scope: 'real ' + (process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'Mac' : process.platform) +
-            ' client, libmpv and local Y4M; isolated profile; local server that answers the subtitle after 14 s'}));
+            ' client, libmpv and local Y4M; isolated profile; local server that answers the subtitle after 8 s'}));
 })().catch(error => {console.error(error); process.exitCode = 1;});

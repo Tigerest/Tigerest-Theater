@@ -20,6 +20,8 @@ import Foundation
     private var index: AnimeIndex?
     private var titles: TitleIndex?
     private var answer: AnimeSchedule?
+    /// Why the library was last not read, or not to its end.
+    private var error = ""
     private var following: Task<Void, Never>?
     private var reading: Task<Void, Never>?
     private var turning: Task<Void, Never>?
@@ -49,6 +51,15 @@ import Foundation
             }
         }
     }
+    func retry() {
+        guard let shelf else { return }
+        load = .loading
+        reading?.cancel(); reading = Task { await shelf.refresh(force: true) }
+    }
+    func marked() {
+        guard let shelf else { return }
+        Task { try? await Task.sleep(for: .seconds(1)); await shelf.refresh(force: true) }
+    }
     /// The page is gone, the user signed out, or the wall was switched off.
     func stop() {
         following?.cancel(); reading?.cancel(); turning?.cancel()
@@ -69,7 +80,7 @@ import Foundation
                 if answer?.quarter != index.clock.quarter { answer = nil }
                 Task { await prepareSchedule() }
             }
-            self.index = index
+            self.index = index; self.error = error
             titles = Self.titles(of: index, tables)
             load = .ready
         } else if !error.isEmpty, self.index == nil {
@@ -93,7 +104,10 @@ import Foundation
         return TitleIndex(items: items, tables: tables)
     }
 
-    var note: String? { index.map { $0.complete ? nil : "正在读取集数" } ?? nil }
+    var note: String? {
+        guard let index, !index.complete else { return nil }
+        return error.isEmpty ? "正在读取集数" : "集数没有读全，回到这里时会再读"
+    }
     var scheduleTitle: String? { kind == .series ? (index?.enriched == true ? "新番时间表" : "更新时间表") : nil }
     var searchHint: String { index?.enriched == true ? "片名、拼音、别名" : "片名、拼音" }
     let searchSort: String? = "match"
@@ -158,6 +172,12 @@ import Foundation
         return known.contains(wanted) ? wanted : known[0] == "match" ? "match" : "recent"
     }
 
+    /// The way asked for, as long as it is about the order in force.
+    private func direction(_ query: TVAnimeQuery, _ order: String) -> SortDirection { order == (query.sort ?? "recent") ? query.direction : .own }
+    func kept(_ direction: SortDirection, sort: String) -> SortDirection {
+        direction.kept(descending: AnimeIndex.direction(of: sort) == .descending)
+    }
+
     func arrange(_ query: TVAnimeQuery) -> TVAnimeArrangement {
         guard let index else { return TVAnimeArrangement() }
         let selection = selection(query.filters, index, tags: query.tagMode), allowed = found(query.search, index), order = order(query, index)
@@ -166,7 +186,7 @@ import Foundation
         if order == "match", let allowed {
             list = result.list.sorted { (allowed[index.cards[$0.card].id] ?? .max) < (allowed[index.cards[$1.card].id] ?? .max) }
         } else {
-            list = index.sorted(result.list, by: order, selection: selection)
+            list = index.sorted(result.list, by: order, selection: selection, direction: direction(query, order))
         }
 
         var out = TVAnimeArrangement(total: index.cards.count)
@@ -191,10 +211,11 @@ import Foundation
         }
         let chosen = selection.mapValues(Set.init)
         out.presets = presets(index).map { preset in
-            let same = !preset.random && query.search.isEmpty && order == preset.sort && (preset.selection ?? [:]).mapValues(Set.init) == chosen
+            let same = !preset.random && query.search.isEmpty && order == preset.sort && kept(direction(query, order), sort: order) == .own && (preset.selection ?? [:]).mapValues(Set.init) == chosen
             return TVAnimeOption(id: preset.key, title: preset.label, count: preset.count, selected: same)
         }
         out.sorts = sorts(index, searching: !query.search.isEmpty).map { TVAnimeOption(id: $0.id, title: $0.title, selected: $0.id == order) }
+        if AnimeIndex.sorts.contains(where: { $0.value == order }) { out.way = AnimeIndex.direction(of: order, direction(query, order)) }
         for facet in index.facets {
             for value in selection[facet.key] ?? [] {
                 guard let option = facet.position(of: value).map({ facet.options[$0] }) else { continue }
@@ -227,7 +248,8 @@ import Foundation
     }
 
     private func item(_ card: AnimeCard) -> JSONValue {
-        var item: [String: JSONValue] = ["Id": .string(card.id), "Name": .string(card.name), "Type": .string(card.kind == .movie ? "Movie" : "Series"), "IsFolder": .bool(card.kind == .series)]
+        var item: [String: JSONValue] = ["Id": .string(card.id), "Name": .string(card.name), "Type": .string(card.kind == .movie ? "Movie" : "Series"), "IsFolder": .bool(card.kind == .series),
+                                         "UserData": .object(["Played": .bool(card.my.contains("done")), "IsFavorite": .bool(card.fav)])]
         if !card.img.isEmpty { item["ImageTags"] = .object(["Primary": .string(card.img)]) }
         if !card.backdrop.isEmpty { item["BackdropImageTags"] = .array([.string(card.backdrop)]) }
         if card.year != 0 { item["ProductionYear"] = .number(card.year) }
@@ -287,6 +309,7 @@ import Foundation
         out.overview = enriched ? card.summary : ""
         if movie {
             out.watched = card.watched != 0 ? "看过了" : "还没看"
+            out.next = "播放"
         } else if !index.complete {
             out.watched = "正在读取集数和观看进度…"
         } else if let next = card.next {
@@ -344,8 +367,8 @@ import Foundation
         page.days = week.days.enumerated().map { at, day in
             TVAnimeScheduleDay(id: at + 1, title: names[day.weekday], date: Self.month(day.day), today: day.today, entries: day.items.map { entry(for: $0, index) })
         }
-        page.ended = week.finished.enumerated().map { TVAnimeScheduleEntry(card: TVAnimeCard(id: "finished.\($0.offset)", title: $0.element), state: .words("这一季已经播完")) }
-        page.upcoming = week.later.enumerated().map { TVAnimeScheduleEntry(card: TVAnimeCard(id: "later.\($0.offset)", title: $0.element), state: .words("还没开播")) }
+        page.ended = week.finishedBeside.map { entry(for: $0, index) }
+        page.upcoming = week.laterBeside.map { entry(for: $0, index) }
         return page
     }
 

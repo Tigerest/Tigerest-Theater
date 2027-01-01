@@ -1,6 +1,7 @@
 package top.tigerest.tv.core
 
 import org.json.JSONObject
+import top.tigerest.theater.Repeats
 import java.net.URI
 
 /** The media server API a session talks to. Jellyfin forked from Emby, keeps most routes, but authenticates and names some queries differently. */
@@ -47,7 +48,7 @@ data class SubtitleTrack(
     val index: Int,
     /** Which of the file's own subtitle streams it is, from 1; null for a separate file. */
     val embedded: Int?,
-    /** Where to fetch it, when it is not in the file or the server hands it out separately. */
+    /** Where to fetch a separate file; null for what is in the film's own file. */
     val url: String?,
     val title: String, val language: String?, val codec: String?, val isDefault: Boolean, val isForced: Boolean, val isExternal: Boolean,
 )
@@ -78,6 +79,8 @@ enum class PlaybackEvent { START, PROGRESS, STOP }
 open class ServerException(message: String, val status: Int = 0, cause: Throwable? = null) : Exception(message, cause) {
     /** The sign-in is no longer good. */
     val signedOut get() = status == 401 || status == 403
+    /** Nobody answered: asking again may help, and [Repeats] does so where the failure is all there is to see. */
+    val unanswered get() = Repeats.unanswered(cause)
 }
 
 internal object EmbyRules {
