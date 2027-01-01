@@ -123,6 +123,78 @@ class NativeManagerTests(unittest.TestCase):
         self.assertTrue(self.run_host('remove',option=plugin)['ok'])
         self.assertEqual(self.run_host('initialize')['paths']['versionKey'],trt)
 
+    def cache_plugin(self,version='0.2.3'):
+        archive=self.rife_cpp(version,b'new plugin')
+        item=self.fixture.catalog['packages'][-1]
+        item['url']='https://example.invalid/rife-cpp.zip'
+        cache=self.data/'downloads'
+        cache.mkdir(parents=True,exist_ok=True)
+        (cache/(item['sha256']+'.zip.part')).write_bytes(archive.read_bytes())
+
+    def test_auto_download_keeps_existing_tensor_rt(self):
+        self.assertTrue(self.run_host()['ok'])
+        self.cache_plugin()
+        report=self.run_host('initialize',option='auto')
+        self.assertTrue(report['started'])
+        self.assertEqual(report['requested'],'rife-cpp')
+        self.assertFalse(report['duplicate'])
+        self.assertFalse(report['repeated'])
+        self.assertEqual(report['after']['runtime'],report['paths']['runtime'])
+        self.assertIn('rifeCpp',report['after'])
+        self.assertFalse(self.run_host('initialize',option='auto')['started'])
+
+    def test_auto_download_respects_removal_until_new_version(self):
+        self.cache_plugin()
+        first=self.run_host('initialize',option='auto')
+        key=first['after']['rifeCppVersionKey']
+        self.assertTrue(self.run_host('remove',option=key)['ok'])
+        restarted=self.run_host('initialize',option='auto')
+        self.assertFalse(restarted['started'])
+        self.assertEqual(restarted['rifeCppDownload'],'rife-cpp')
+        self.assertTrue(self.run_host('downloadCpp')['ok'])
+        self.assertTrue(self.run_host('remove',option=key)['ok'])
+        self.fixture.catalog['previousPackages']=[self.fixture.catalog['packages'].pop()]
+        self.cache_plugin('0.2.4')
+        self.assertTrue(self.run_host('initialize',option='auto')['started'])
+
+    def test_auto_download_retries_failure_on_restart(self):
+        self.cache_plugin()
+        failed=self.run_host('initialize',option='auto',free=0)
+        self.assertEqual(failed['autoState'],'error')
+        self.assertFalse(failed['repeated'])
+        self.assertTrue(self.run_host('initialize',option='auto')['started'])
+
+    def test_auto_download_never_requests_tensor_rt(self):
+        self.fixture.item['url']='https://example.invalid/trt.zip'
+        self.assertFalse(self.run_host('initialize',option='auto')['started'])
+        self.cache_plugin()
+        report=self.run_host('initialize',option='auto')
+        self.assertTrue(report['started'])
+        self.assertEqual(report['requested'],'rife-cpp')
+        self.assertNotIn('runtime',report['after'])
+
+    def test_auto_download_skips_usable_previous_plugin(self):
+        old=self.run_host(self.rife_cpp())
+        self.fixture.catalog['previousPackages']=[self.fixture.catalog['packages'].pop()]
+        self.cache_plugin()
+        self.assertFalse(self.run_host('initialize',option='auto')['started'])
+        Path(old['paths']['rifeCpp']).write_bytes(b'broken')
+        report=self.run_host('initialize',option='auto')
+        self.assertTrue(report['started'])
+        self.assertEqual(Path(report['after']['rifeCpp']).read_bytes(),b'new plugin')
+
+    def test_auto_download_failure_allows_only_manual_retry_until_restart(self):
+        for option,free,state in [('autoCancel','default','cancelled'),('autoFail',0,'error')]:
+            self.data=self.root/option
+            self.fixture.catalog['packages']=[self.fixture.item]
+            self.cache_plugin()
+            report=self.run_host('initialize',option=option,free=free)
+            self.assertTrue(report['started'])
+            self.assertFalse(report['duplicate'])
+            self.assertFalse(report['repeated'])
+            self.assertEqual(report['autoState'],state)
+            self.assertTrue(report['manualRetry'])
+
     def test_download_only_the_requested_engine(self):
         archive=self.rife_cpp()
         cache=self.data/'downloads'

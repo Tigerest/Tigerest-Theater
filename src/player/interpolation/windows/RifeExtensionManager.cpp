@@ -96,6 +96,11 @@ bool saveRecord(const QString& path,const QJsonObject& value) {
     const auto bytes=QJsonDocument(value).toJson();
     return file.open(QIODevice::WriteOnly)&&file.write(bytes)==bytes.size()&&file.commit();
 }
+void rememberRifeCpp(const QString& root,const QJsonObject& item) {
+    if(RifeExtensionArchive::isRifeCpp(item)&&
+       !saveRecord(root+"/rife-cpp.json",{{"version",item["version"]}}))
+        qWarning()<<"Could not record installed rife.cpp version";
+}
 bool versionInUse(const QString& root,const QString& key) {
     const auto path=root+"/leases/"+key;
     if(!plain(path))return true;
@@ -221,7 +226,21 @@ QString RifeExtensionManager::downloadPackageId(bool tensorRT) const {
     }
     return candidate;
 }
+bool RifeExtensionManager::downloadMissingRifeCpp(){
+    if(m_worker||m_skipAutomaticDownload||m_paths.contains("rifeCpp"))return false;
+    const auto id=downloadPackageId(false);
+    if(id.isEmpty())return false;
+    // A manually removed release stays removed, including after a restart.
+    const auto installed=readRecord(m_root+"/rife-cpp.json")["version"].toString();
+    for(const auto& value:m_status["packages"].toList()){
+        const auto package=value.toMap();
+        if(package["id"]==id&&package["version"]==installed)return false;
+    }
+    download(id);
+    return true;
+}
 void RifeExtensionManager::download(const QString& id){
+    if(!m_worker&&!id.isEmpty()&&id==downloadPackageId(false))m_skipAutomaticDownload=true;
     start("downloading",[this,id]{
         OperationResult result;QString error;
         const auto item=RifeExtensionArchive::catalogPackage(m_catalog,id,m_appVersion,&error);
@@ -306,6 +325,7 @@ RifeExtensionManager::OperationResult RifeExtensionManager::install(const QStrin
     }
     result.ok=true;result.status.insert(QVariantMap{{"state",restart?"restartRequired":"ready"},{"restartRequired",restart},
         {"removalPending",false},{"installedPackages",installedPackages(m_root,m_catalog,pending)},{"error",""}});
+    rememberRifeCpp(m_root,item);
     result.status["installedVersion"]=cpp?key:m_paths.value("rifeCppVersionKey",key);
     return result;
 }
@@ -444,6 +464,7 @@ RifeExtensionManager::OperationResult RifeExtensionManager::removeVersion(const 
     result.status["restartRequired"]=result.status["removalPending"]=inUse;
     result.status["installedPackages"]=remaining;
     const bool cpp=RifeExtensionArchive::isRifeCpp(removed);
+    rememberRifeCpp(m_root,removed);
     result.status[cpp?"rifeCppError":"tensorRtError"]="";
     if(!inUse)result.status[cpp?"rifeCppVersionKey":"tensorRtVersionKey"]="";
     result.ok=true;return result;

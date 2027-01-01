@@ -75,11 +75,36 @@ int main(int argc,char** argv) {
     else if(args[1]=="initialize")manager.initialize();
     else if(args[1]=="remove")manager.scheduleRemoval(args[6]);
     else manager.importPackage(args[1]);
-    QElapsedTimer timer;timer.start();
+    QElapsedTimer timer;
     const int budget=args[6]=="fullPackage"?180000:15000;
-    while(!done&&timer.elapsed()<budget){QCoreApplication::processEvents();QThread::msleep(1);}
-    if(!done)return 4;
+    const auto waitForCompletion=[&]{
+        timer.restart();while(!done&&timer.elapsed()<budget){QCoreApplication::processEvents();QThread::msleep(1);}
+        return done;
+    };
+    if(!waitForCompletion())return 4;
     QVariantMap result{{"ok",ok},{"error",error},{"status",manager.status()},{"paths",manager.runtimePaths()},{"busyLostWhileInstalling",busyLost},{"completions",completions},{"rejections",rejections}};
+    if(args[6].startsWith("auto")){
+        done=false;
+        const auto cancel=QObject::connect(&manager,&rife::RifeExtensionManager::statusChanged,[&](const QVariantMap& status){
+            if(args[6]=="autoCancel"&&status["state"]=="downloading")manager.cancel();
+        });
+        const bool started=manager.downloadMissingRifeCpp();
+        QObject::disconnect(cancel);
+        result["started"]=started;
+        if(started){
+            result["requested"]=manager.status()["downloadingPackageId"];
+            result["duplicate"]=manager.downloadMissingRifeCpp();
+            if(!waitForCompletion())return 4;
+            result["autoState"]=manager.status()["state"];
+            result["after"]=manager.runtimePaths();
+            result["repeated"]=manager.downloadMissingRifeCpp();
+            if(args[6]=="autoCancel"||args[6]=="autoFail"){
+                done=false;manager.setAvailableBytesForTest(1LL<<32);manager.download("rife-cpp");
+                if(!waitForCompletion())return 4;
+                result["manualRetry"]=ok;
+            }
+        }
+    }
     result["events"]=events;
     result["rifeCppDownload"]=manager.downloadPackageId(false);
     result["tensorRtDownload"]=manager.downloadPackageId(true);

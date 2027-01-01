@@ -19,6 +19,7 @@ public:
     void initialize();
     void importPackage(const QString& path);
     QString downloadPackageId(bool tensorRT) const;
+    bool downloadMissingRifeCpp();
     void download(const QString& id);
     void cancel();
     void scheduleRemoval(const QString& versionKey);
@@ -49,6 +50,8 @@ private:
     QList<QUrl> m_testSources;
     std::function<QString()> m_gpuReportProvider;
     QList<std::shared_ptr<QLockFile>> m_leases;
+    // Each manager has one immutable catalog for the lifetime of the client.
+    bool m_skipAutomaticDownload=false;
     QString m_architecture="full";
     void start(const QString& state,std::function<OperationResult()> work,const QString& id={});
     void publish(const QVariantMap& status);
