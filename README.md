@@ -150,11 +150,17 @@ Apple TV 和 Android TV 是单独做的电视应用，用遥控器操作，有�
 
 | 方式 | 平台 | 能补什么 |
 | --- | --- | --- |
-| RIFE | Windows（NVIDIA 显卡，另装扩展） | 最高 4K／60 fps，SDR、HDR10 和 HLG；三种模型，目标帧率自己定 |
+| RIFE | Windows（支持 Vulkan 的显卡） | 最高 4K／60 fps，SDR、HDR10 和 HLG；默认用 rife.cpp，NVIDIA 显卡可自动切换到 TensorRT |
 | RIFE | Mac（自带） | 最高 1080p／30 fps，SDR、HDR10 和 HLG，两倍帧率 |
 | RIFE | iPad（自带） | 1920×1080、23–30 fps 的 SDR，两倍帧率 |
 | NVIDIA VFG 帧生成 | Windows（RTX 40／50 系） | 1.5–5 倍，每 0.5 倍一档 |
 | 系统原生补帧 | Mac、iPhone／iPad、Apple TV | 1080p、30 fps 以内的 SDR；Mac 还能补 HDR10 和 HLG |
+
+Windows 默认用 rife.cpp，由它自动选择显卡。首次开启 RIFE 时，客户端会在后台下载约 12 MB 的扩展。升级前已开启补帧的用户，启动客户端时就会下载。下载期间，原有的 TensorRT 照常补帧。装好后从下一部影片起使用 rife.cpp。
+
+在支持 TensorRT 的 NVIDIA 显卡上，rife.cpp 出错时会自动切换到已安装的 TensorRT。尚未安装时，可在「设置 → 视频」下载。手动选定 TensorRT 后，客户端会保留选择，跳过 rife.cpp 的自动下载。
+
+用 VapourSynth 把 24 fps 补到 60 fps，按生成一帧的平均耗时计算，rife.cpp 比 TensorRT [1080p 约快 9 倍，4K 约快 30 倍（Quadro RTX 6000，Linux）](https://github.com/playeriv65/rife.cpp/blob/main/docs/numbers.md)。
 
 杜比视界一律保持原帧。显卡要求、目标帧率怎么算、不流畅时怎么调，见 [RIFE 补帧](https://github.com/Tigerest/Tigerest-Theater/wiki/RIFE)。
 
@@ -191,7 +197,7 @@ Apple TV 和 Android TV 是单独做的电视应用，用遥控器操作，有�
 | iPad / iPhone | [3.5.1 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.1/TigerestTheater-3.5.1-universal.ipa) | iPadOS / iOS 26+，须自行签名安装 |
 | Apple TV | [3.5.1 IPA](https://github.com/Tigerest/Tigerest-Theater/releases/download/v3.5.1/TigerestTheater-3.5.1-tvos.ipa) | tvOS 26+，须为 Apple TV 签名安装 |
 
-安装包里已经有 MPV 和运行库，不用另装播放器。Mac 版只支持 Apple Silicon。Windows 包里还带着帧生成（VFG）用的 NVIDIA 运行库和 VapourSynth，分别约 200 MB 和 32 MB，按各自的许可原样分发，许可文件在安装目录的 `licenses\nvidia-vfx` 和 `licenses\vapoursynth`。RIFE 的大型组件是可选扩展，要用时在「设置 → 视频」里下载或导入；装过 NVIDIA 1.0.0 扩展的可以接着用。
+安装包里已经有 MPV 和运行库，不用另装播放器。Mac 版只支持 Apple Silicon。Windows 包里还带着帧生成（VFG）用的 NVIDIA 运行库和 VapourSynth，分别约 200 MB 和 32 MB，按各自的许可原样分发，许可文件在安装目录的 `licenses\nvidia-vfx` 和 `licenses\vapoursynth`。RIFE 扩展在「设置 → 视频」里下载或导入。
 
 - **iPad／iPhone 与 Apple TV：** IPA 都没有签名，要用自己的 Apple 身份签名后安装。两种包不能互换，也没有上架 App Store 和 TestFlight。见 [iPad / iPhone 安装说明](docs/apple/INSTALL.md)和 [Apple TV 安装与构建](apple/TV/README.md)。
 - **Android TV：** 它和手机的 Android 版不是同一个安装包，没有画面增强滤镜、补帧、一起看和应用内更新。范围和反馈办法见 [Android TV 教程](https://github.com/Tigerest/Tigerest-Theater/wiki/Android-TV)。
@@ -458,6 +464,7 @@ Tigerest Theater 建立在许多开源项目之上。下面按用途列出直接
 - [Practical-RIFE](https://github.com/hzwer/Practical-RIFE)（hzwer）：RIFE 补帧模型；Mac 与 iPad 上转换为 Core ML 运行。
 - [VapourSynth](https://github.com/vapoursynth/vapoursynth)：Windows 与 Mac 补帧的视频处理框架。
 - [vs-mlrt](https://github.com/AmusementClub/vs-mlrt)（AmusementClub）：Windows NVIDIA 补帧扩展的 TensorRT 推理和 ONNX 模型；NVIDIA TensorRT 与 CUDA 运行库按 NVIDIA 许可原样分发。
+- [rife.cpp](https://github.com/playeriv65/rife.cpp)（playeriv65）：Windows 的补帧扩展，NVIDIA、AMD 和核显都能用，用 Vulkan 推理，Apache 2.0，从它的发行页原样下载。
 - NVIDIA Video Effects SDK（[nvidia-vfx](https://pypi.nvidia.com/nvidia-vfx/)）：Windows 的 VFG 帧生成运行库，取自 NVIDIA 发布的 nvidia-vfx 0.2.0.0，按 NVIDIA 许可原样分发。
 
 **字体与其他**

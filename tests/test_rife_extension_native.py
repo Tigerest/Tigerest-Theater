@@ -11,6 +11,7 @@ import unittest
 import zipfile
 
 import test_rife_extension_package as fixture_api
+import catalog_rife_cpp
 
 
 class NativeExtensionTests(unittest.TestCase):
@@ -85,6 +86,37 @@ class NativeExtensionTests(unittest.TestCase):
             self.item['unpackedSize']=sum(x.file_size for x in source.infolist())
         result=self.run_host(target)
         self.assertTrue(result['ok'],result)
+
+    def rife_cpp(self,change=lambda archive:None):
+        # As published: a folder of its own, folder entries, no extension.json.
+        target=self.root/'rife.cpp.zip'
+        with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr('rife.cpp/LICENSE',b'Apache License')
+            archive.mkdir('rife.cpp/models')
+            archive.writestr('rife.cpp/models/rife.gguf',b'weights')
+            archive.writestr('rife.cpp/rifecpp.dll',b'plugin')
+        self.item=catalog_rife_cpp.entry(target,'0.2.1','a'*40,'2.1.2','3.0.0')
+        with zipfile.ZipFile(target,'a') as archive:
+            change(archive)
+        self.item.update(downloadSize=target.stat().st_size,sha256=hashlib.sha256(target.read_bytes()).hexdigest())
+        self.catalog={'schemaVersion':1,'packages':[self.item]}
+        return target
+
+    def test_rife_cpp_archive_installs_as_published_with_the_catalog_as_manifest(self):
+        report=self.run_host(self.rife_cpp(),package_id='rife-cpp')
+        self.assertTrue(report['ok'],report)
+        self.assertEqual((self.stage/'rife.cpp/rifecpp.dll').read_bytes(),b'plugin')
+        self.assertEqual((self.stage/'rife.cpp/models/rife.gguf').read_bytes(),b'weights')
+        self.assertEqual((self.stage/'extension.json').read_bytes(),catalog_rife_cpp.manifest(self.item))
+
+    def test_rife_cpp_archive_must_hold_exactly_the_listed_files(self):
+        target=self.rife_cpp(lambda archive:archive.writestr('rife.cpp/unlisted.py',b'bad'))
+        self.reject(target,package_id='rife-cpp',pattern='entry count')
+        target=self.rife_cpp()
+        self.item['files'][0]['sha256']='0'*64
+        self.reject(target,package_id='rife-cpp',pattern='manifest hash differs')
+        self.item['manifestSha256']=hashlib.sha256(catalog_rife_cpp.manifest(self.item)).hexdigest()
+        self.reject(target,package_id='rife-cpp',pattern='Corrupt extension file hash')
 
     def test_catalog_and_disk_rejection_write_nothing(self):
         self.reject(package_id='unlisted',pattern='uniquely listed')

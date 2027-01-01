@@ -17,6 +17,7 @@
 #include <QStorageInfo>
 #include <QTimer>
 #include <QUrl>
+#include <algorithm>
 
 namespace rife {
 namespace {
@@ -53,7 +54,12 @@ QString RifeExtensionDownload::fetch(const QJsonObject& item,const QString& root
     auto fail=[&](const QString& message){if(error)*error=message;return QString{};};
     if(error)error->clear();
     const QUrl url(item["url"].toString());
-    if(!url.isValid()||url.scheme()!="https"||url.host().isEmpty()||!url.userInfo().isEmpty()||url.hasFragment())return fail("Extension download is not available from a fixed HTTPS URL");
+    const auto valid=[](const QUrl& address){
+        return address.isValid()&&address.scheme()=="https"&&!address.host().isEmpty()&&address.userInfo().isEmpty()&&!address.hasFragment();
+    };
+    auto sources=testSources.isEmpty()?DownloadProxies::sources(url):testSources;
+    if(item.contains("siteUrl"))sources.append(QUrl(item["siteUrl"].toString()));
+    if(!valid(url)||!std::all_of(sources.cbegin(),sources.cend(),valid))return fail("Extension download is not available from a fixed HTTPS URL");
     const auto hash=item["sha256"].toString();
     static const QRegularExpression hashPattern("^[0-9a-f]{64}$");
     const auto size=item["downloadSize"].toInteger();
@@ -72,21 +78,19 @@ QString RifeExtensionDownload::fetch(const QJsonObject& item,const QString& root
         if(cachedHash==hash)return path;
     }
     auto meta=readMeta(metaPath);auto etag=meta["etag"].toString().toLatin1();
-    bool resumable=meta["schemaVersion"]==1&&meta["url"]==url.toString()&&meta["sha256"]==hash
+    bool resumable=meta["schemaVersion"]==1&&meta["sha256"]==hash
         &&meta["size"].toInteger()==size&&strongEtag(etag)&&file.size()>0&&file.size()<size;
     if(!resumable){if(!file.resize(0))return fail("Cannot reset extension download");etag.clear();}
     const auto freeBytes=options.availableBytes?options.availableBytes(root):QStorageInfo(root).bytesAvailable();
     if(freeBytes<size-file.size()+item["unpackedSize"].toDouble()+256*1024*1024)return fail("Insufficient disk space for extension download and staging");
     // Created on this worker thread, with no Emby connection, cookie jar or auth.
     QNetworkAccessManager network;
-    // A github.com archive also comes through the download accelerators; the catalog's size and SHA-256 still decide.
     QString sourceFailure;
-    const auto sources=testSources.isEmpty()?DownloadProxies::sources(url):testSources;
     for(const auto& source:sources) {
-        if(source.scheme()!="https")return fail("Extension download is not available from a fixed HTTPS URL");
     for(int attempt=0;attempt<2;++attempt) {
         if(isCancelled(options))return fail("Extension operation cancelled");
-        const auto requestedOffset=resumable?file.size():0;
+        // An ETag only identifies the bytes at the source that issued it.
+        const auto requestedOffset=resumable&&meta["url"]==source.toString()?file.size():0;
         if(!file.seek(requestedOffset))return fail("Cannot seek extension download");
         QNetworkRequest request(source);
         request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::NoLessSafeRedirectPolicy);
@@ -121,9 +125,9 @@ QString RifeExtensionDownload::fetch(const QJsonObject& item,const QString& root
             if(contentLength.isValid()&&contentLength.toLongLong()!=wanted){abort("Download content length differs from catalog");return;}
             const auto encoding=reply->rawHeader("Content-Encoding");
             if(!encoding.isEmpty()&&encoding!="identity"){abort("Unsupported download content encoding");return;}
-            const QJsonObject record{{"schemaVersion",1},{"url",url.toString()},{"sha256",hash},{"size",size},
+            meta=QJsonObject{{"schemaVersion",1},{"url",source.toString()},{"sha256",hash},{"size",size},
                 {"etag",strongEtag(responseEtag)?QString::fromLatin1(responseEtag):QString{}}};
-            if(!saveMeta(metaPath,record)){stop("Cannot commit extension resume metadata");return;}
+            if(!saveMeta(metaPath,meta)){stop("Cannot commit extension resume metadata");return;}
             etag=strongEtag(responseEtag)?responseEtag:QByteArray();
             accepted=true;
         };
@@ -156,7 +160,6 @@ QString RifeExtensionDownload::fetch(const QJsonObject& item,const QString& root
         }
         if(failure.isEmpty())failure=networkError!=QNetworkReply::NoError?"Extension download failed: "+networkText:"Incomplete extension download";
         sourceFailure=failure;
-        // Bytes that failed verification are dropped; an interrupted prefix is resumed from the next source.
         if(discard){if(!file.resize(0))return fail("Cannot reset extension download");etag.clear();}
         resumable=strongEtag(etag)&&file.size()>0&&file.size()<size;
         break;

@@ -76,7 +76,7 @@ RIFE 生成中间帧；画质预设处理缩放、边缘和色彩等画面效果
 
 浏览、播放、评论和弹幕为共同能力。主要区别：
 
-- **RIFE：** Windows 使用 NVIDIA 可选扩展；Mac 和 iPad 随包提供，格式范围不同；Android 和 Apple TV 暂无。
+- **RIFE：** Windows 使用可选扩展，NVIDIA 显卡和其他显卡各有一个；Mac 和 iPad 随包提供，格式范围不同；Android 和 Apple TV 暂无。
 - **一起看：** Windows、Mac、Android、iPad／iPhone 可用，Apple TV 暂不支持。
 - **离线下载：** Windows、Mac、iPad／iPhone 可用；Android 和 Apple TV 暂无。
 - **界面：** Windows、Mac、Android、iPad／iPhone 的首页、海报墙、新番时间表、搜索和作品页由客户端自己画（Windows 与 Mac 连接 Emby 时 3.3.8 起、连接 Jellyfin 时 3.4.0 起，搜索等页面 3.5.0 起；Android 与 iPhone／iPad 都是 3.5.0 起），登录、直播和设置是网页；可以在「设置 → 客户端 → 媒体库」里关掉「原生页面」，全部换回服务器的网页。Apple TV 是独立的原生电视界面，没有桌面和手机上的设置窗口。

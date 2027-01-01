@@ -5,16 +5,18 @@
 #include "MpvPollAccess.h"
 #include "RifeSessionMetrics.h"
 #include <QCoreApplication>
+#include <QFile>
+#include <QTemporaryDir>
 #include <cassert>
 using namespace rife;
 struct Fake {
     QVariantMap props{{"hwdec","auto-safe"},{"vf",QVariantList{QVariantMap{{"name","crop"},{"label","user"}}}}};
-    QString rejectedSync;
+    QString rejectedSync,lastNotice;
     bool rejectClockOwnership=false;
     QList<QPair<QString,QVariant>> writes;
     QStringList removed; int adds=0,notices=0,forbiddenSyncCalls=0; bool failAdd=false,forbidSync=false;
     bool execute(const QStringList& args) {
-        if(args[0]=="show-text"){++notices;return true;}
+        if(args[0]=="show-text"){lastNotice=args[1];++notices;return true;}
         auto filters=props["vf"].toList();
         if(args[1]=="add") {if(failAdd)return false;++adds;filters.append(QVariantMap{{"name","vapoursynth"},{"label","tigerest-rife"}});}
         if(args[1]=="remove") {removed<<args[2];for(qsizetype i=filters.size()-1;i>=0;--i)if(filters[i].toMap()["label"]=="tigerest-rife")filters.removeAt(i);}
@@ -182,7 +184,72 @@ int main(int argc,char**argv) {
     queuedEnd.props["vf"]=withSvp;
     queuedEndController.beginItem(true,false);queuedEndController.onFormatChanged(source);
     assert(queuedEndController.state()==State::Bypassed&&queuedEndController.diagnostics()["reason"]=="external-filter");
+    {
+        // rife.cpp plays under the rules of the other Windows engine and says itself what it made.
+        QTemporaryDir folder;assert(folder.isValid());
+        auto vulkanPaths=paths;vulkanPaths.backend=Backend::RifeCpp;vulkanPaths.engine="C:/rife.cpp/rifecpp.dll";
+        vulkanPaths.counters=folder.filePath("counters.json");vulkanPaths.factor=2.5;vulkanPaths.model="4.25 lite";
+        struct FilterText : Fake {
+            QString text;
+            MpvAccess access(){auto result=Fake::access();result.command=[this](const QStringList& args){if(args.value(1)=="add")text=args[2];return execute(args);};return result;}
+        } vulkan;
+        FrameInterpolationController vulkanController(vulkan.access(),vulkanPaths);
+        const SourceInfo film{3840,2160,60,1,true,true,true,true}; // the limits of Windows, not of the Mac
+        vulkanController.beginItem(true,false);vulkanController.onFormatChanged(film);
+        assert(vulkan.adds==1&&vulkan.props["hwdec"]=="auto-copy");
+        for(const QString part:{"\"rife_cpp_path\":\"C:/rife.cpp/rifecpp.dll\"","\"factor\":2.5","\"counters_path\":","eof-aware=yes"})assert(vulkan.text.contains(part));
+        Metrics played;played.epoch=1;played.pairs=40;
+        vulkanController.onMetrics(vulkanController.generation(),played,0,false,0);
+        assert(vulkanController.state()==State::Active&&!vulkanController.diagnostics()["timingAvailable"].toBool());
+        QFile counters(vulkanPaths.counters);assert(counters.open(QIODevice::WriteOnly));
+        counters.write(R"({"new_frames": true, "level": "720/4", "mean_ms": 5.10, "p95_ms": 7.25, "late": 0.0, "left_out": 0, "frames": 96})");counters.close();
+        const auto report=vulkanController.diagnostics();
+        assert(report["generatedFrames"].toInt()==96&&report["p95Ms"].toDouble()==7.25&&report["timingAvailable"].toBool());
+        assert(report["model"]=="4.25 lite 720/4"&&report["pipeline"]=="rife.cpp (Vulkan)");
+        assert(counters.open(QIODevice::WriteOnly));
+        counters.write(R"({"new_frames": false, "error": "device lost"})");counters.close();
+        vulkanController.poll(1000,false);
+        assert(vulkanController.state()==State::DisabledForCurrentItem&&!vulkanController.ownsFilter());
+        assert(vulkanController.status()=="rife.cpp 画面校验或补帧失败，按原帧率播放"&&vulkan.notices==1);
+        vulkanController.beginItem(true,false);vulkanController.onFormatChanged(film);
+        vulkanController.poll(1500,false);
+        assert(vulkanController.ownsFilter()); // the previous item's error does not apply
+        assert(counters.open(QIODevice::WriteOnly));
+        counters.write(R"({"new_frames": true, "processor": true, "frames": 1})");counters.close();
+        vulkanController.poll(2000,false);
+        assert(vulkanController.state()==State::DisabledForCurrentItem&&!vulkanController.ownsFilter());
+        assert(vulkanController.status()=="rife.cpp 只能使用处理器补帧，按原帧率播放"&&vulkan.notices==2);
+        vulkan.failAdd=true;vulkanController.beginItem(true,false);vulkanController.onFormatChanged(film);
+        assert(vulkanController.status()=="rife.cpp 加载或运行失败，按原帧率播放");
+        vulkanPaths.factor=2.25;vulkanController.stop();assert(!vulkanController.setRuntimePaths(vulkanPaths));
+    }
     auto windowsPaths=paths;windowsPaths.backend=Backend::TensorRT;windowsPaths.engine="prepared.engine";
+    {
+        auto missing=windowsPaths;missing.available=false;
+        Fake player;FrameInterpolationController controller(player.access(),missing);
+        controller.setEngineDownloading(true);
+        controller.beginItem(true,false);controller.onFormatChanged(source);
+        assert(controller.state()==State::Bypassed&&!player.adds&&player.notices==1);
+        assert(player.lastNotice==controller.status()&&player.lastNotice.contains("正在下载"));
+        assert(player.lastNotice.contains("下一部影片")&&!player.lastNotice.contains("不可用"));
+        controller.setEngineDownloading(false);
+        controller.beginItem(true,false);
+        assert(player.lastNotice.contains("补帧组件不可用"));
+        // An installed TensorRT keeps playing while rife.cpp downloads.
+        assert(controller.setRuntimePaths(windowsPaths));
+        controller.setEngineDownloading(true);
+        controller.beginItem(true,false);controller.onFormatChanged(source);
+        assert(controller.ownsFilter()&&player.notices==2&&!controller.status().contains("下载"));
+    }
+    for(auto engine:{Backend::TensorRT,Backend::RifeCpp}){
+        auto runtime=windowsPaths;runtime.backend=engine;
+        Fake large;FrameInterpolationController controller(large.access(),runtime);
+        const SourceInfo film{3840,2160,24,1,true,true,true,true};
+        controller.beginItem(true,false);controller.bypassCurrentItem("large-picture");controller.onFormatChanged(film);
+        assert(!large.adds&&!large.notices&&controller.status().contains("4K"));
+        controller.beginItem(true,false);controller.onFormatChanged(film);
+        assert(large.adds==1);
+    }
     AsyncClockFake delayed;delayed.props["video-sync"]="display-resample";
     FrameInterpolationController delayedController(delayed.access(),windowsPaths);
     delayedController.beginItem(true,false);delayedController.onFormatChanged(source);

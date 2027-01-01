@@ -7,6 +7,7 @@ import subprocess
 import unittest
 import zipfile
 import test_rife_extension_package as fixture_api
+import catalog_rife_cpp
 
 
 class NativeManagerTests(unittest.TestCase):
@@ -21,7 +22,7 @@ class NativeManagerTests(unittest.TestCase):
     def run_host(self,action=None,*,free='default',option='',catalog=None):
         value=dict(catalog or self.fixture.catalog,testArchive=str(self.fixture.archive))
         self.catalog.write_text(json.dumps(value),encoding='utf-8')
-        environment=dict(os.environ)
+        environment=dict(os.environ,QT_FORCE_STDERR_LOGGING="1")
         if 'testGpuReport' in value:
             environment.pop('CUDA_VISIBLE_DEVICES',None);environment.pop('CUDA_DEVICE_ORDER',None)
             environment.update(value.get('testGpuEnvironment',{}))
@@ -29,13 +30,36 @@ class NativeManagerTests(unittest.TestCase):
             str(self.data),'2.1.2',str(free),option],capture_output=True,timeout=25,env=environment)
         self.assertEqual(result.returncode,0,result.stderr.decode(errors='replace'))
         self.assertTrue(result.stdout.startswith(b'{'),repr((result.stdout,result.stderr)))
+        self.log=result.stderr
         return json.loads(result.stdout)
 
-    def test_atomic_import_restart_and_shared_single_copy(self):
+    def test_only_successful_changes_notify_before_final_status(self):
+        changed=['packageChanged','finishedStatus']
+        self.assertEqual(self.run_host(free=0)['events'],['finishedStatus'])
+        installed=self.run_host()
+        self.assertEqual(installed['events'],changed)
+        self.assertEqual(self.run_host('initialize')['events'],['finishedStatus'])
+        removed=self.run_host('remove',option=installed['status']['installedVersion'])
+        self.assertEqual(removed['events'],changed)
+
+    def test_damaged_plugin_detail_only_in_log(self):
+        archive=self.rife_cpp()
+        plugin=Path(self.run_host(archive)['paths']['rifeCpp'])
+        plugin.write_bytes(b'broken')
+        for action in ('initialize',archive):
+            failed=self.run_host(action)
+            self.assertFalse(failed['ok'])
+            self.assertIn('核验失败',failed['error'])
+            self.assertEqual(failed['status']['error'],failed['error'])
+            self.assertNotIn('rifecpp.dll',str(failed['status']))
+            self.assertIn(b'Corrupt installed file hash',self.log)
+            self.assertIn(b'rifecpp.dll',self.log)
+
+    def test_atomic_import_immediate_use_and_shared_single_copy(self):
         report=self.run_host()
         self.assertTrue(report['ok'],report)
-        self.assertEqual(report['status']['state'],'restartRequired')
-        self.assertEqual(report['paths'],{})
+        self.assertEqual(report['status']['state'],'ready')
+        self.assertIn('runtime',report['paths'])
         before=(self.data/'active.json').read_bytes()
         loaded=self.run_host('initialize')
         self.assertTrue(loaded['ok'],loaded)
@@ -45,6 +69,266 @@ class NativeManagerTests(unittest.TestCase):
         self.assertTrue(self.run_host()['ok'])
         self.assertEqual((self.data/'active.json').read_bytes(),before)
         self.assertEqual(len(list((self.data/'versions').iterdir())),1)
+
+    def rife_cpp(self,version='0.2.1',plugin=b'plugin'):
+        archive=self.root/'rife.cpp.zip'
+        with zipfile.ZipFile(archive,'w') as target:
+            target.writestr('rife.cpp/rifecpp.dll',plugin)
+            target.mkdir('rife.cpp/models')
+            target.writestr('rife.cpp/models/rife.gguf',b'weights')
+        item=catalog_rife_cpp.entry(archive,version,'a'*40,'2.1.2','3.0.0')
+        item.pop('url') # As the fixture's package: for offline import only.
+        self.fixture.catalog['packages'].append(item)
+        return archive
+
+    def test_both_engines_are_leased_regardless_of_install_order(self):
+        archive=self.rife_cpp()
+        packages=self.run_host('packageSelection')['packages']
+        self.assertEqual([(x['id'],x['engine']) for x in packages],[('rife-cpp','rife.cpp'),('rife-test-win64','TensorRT')])
+        for index,order in enumerate(((None,archive),(archive,None))):
+            self.data=self.root/f'order{index}'
+            for package in order:
+                installed=self.run_host(package)
+                self.assertEqual(installed['status']['state'],'ready')
+                self.assertEqual(installed['leaseCount'],1)
+            loaded=self.run_host('initialize')
+            self.assertTrue(loaded['ok'],loaded)
+            self.assertEqual(loaded['leaseCount'],2)
+            paths=loaded['paths']
+            self.assertEqual(Path(paths['rifeCpp']).read_bytes(),b'plugin')
+            self.assertIn('runtime',paths)
+            self.assertEqual(paths['versionKey'],paths['rifeCppVersionKey'])
+            self.assertNotEqual(paths['versionKey'],paths['tensorRtVersionKey'])
+
+    def test_broken_package_does_not_disable_other_engine(self):
+        archive=self.rife_cpp()
+        for index,cpp in enumerate((True,False)):
+            self.data=self.root/f'broken{index}'
+            trt=self.run_host()['status']['installedVersion']
+            plugin=self.run_host(archive)['status']['installedVersion']
+            target=self.data/'versions'/(plugin if cpp else trt)
+            (target/('rife.cpp/rifecpp.dll' if cpp else 'runtime/fixture.dll')).write_bytes(b'broken')
+            loaded=self.run_host('initialize',option='remove:'+(plugin if cpp else trt))
+            self.assertTrue(loaded['ok'],loaded)
+            self.assertEqual(loaded['leaseCount'],1)
+            self.assertEqual(loaded['paths']['versionKey'],trt if cpp else plugin)
+            self.assertNotIn('rifeCpp' if cpp else 'runtime',loaded['paths'])
+            self.assertTrue(loaded['status']['rifeCppError' if cpp else 'tensorRtError'])
+            self.assertEqual(loaded['status']['rifeCppVersionKey'],plugin)
+            self.assertFalse(loaded['removalStatus'].get('rifeCppError' if cpp else 'tensorRtError'))
+
+    def test_removing_last_installed_package_keeps_earlier_engine(self):
+        trt=self.run_host()['status']['installedVersion']
+        plugin=self.run_host(self.rife_cpp())['status']['installedVersion']
+        self.assertTrue(self.run_host('remove',option=plugin)['ok'])
+        self.assertEqual(self.run_host('initialize')['paths']['versionKey'],trt)
+
+    def cache_plugin(self,version='0.2.3'):
+        archive=self.rife_cpp(version,b'new plugin')
+        item=self.fixture.catalog['packages'][-1]
+        item['url']='https://example.invalid/rife-cpp.zip'
+        cache=self.data/'downloads'
+        cache.mkdir(parents=True,exist_ok=True)
+        (cache/(item['sha256']+'.zip.part')).write_bytes(archive.read_bytes())
+
+    def test_auto_download_keeps_existing_tensor_rt(self):
+        self.assertTrue(self.run_host()['ok'])
+        self.cache_plugin()
+        report=self.run_host('initialize',option='auto')
+        self.assertTrue(report['started'])
+        self.assertEqual(report['requested'],'rife-cpp')
+        self.assertFalse(report['duplicate'])
+        self.assertFalse(report['repeated'])
+        self.assertEqual(report['after']['runtime'],report['paths']['runtime'])
+        self.assertIn('rifeCpp',report['after'])
+        self.assertFalse(self.run_host('initialize',option='auto')['started'])
+
+    def test_auto_download_respects_removal_across_versions_until_reenabled(self):
+        self.cache_plugin()
+        first=self.run_host('initialize',option='auto')
+        key=first['after']['rifeCppVersionKey']
+        self.assertTrue(self.run_host('remove',option=key)['ok'])
+        restarted=self.run_host('initialize',option='auto')
+        self.assertFalse(restarted['started'])
+        self.assertEqual(restarted['rifeCppDownload'],'rife-cpp')
+        self.assertTrue(self.run_host('downloadCpp')['ok'])
+        self.assertTrue(self.run_host('remove',option=key)['ok'])
+        self.fixture.catalog['previousPackages']=[self.fixture.catalog['packages'].pop()]
+        self.cache_plugin('0.2.4')
+        self.assertFalse(self.run_host('initialize',option='auto')['started'])
+        self.assertTrue(self.run_host('initialize',option='autoEnable')['started'])
+
+    def test_remove_previous_version_suppresses_current_download(self):
+        old=self.run_host(self.rife_cpp())
+        self.fixture.catalog['previousPackages']=[self.fixture.catalog['packages'].pop()]
+        self.cache_plugin()
+        self.assertTrue(self.run_host('remove',option=old['paths']['versionKey'])['ok'])
+        self.assertFalse(self.run_host('initialize',option='auto')['started'])
+        self.assertTrue(self.run_host('downloadCpp')['ok'])
+
+    def test_reenable_clears_removal_even_if_download_fails(self):
+        self.cache_plugin()
+        key=self.run_host('downloadCpp')['paths']['rifeCppVersionKey']
+        self.assertTrue(self.run_host('remove',option=key)['ok'])
+        failed=self.run_host('initialize',option='autoEnable',free=0)
+        self.assertEqual(failed['autoState'],'error')
+        self.assertFalse(failed['repeated'])
+        self.assertTrue(self.run_host('initialize',option='auto')['started'])
+
+    def test_reinstall_only_damaged_downloadable_plugin(self):
+        trt=self.run_host()['paths']['runtime']
+        self.cache_plugin()
+        plugin=self.run_host('downloadCpp')['paths']
+        option='repair:'+plugin['rifeCppVersionKey']
+        self.assertFalse(self.run_host('initialize',option=option)['accepted'])
+        Path(plugin['rifeCpp']).write_bytes(b'broken')
+        item=self.fixture.catalog['packages'][-1]
+        url=item.pop('url')
+        self.assertFalse(self.run_host('initialize',option=option)['accepted'])
+        item['url']=url
+        bad=self.run_host('initialize',option='repair:'+self.run_host('initialize')['paths']['tensorRtVersionKey'])
+        self.assertFalse(bad['accepted'])
+        repaired=self.run_host('initialize',option=option)
+        self.assertTrue(repaired['accepted'])
+        packages=repaired['status']['installedPackages']
+        self.assertEqual([p['engine'] for p in packages if p.get('canReinstall')],['rife.cpp'])
+        self.assertEqual(repaired['after']['runtime'],trt)
+        self.assertEqual(Path(repaired['after']['rifeCpp']).read_bytes(),b'new plugin')
+        self.assertFalse(repaired['repairStatus']['rifeCppError'])
+        self.assertFalse(any(p.get('canReinstall') for p in repaired['repairStatus']['installedPackages']))
+
+    def test_operation_errors_are_logged(self):
+        for option,free in [('cancel','default'),('',0)]:
+            failed=self.run_host(option=option,free=free)
+            self.assertFalse(failed['ok'])
+            self.assertIn(failed['error'].encode(),self.log)
+
+    def test_auto_download_retries_failure_on_restart(self):
+        self.cache_plugin()
+        failed=self.run_host('initialize',option='auto',free=0)
+        self.assertEqual(failed['autoState'],'error')
+        self.assertFalse(failed['repeated'])
+        self.assertTrue(self.run_host('initialize',option='auto')['started'])
+
+    def test_auto_download_never_requests_tensor_rt(self):
+        self.fixture.item['url']='https://example.invalid/trt.zip'
+        self.assertFalse(self.run_host('initialize',option='auto')['started'])
+        self.cache_plugin()
+        report=self.run_host('initialize',option='auto')
+        self.assertTrue(report['started'])
+        self.assertEqual(report['requested'],'rife-cpp')
+        self.assertNotIn('runtime',report['after'])
+
+    def test_auto_download_skips_usable_previous_plugin(self):
+        old=self.run_host(self.rife_cpp())
+        self.fixture.catalog['previousPackages']=[self.fixture.catalog['packages'].pop()]
+        self.cache_plugin()
+        self.assertFalse(self.run_host('initialize',option='auto')['started'])
+        Path(old['paths']['rifeCpp']).write_bytes(b'broken')
+        report=self.run_host('initialize',option='auto')
+        self.assertTrue(report['started'])
+        self.assertEqual(Path(report['after']['rifeCpp']).read_bytes(),b'new plugin')
+
+    def test_auto_download_failure_allows_only_manual_retry_until_restart(self):
+        for option,free,state in [('autoCancel','default','cancelled'),('autoFail',0,'error')]:
+            self.data=self.root/option
+            self.fixture.catalog['packages']=[self.fixture.item]
+            self.cache_plugin()
+            report=self.run_host('initialize',option=option,free=free)
+            self.assertTrue(report['started'])
+            self.assertFalse(report['duplicate'])
+            self.assertFalse(report['repeated'])
+            self.assertEqual(report['autoState'],state)
+            self.assertTrue(report['manualRetry'])
+
+    def test_download_only_the_requested_engine(self):
+        archive=self.rife_cpp()
+        cache=self.data/'downloads'
+        cache.mkdir(parents=True)
+        for item,path in zip(self.fixture.catalog['packages'],(self.fixture.archive,archive)):
+            item['url']='https://example.invalid/'+item['id']+'.zip'
+            (cache/(item['sha256']+'.zip.part')).write_bytes(path.read_bytes())
+        empty=self.run_host('initialize')
+        self.assertEqual(empty['rifeCppDownload'],'rife-cpp')
+        self.assertEqual(empty['tensorRtDownload'],'rife-test-win64')
+        report=self.run_host('downloadCpp')
+        self.assertEqual(report['events'],['packageChanged','finishedStatus'])
+        self.assertTrue(report['ok'],report)
+        self.assertIn('rifeCpp',report['paths'])
+        self.assertNotIn('runtime',report['paths'])
+        self.assertEqual(report['leaseCount'],1)
+        self.assertEqual(report['rifeCppDownload'],'')
+        self.assertEqual(report['tensorRtDownload'],'rife-test-win64')
+        report=self.run_host('downloadTensorRT')
+        self.assertTrue(report['ok'],report)
+        loaded=self.run_host('initialize')
+        self.assertEqual(loaded['leaseCount'],2)
+        self.assertEqual(loaded['rifeCppDownload'],'')
+        self.assertEqual(loaded['tensorRtDownload'],'')
+
+    def test_tensor_rt_installed_needs_only_the_plugin(self):
+        self.rife_cpp()
+        for item in self.fixture.catalog['packages']:
+            item['url']='https://example.invalid/'+item['id']+'.zip'
+        self.assertTrue(self.run_host()['ok'])
+        loaded=self.run_host('initialize')
+        self.assertEqual(loaded['rifeCppDownload'],'rife-cpp')
+        self.assertEqual(loaded['tensorRtDownload'],'')
+        self.assertIn('runtime',loaded['paths'])
+
+    def test_remove_leased_fallback_keeps_current_engine(self):
+        old=self.run_host()['status']['installedVersion']
+        active=self.run_host(self.rife_cpp())['status']['installedVersion']
+        report=self.run_host('initialize',option='remove:'+old)
+        installed=report['status']['installedPackages']
+        self.assertEqual({x['versionKey']:x['unpackedSize'] for x in installed},
+                         {old:self.fixture.item['unpackedSize'],active:self.fixture.catalog['packages'][-1]['unpackedSize']})
+        self.assertTrue(report['removalOk'],report)
+        self.assertEqual(report['removalStatus']['state'],'ready')
+        self.assertEqual(report['removalStatus']['installedVersion'],active)
+        self.assertEqual([x['versionKey'] for x in report['removalStatus']['installedPackages']],[active])
+        self.assertTrue(report['removalStatus']['removalPending'])
+        self.assertEqual(self.run_host('initialize')['paths']['versionKey'],active)
+        self.assertFalse((self.data/'versions'/old).exists())
+
+    def test_corrupt_previous_package_is_rejected(self):
+        self.run_host(self.rife_cpp())
+        self.fixture.catalog['previousPackages']=[self.fixture.catalog['packages'].pop()]
+        self.rife_cpp('0.2.3',b'new plugin')
+        plugin=Path(self.run_host('initialize')['paths']['rifeCpp'])
+        plugin.write_bytes(b'broken')
+        self.assertFalse(self.run_host('initialize')['ok'])
+
+    def test_previous_package_is_verified_until_replaced(self):
+        old=self.run_host(self.rife_cpp())['status']['installedVersion']
+        self.fixture.catalog['previousPackages']=[self.fixture.catalog['packages'].pop()]
+        archive=self.rife_cpp('0.2.3',b'new plugin')
+        self.fixture.archive=archive
+        loaded=self.run_host('initialize',option='busyInitialize')
+        self.assertTrue(loaded['ok'],loaded)
+        self.assertTrue(loaded['status']['installedPackages'][0]['updateAvailable'])
+        self.assertTrue(loaded['secondOk'])
+        self.assertTrue(loaded['secondStatus']['restartRequired'])
+        self.assertEqual(loaded['secondPaths'],loaded['paths'])
+        plugin=Path(loaded['paths']['rifeCpp'])
+        self.assertEqual(plugin.read_bytes(),b'plugin')
+
+        current=self.run_host('initialize')
+        self.assertEqual(Path(current['paths']['rifeCpp']).read_bytes(),b'new plugin')
+        self.assertFalse(current['status']['installedPackages'][0]['updateAvailable'])
+        self.assertFalse((self.data/'versions'/old).exists())
+
+    def test_incompatible_previous_package_can_only_be_removed(self):
+        old=self.run_host(self.rife_cpp())['status']['installedVersion']
+        self.fixture.catalog['previousPackages']=[dict(self.fixture.catalog['packages'].pop(),minAppVersion='2.1.3')]
+        self.rife_cpp('0.2.3',b'new plugin')
+        loaded=self.run_host('initialize')
+        self.assertEqual(loaded['paths'],{})
+        self.assertFalse(loaded['error'])
+        self.assertEqual(loaded['status']['state'],'updateRequired')
+        self.assertTrue(loaded['status']['installedPackages'][0]['updateAvailable'])
+        self.assertTrue(self.run_host('remove',option=old)['ok'])
+        self.assertFalse((self.data/'versions'/old).exists())
 
     def architecture_catalog(self,count,major,minor):
         common=dict(self.fixture.item,url='https://example.invalid/full.zip')
@@ -117,6 +401,7 @@ class NativeManagerTests(unittest.TestCase):
                 self.assertEqual(loaded['status']['installedVersion'],installed)
                 self.assertEqual(loaded['status']['recommendedPackageId'],'rife-test-win64')
                 self.assertTrue(loaded['status']['packages'][0]['downloadAvailable'])
+                self.assertEqual(loaded['tensorRtDownload'],'rife-test-win64')
                 self.assertRegex(loaded['error'],'matching|full')
                 self.assertEqual((self.data/'active.json').read_bytes(),active)
                 self.assertTrue((self.data/'versions'/installed/'runtime/runtime.json').is_file())
@@ -133,11 +418,13 @@ class NativeManagerTests(unittest.TestCase):
                 self.assertEqual(loaded['status']['installedVersion'],installed)
                 self.assertEqual(loaded['status']['recommendedPackageId'],'rife-test-win64')
                 self.assertTrue(loaded['status']['packages'][0]['downloadAvailable'])
+                self.assertEqual(loaded['tensorRtDownload'],'rife-test-win64')
         matching=self.run_host('initialize',catalog=dict(self.fixture.catalog,testGpuReport='8.9\n'))
         self.assertTrue(matching['ok'],matching)
         self.assertEqual(matching['status']['state'],'ready')
         self.assertEqual(matching['paths']['versionKey'],installed)
         self.assertEqual(matching['leaseCount'],1)
+        self.assertEqual(matching['tensorRtDownload'],'')
 
     def test_legacy_full_package_starts_when_gpu_is_unknown_or_different(self):
         target=self.root/'legacy.zip'
@@ -180,11 +467,11 @@ class NativeManagerTests(unittest.TestCase):
         payload=runtime/'fixture.dll';original=payload.read_bytes()
         payload.write_bytes(b'x'*len(original))
         bad=self.run_host('initialize')
-        self.assertFalse(bad['ok']);self.assertIn('hash',bad['error']);self.assertEqual(bad['paths'],{})
+        self.assertFalse(bad['ok']);self.assertIn(b'hash',self.log);self.assertEqual(bad['paths'],{})
         payload.write_bytes(original)
         (runtime/'unlisted.py').write_bytes(b'bad')
         bad=self.run_host('initialize')
-        self.assertFalse(bad['ok']);self.assertIn('Unlisted',bad['error'])
+        self.assertFalse(bad['ok']);self.assertIn(b'Unlisted',self.log)
 
     def test_unchanged_warm_start_reuses_verified_files(self):
         self.assertTrue(self.run_host()['ok'])
@@ -205,7 +492,7 @@ class NativeManagerTests(unittest.TestCase):
         os.utime(payload,ns=(before.st_atime_ns,before.st_mtime_ns))
         failed=self.run_host('initialize')
         self.assertFalse(failed['ok'],failed)
-        self.assertIn('hash',failed['error'])
+        self.assertIn(b'hash',self.log)
         self.assertEqual(failed['paths'],{})
 
     def test_modified_receipt_requires_full_verification(self):
@@ -229,7 +516,7 @@ class NativeManagerTests(unittest.TestCase):
                 view.flush()
         failed=self.run_host('initialize')
         self.assertFalse(failed['ok'],failed)
-        self.assertIn('hash',failed['error'])
+        self.assertIn(b'hash',self.log)
         self.assertEqual(failed['paths'],{})
 
     def test_live_mapped_writer_cannot_create_or_reuse_receipts(self):

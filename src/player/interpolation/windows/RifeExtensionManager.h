@@ -18,10 +18,13 @@ public:
     ~RifeExtensionManager() override;
     void initialize();
     void importPackage(const QString& path);
+    QString downloadPackageId(bool tensorRT) const;
+    bool downloadMissingRifeCpp(bool enabledByUser=false);
+    bool reinstall(const QString& key);
     void download(const QString& id);
     void cancel();
     void scheduleRemoval(const QString& versionKey);
-    QVariantMap status() const {return m_status;}
+    QVariantMap status() const;
     QVariantMap runtimePaths() const {return m_paths;}
     static QVariantMap packageSelection(const QJsonObject& catalog,const QString& appVersion,
                                        int deviceCount,int major,int minor);
@@ -29,13 +32,14 @@ public:
     void setTrustedCertificateForTest(QByteArray certificate){m_testCertificate=std::move(certificate);}
     void setDownloadSourcesForTest(QList<QUrl> sources){m_testSources=std::move(sources);}
 signals:
+    void packageChanged();
     void statusChanged(const QVariantMap& status);
     void operationFinished(bool ok,const QString& error);
     void operationRejected(const QString& error);
 private:
     struct OperationResult {
         bool ok=false;QString error;QVariantMap status,paths;
-        std::shared_ptr<QLockFile> lease;
+        QList<std::shared_ptr<QLockFile>> leases;
     };
     QString m_root,m_appVersion;
     QJsonObject m_catalog;
@@ -46,10 +50,16 @@ private:
     QByteArray m_testCertificate;
     QList<QUrl> m_testSources;
     std::function<QString()> m_gpuReportProvider;
-    std::shared_ptr<QLockFile> m_lease;
-    void start(const QString& state,std::function<OperationResult()> work,bool startup=false);
+    QList<std::shared_ptr<QLockFile>> m_leases;
+    // Each manager has one immutable catalog for the lifetime of the client.
+    bool m_skipAutomaticDownload=false;
+    QString m_architecture="full";
+    void start(const QString& state,std::function<OperationResult()> work,const QString& id={});
     void publish(const QVariantMap& status);
-    OperationResult install(const QString& path);
+    void startDownload(const QString& id,const QString& repairKey={});
+    OperationResult install(const QString& path,const QString& repairKey={});
+    OperationResult leasePackage(const QJsonObject& item);
+    OperationResult loadVersion(const QJsonObject& entry,const QString& gpuArchitecture);
     OperationResult loadActive(const QString& gpuArchitecture);
     static QVariantMap packageSelectionForArchitecture(const QJsonObject& catalog,const QString& appVersion,
                                                        const QString& architecture);

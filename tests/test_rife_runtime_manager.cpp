@@ -2,7 +2,9 @@
 #undef NDEBUG
 #endif
 #include "windows/RifeRuntimeManager.h"
+#include "windows/RifeMigration.h"
 #include "windows/RifePlaybackCoordinator.h"
+#include "windows/RifeVSScriptRuntime.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
@@ -23,6 +25,30 @@ static bool until(const std::function<bool()>& predicate,int timeout=5000){QElap
 int main(int argc,char**argv){
     QCoreApplication app(argc,argv);
     QTemporaryDir temp;assert(temp.isValid());
+    const auto profile=temp.filePath("migration.ini");
+    const QVariantMap onlyTrt{{"tensorRTReady",true}},onlyCpp{{"rifeCppReady",true}};
+    const QVariantMap bothReady{{"tensorRTReady",true},{"rifeCppReady",true}};
+    {
+        RifeMigration notice(profile);
+        notice.start(onlyTrt);
+        assert(!notice.pending(onlyTrt));
+        assert(!notice.pending(onlyCpp));
+        assert(notice.pending(bothReady));
+    }
+    {
+        RifeMigration afterRestart(profile);
+        afterRestart.start(bothReady);
+        assert(afterRestart.pending(bothReady)); // Closed mid-film.
+        afterRestart.acknowledge();
+    }
+    RifeMigration seen(profile);
+    seen.start(onlyTrt);
+    assert(!seen.pending(bothReady));
+    RifeMigration other(temp.filePath("other.ini"));
+    other.start(onlyCpp);
+    assert(!other.pending(bothReady)); // Never migrated from TensorRT.
+    for(const auto& adapter:displayDriverVersions().split('|',Qt::SkipEmptyParts))
+        assert(adapter.startsWith("PCI\\",Qt::CaseInsensitive));
     const auto root=temp.path()+"/中文 私有运行库";const auto cache=temp.path()+"/引擎 缓存";
     QDir().mkpath(root+"/python");QDir().mkpath(root+"/scripts");QDir().mkpath(root+"/plugins");
     write(root+"/monitor.dll","host monitor fixture");write(root+"/interpolate.vpy","host script fixture");
@@ -43,6 +69,18 @@ int main(int argc,char**argv){
     assert(bundled.available&&bundledError.isEmpty());
     assert(bundled.plugin==QFileInfo(appDirectory+"/rife/tigerest-rife-vs.dll").canonicalFilePath());
     assert(bundled.script==QFileInfo(appDirectory+"/rife/interpolate_trt.vpy").canonicalFilePath());
+    // rife.cpp: its plugin is the engine for every size, nothing is prepared.
+    assert(!bundledWindowsRifePaths(appDirectory,&bundledError,Backend::RifeCpp).available&&bundledError.contains("interpolate_rifecpp.vpy"));
+    write(appDirectory+"/rife/interpolate_rifecpp.vpy","current app playback fixture");
+    RifeRuntimeManager vulkan(nullptr,[](auto...){assert(false);});
+    vulkan.configureRifeCpp(root,root+"/rifecpp.dll",bundledWindowsRifePaths(appDirectory,&bundledError,Backend::RifeCpp));
+    assert(vulkan.select("rife-4.25-heavy",60)&&!vulkan.select("rife-4.25-heavy",23));
+    const auto vulkanPaths=vulkan.pathsFor({1920,1080,24000,1001,true,true,false,true});
+    assert(vulkanPaths.available&&vulkanPaths.backend==Backend::RifeCpp&&vulkanPaths.factor==2.5);
+    assert(vulkanPaths.model=="4.25 lite");
+    assert(vulkanPaths.engine==root+"/rifecpp.dll"&&vulkanPaths.runtime==root&&!vulkanPaths.counters.isEmpty());
+    assert(vulkanPaths.script.endsWith("/interpolate_rifecpp.vpy")&&vulkanPaths.plugin==bundled.plugin);
+    assert(vulkan.diagnostics()["runtimeReady"].toBool()&&vulkan.select("rife-4.25",0)&&vulkan.pathsFor({}).factor==2);
     QJsonArray files;
     for(const QString path:{"python/python.exe","scripts/probe_runtime.py","scripts/prepare_engine.py","plugins/model.onnx","plugins/vstrt.dll","scripts/native_probe.py"}){
         const QByteArray bytes="Qt lifecycle fixture";write(root+"/"+path,bytes);
@@ -76,6 +114,26 @@ int main(int argc,char**argv){
     // User-selected targets need not belong to a small preset list. The graph
     // uses half-step source multiples, preserving source duration.
     const SourceInfo targetSource{1920,1080,24000,1001,true,true,false,true};
+    // A fresh install in either order keeps the other backend ready.
+    RifeRuntimeManager both(nullptr,launch);
+    both.configureRifeCpp(root,root+"/rifecpp.dll",vulkanPaths);
+    assert(both.configure(root,cache,bundled.plugin,bundled.script,true));
+    assert(until([&]{return !both.diagnostics()["runtimePreparing"].toBool();}));
+    assert(both.pathsFor(targetSource).backend==Backend::RifeCpp);
+    assert(!vulkan.pathsFor(targetSource,Backend::TensorRT).available);
+    assert(both.diagnostics()["tensorRTReady"].toBool());
+    assert(both.select("rife-4.25-lite",96)&&!both.select("unknown",60));
+    bool fallbackPrepared=false;
+    QObject::connect(&both,&RifeRuntimeManager::prepared,[&](quint64,bool ok,const QString&){fallbackPrepared=ok;});
+    both.prepare(targetSource,1);
+    // Installing rife.cpp must not cancel preparation for a playing film.
+    both.configureRifeCpp(root,root+"/rifecpp.dll",vulkanPaths);
+    assert(until([&]{return fallbackPrepared;}));
+    const auto fallback=both.pathsFor(targetSource,Backend::TensorRT);
+    assert(fallback.available&&fallback.backend==Backend::TensorRT&&!fallback.engine.isEmpty());
+    assert(fallback.model=="rife-4.25-lite"&&fallback.factor==4&&both.pathsFor(targetSource).factor==4);
+    both.disableTensorRT("activation failed");
+    assert(!both.pathsFor(targetSource,Backend::TensorRT).available&&both.pathsFor(targetSource).available);
     assert(manager.select("rife-4.25-lite",144));
     assert(manager.pathsFor(targetSource).factor==6);
     assert(manager.select("rife-4.25-lite",96));
@@ -121,14 +179,15 @@ int main(int argc,char**argv){
     assert(!manager.pathsFor(b).available);
     assert(manager.configure(root,cache,root+"/monitor.dll",root+"/interpolate.vpy"));
     assert(until([&]{return manager.diagnostics()["runtimeReady"].toBool();}));
-    QVariantMap properties{{"vf",QVariantList{}},{"hwdec","auto"}};int adds=0;
+    QVariantMap properties{{"vf",QVariantList{}},{"hwdec","auto"}};int adds=0,decoderWrites=0;
     auto command=[&](const QStringList& args){
+        assert(args[0]!="loadfile"&&args[0]!="seek");
         if(args[0]=="vf"&&args[1]=="add"){++adds;properties["vf"]=QVariantList{QVariantMap{{"label","tigerest-rife"},{"name","vapoursynth"}}};}
         else if(args[0]=="vf"&&args[1]=="remove")properties["vf"]=QVariantList{};
         return true;
     };
-    MpvAccess access{[&](const QString& k){return properties.value(k);},[&](const QString& k,const QVariant& v){properties[k]=v;return true;},command,
-        [&](const QString& k,const QVariant& v){properties[k]=v;return true;},command};
+    MpvAccess access{[&](const QString& k){return properties.value(k);},[&](const QString& k,const QVariant& v){if(k=="hwdec")++decoderWrites;properties[k]=v;return true;},command,
+        [&](const QString& k,const QVariant& v){if(k=="hwdec")++decoderWrites;properties[k]=v;return true;},command};
     FrameInterpolationController controller(access,manager.pathsFor(a));
     bool activationAllowed=true;int activations=0;
     RifePlaybackCoordinator playback(manager,controller,[&](const RuntimePaths&,QString*){++activations;return activationAllowed;});
@@ -224,6 +283,104 @@ int main(int argc,char**argv){
     assert(!engineReady&&adds==2&&controller.diagnostics()["reason"]=="engine-prepare-error");
     assert(playback.activationError().contains("Controlled compiler failure"));
     playback.endItem();
+    // A film keeps its engine. A failed graph changes only vf, even on a cache miss.
+    const auto history=temp.filePath("failures.ini");
+    const auto plugin=bundledWindowsRifePaths(appDirectory,&bundledError,Backend::RifeCpp);
+    activationAllowed=true;
+    playback.setEnginePreference(false,{},history,false);
+    playback.beginItem(true,false,1.);playback.onFormatChanged(a);
+    assert(controller.ownsFilter()&&controller.diagnostics()["pipeline"]=="TensorRT");
+    assert(!manager.diagnostics()["rifeCppReady"].toBool());
+    const auto beforeInstall=controller.generation();
+    manager.configureRifeCpp(root,root+"/rifecpp.dll",plugin);
+    assert(manager.diagnostics()["rifeCppReady"].toBool());
+    playback.onFormatChanged(a);
+    assert(controller.generation()==beforeInstall&&controller.diagnostics()["pipeline"]=="TensorRT");
+    playback.endItem();
+    playback.beginItem(true,false,1.);playback.onFormatChanged(a);
+    assert(controller.ownsFilter()&&controller.diagnostics()["pipeline"].toString().startsWith("rife.cpp"));
+    playback.endItem();
+    assert(!manager.pathsFor(a,Backend::TensorRT).engine.isEmpty());
+    auto start=[&](QString key,bool explicitTrt=false,bool loadFailed=false){
+        playback.endItem();
+        playback.setEnginePreference(explicitTrt,key,history,loadFailed);
+        playback.beginItem(true,false,1.);playback.onFormatChanged(a);
+    };
+    auto trt=[&]{return controller.ownsFilter()&&controller.diagnostics()["pipeline"]=="TensorRT";};
+    auto cpp=[&]{return controller.ownsFilter()&&controller.diagnostics()["pipeline"].toString().startsWith("rife.cpp");};
+    start("v1-driver1",true);assert(trt()&&!playback.rifeCppFailed());
+    start("v1-driver1",false,true);assert(trt()&&controller.status().contains("加载"));
+    start("v1-driver1");assert(cpp());
+    Metrics playing;playing.epoch=1;playing.pairs=40;
+    controller.onMetrics(controller.generation(),playing,0,false,0);
+    assert(!playback.rifeCppFailed()); // Do not offer a download during a successful retry.
+    playback.endItem(); // One successful film clears the previous failure.
+    assert(!playback.rifeCppFailed());
+    start("v1-driver1");assert(cpp());
+    auto fail=[&](QJsonObject status){
+        json(manager.pathsFor(a).counters,status);
+        controller.poll(1000,false);
+        playback.onFormatChanged(a);
+    };
+    const int beforeSwitch=decoderWrites;
+    fail({{"new_frames",false},{"error","wrong picture"}});
+    assert(decoderWrites==beforeSwitch&&playback.rifeCppFailed());
+    assert(trt()&&controller.status().contains("rife.cpp"));
+    controller.onMetrics(controller.generation(),playing,0,false,0);
+    assert(controller.status().contains("rife.cpp")&&controller.status().contains("TensorRT"));
+    start("v1-driver1");assert(cpp());
+    fail({{"processor",true}});assert(trt()&&controller.status().contains("处理器"));
+    start("v1-driver1");assert(trt()&&controller.status().contains("连续"));
+    assert(playback.rifeCppStopped());
+    playback.clearFailures();
+    assert(!playback.rifeCppStopped());
+    start("v1-driver1");assert(cpp()&&!playback.rifeCppFailed());
+    start("v2-driver1");assert(cpp()&&!playback.rifeCppFailed());
+    controller.bypassCurrentItem("filter-error");playback.onFormatChanged(a);assert(trt());
+    start("v2-driver1");fail({{"new_frames",false}});assert(trt());
+    start("v2-driver1");assert(trt());
+    start("v2-driver2");assert(cpp());
+    // A late failure without a cached engine must not reload, pause or seek.
+    playback.endItem();
+    json(root+"/fixture.json",{{"probe",QJsonObject{{"gpu",gpu}}},{"delay",1}});
+    const SourceInfo cold{320,180,24,1,true,true,false,true};
+    assert(manager.pathsFor(cold,Backend::TensorRT).engine.isEmpty());
+    playback.beginItem(true,false,1.);playback.onFormatChanged(cold);assert(cpp());
+    controller.onMetrics(controller.generation(),playing,0,false,0);
+    playing.error="inference-error";
+    controller.onMetrics(controller.generation(),playing,20,false,0);
+    playback.onFormatChanged(cold);
+    assert(playback.preparingEngine()&&!controller.ownsFilter());
+    assert(until([&]{playback.onFormatChanged(cold);return trt();}));
+    assert(controller.status().contains("rife.cpp")&&!properties.contains("pause"));
+    start("v3-driver2");assert(cpp());
+    assert(playback.failedAtEnd());
+    playback.endItem();
+    playback.beginItem(true,false,1.,true);playback.onFormatChanged(a);
+    assert(trt()&&!playback.failedAtEnd());
+    start("v4-driver2");assert(cpp());
+    manager.disableTensorRT("unsupported");
+    fail({{"processor",true}});assert(playback.rifeCppFailed()&&!controller.ownsFilter()&&controller.status().contains("原帧"));
+    assert(controller.status()=="rife.cpp 只能使用处理器补帧，按原帧率播放");
+    start("load",false,true);
+    start("load",false,true);start("load",false,true);
+    assert(playback.rifeCppStopped()&&!controller.status().contains("重试"));
+    assert(controller.status()=="rife.cpp 加载或运行失败，按原帧率播放");
+    start("picture");fail({{"new_frames",false}});
+    assert(controller.status()=="rife.cpp 画面校验或补帧失败，按原帧率播放");
+    playback.setTensorRTDownloadAvailable(true);
+    start("missing",false,true);
+    const auto notice=controller.status();
+    assert(notice.contains("按原帧率播放")&&notice.contains("设置")&&notice.contains("下载 TensorRT"));
+    start("missing");controller.bypassCurrentItem("filter-error");
+    assert(controller.status()==notice);
+    start("v2-driver2");assert(cpp());
+    playback.endItem();
+    RifeRuntimeManager empty;
+    RifePlaybackCoordinator noPackages(empty,controller);
+    noPackages.beginItem(true,false,1.);noPackages.onFormatChanged(a);
+    assert(!controller.ownsFilter()&&controller.state()==State::Bypassed);
+    noPackages.endItem();
     // Opt-in real private process and cross-language cache identity. No engine
     // compilation is allowed by this test: it must find the prepared fixture.
     if(qEnvironmentVariableIsSet("RIFE_TEST_RUNTIME")&&qEnvironmentVariableIsSet("RIFE_TEST_ENGINE_PATH")){

@@ -33,7 +33,7 @@ class DownloadTests(unittest.TestCase):
                 destination.append({key.lower():value for key,value in self.headers.items()})
                 test.paths.append(self.path)
                 # A broken first source stands in for an unavailable or corrupting download accelerator.
-                if self.path=='/broken.zip' and test.broken=='unavailable':
+                if self.path in ('/broken.zip','/proxy.zip') and test.broken=='unavailable':
                     self.send_response(503);self.send_header('Content-Length','0');self.end_headers();return
                 if test.mode=='downgrade' and self.server is test.server:
                     self.send_response(302);self.send_header('Location',f'http://127.0.0.1:{test.http_server.server_port}/extension.zip')
@@ -71,15 +71,15 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr.decode(errors='replace'))
         return json.loads(result.stdout)
 
-    def seed_partial(self,offset=50000):
+    def seed_partial(self,offset=50000,*,url=None):
         directory=self.data/'downloads';directory.mkdir(parents=True,exist_ok=True)
         (directory/(self.item['sha256']+'.zip.part')).write_bytes(self.body[:offset])
-        (directory/(self.item['sha256']+'.json')).write_text(json.dumps({'schemaVersion':1,'url':self.url,
+        (directory/(self.item['sha256']+'.json')).write_text(json.dumps({'schemaVersion':1,'url':url or self.url,
             'sha256':self.item['sha256'],'size':len(self.body),'etag':self.etag}))
 
     def test_fresh_tls_has_no_emby_auth_headers(self):
         report=self.run_download();self.assertTrue(report['ok'],report)
-        self.assertEqual(report['status']['state'],'restartRequired')
+        self.assertEqual(report['status']['state'],'ready')
         self.assertEqual(len(self.requests),1)
         headers={key.lower():value for key,value in self.requests[0].items()}
         for key in ('authorization','x-emby-token','x-mediabrowser-token','cookie'):
@@ -137,16 +137,52 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(len(self.requests),1)
         self.assertEqual(self.http_requests,[],'The real plaintext listener must receive no downgraded request')
 
+    def test_working_accelerator_or_original_url_skips_site(self):
+        self.item['siteUrl']=self.url.replace('extension.zip','site.zip')
+        self.sources=[self.url.replace('extension.zip','proxy.zip'),self.url]
+        report=self.run_download();self.assertTrue(report['ok'],report)
+        self.assertEqual(self.paths,['/proxy.zip'])
+        self.data=self.root/'下载 回退';self.paths=[];self.requests=[];self.broken='unavailable'
+        self.seed_partial()
+        report=self.run_download();self.assertTrue(report['ok'],report)
+        self.assertEqual(self.paths,['/proxy.zip','/extension.zip'])
+        self.assertNotIn('range',self.requests[0])
+        self.assertNotIn('if-range',self.requests[0])
+        self.assertEqual(self.requests[1]['range'],'bytes=50000-')
+        self.assertEqual(self.requests[1]['if-range'],self.etag)
+
+    def test_site_requires_a_fixed_https_url(self):
+        for url in ('http://example.invalid','https:///file','https://user@host/file',self.url+'#fragment',''):
+            with self.subTest(url=url):
+                self.item['siteUrl']=url
+                report=self.run_download();self.assertFalse(report['ok'],report)
+                self.assertIn('HTTPS',report['error'])
+                self.assertEqual(self.requests,[])
+
+    def test_site_prefix_is_only_resumed_from_the_site(self):
+        self.item['siteUrl']=self.url.replace('extension.zip','site.zip')
+        self.item['url']=self.url.replace('extension.zip','broken.zip')
+        self.sources=[self.url.replace('extension.zip','proxy.zip'),self.item['url']]
+        self.seed_partial(url=self.item['siteUrl']);self.broken='unavailable'
+        report=self.run_download();self.assertTrue(report['ok'],report)
+        self.assertEqual(self.paths,['/proxy.zip','/broken.zip','/site.zip'])
+        for headers in self.requests[:2]:
+            self.assertNotIn('range',headers)
+            self.assertNotIn('if-range',headers)
+        self.assertEqual(self.requests[2]['range'],'bytes=50000-')
+        self.assertEqual(self.requests[2]['if-range'],self.etag)
+
     def test_unavailable_or_corrupt_first_source_falls_back(self):
         broken=f'https://127.0.0.1:{self.server.server_port}/broken.zip'
+        self.item['url']=broken;self.item['siteUrl']=self.url
         for kind in ('unavailable','corrupt'):
             with self.subTest(kind):
-                self.data=self.root/f'下载 {kind}';self.paths=[];self.requests=[];self.broken=kind;self.sources=[broken,self.url]
+                self.data=self.root/f'下载 {kind}';self.paths=[];self.requests=[];self.broken=kind
                 report=self.run_download();self.assertTrue(report['ok'],report)
                 self.assertEqual(self.paths,['/broken.zip','/extension.zip'])
                 # Bytes that failed the catalog hash are dropped, not resumed from the next source.
                 self.assertNotIn('range',self.requests[1])
-        self.data=self.root/'下载 都损坏';self.broken='corrupt';self.mode='corrupt';self.paths=[];self.sources=[broken,self.url]
+        self.data=self.root/'下载 都损坏';self.broken='corrupt';self.mode='corrupt';self.paths=[]
         report=self.run_download();self.assertFalse(report['ok'],report);self.assertIn('hash',report['error'])
         self.assertEqual(self.paths,['/broken.zip','/extension.zip'])
 

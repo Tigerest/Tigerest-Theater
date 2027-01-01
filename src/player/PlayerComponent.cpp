@@ -1,4 +1,5 @@
 #include "PlayerComponent.h"
+#include <QSettings>
 #include <QString>
 #include <Qt>
 #include <QDir>
@@ -40,6 +41,7 @@
 #include "interpolation/windows/RifeRuntimeManager.h"
 #include "interpolation/windows/RifeVSScriptRuntime.h"
 #include "interpolation/windows/RifePlaybackCoordinator.h"
+#include "interpolation/windows/RifeMigration.h"
 #include "interpolation/windows/RifePreparationOverlay.h"
 #include "interpolation/windows/RifeExtensionManager.h"
 #include <QFileDialog>
@@ -233,10 +235,12 @@ PlayerComponent::PlayerComponent(QObject* parent)
   m_windowsRifeRuntime=std::make_unique<rife::RifeRuntimeManager>();
   connect(m_windowsRifeRuntime.get(),&rife::RifeRuntimeManager::runtimeReady,this,[this](bool ready,const QString& error){
     m_windowsRifeError=error;
-    if(ready&&m_mpv){ready=false;m_windowsRifeError=QStringLiteral("RIFE runtime requires restart before mpv creation");}
-    if(ready)ready=rife::activateVSScriptRuntime(m_windowsRifeRoot,&m_windowsRifeError);
-    m_windowsRifeActivated=ready;
-    if(ready){m_vapoursynthRoot=m_windowsRifeRoot;m_vapoursynthSource=QStringLiteral("extension");m_vapoursynthError.clear();}
+    if(ready&&m_vapoursynthRoot.isEmpty()){
+      ready=!m_mpv&&rife::activateVSScriptRuntime(m_windowsRifeRoot,&m_windowsRifeError);
+      if(ready){m_vapoursynthRoot=m_windowsRifeRoot;m_vapoursynthSource=QStringLiteral("extension");m_vapoursynthError.clear();}
+      else m_windowsRifeRuntime->disableTensorRT(m_windowsRifeError);
+    }
+    m_windowsRifeActivated=m_windowsRifeRuntime->diagnostics()["runtimeReady"].toBool();
     emit windowsRifeReady(ready,m_windowsRifeError);
     emit rifeExtensionStatusChanged(rifeExtensionStatus());
     if(m_windowsRifeStartupPending)finishWindowsRifeStartup();
@@ -295,13 +299,15 @@ void PlayerComponent::initializeWindowsRife(const QString& extensionRoot,const Q
   if(m_rifeExtension||m_mpv)return;
   m_windowsRifeStartupPending=true;
   m_rifeExtension=std::make_unique<rife::RifeExtensionManager>(extensionRoot,catalog,Version::GetCanonicalVersionString());
+  connect(m_rifeExtension.get(),&rife::RifeExtensionManager::packageChanged,this,&PlayerComponent::clearRifeFailures);
   connect(m_rifeExtension.get(),&rife::RifeExtensionManager::statusChanged,this,[this]{
+    if(!m_windowsRifeStartupPending)configureInstalledRife();
     emit rifeExtensionStatusChanged(rifeExtensionStatus());
   });
   connect(m_rifeExtension.get(),&rife::RifeExtensionManager::operationFinished,this,[this](bool ok,const QString& error){
     if(!m_windowsRifeStartupPending)return;
     const auto paths=m_rifeExtension->runtimePaths();
-    if(ok&&!paths.isEmpty()&&prepareBundledWindowsRife(paths["runtime"].toString(),
+    if(paths.contains("runtime")&&rife::nvidiaDriverInstalled()&&prepareBundledWindowsRife(paths["runtime"].toString(),
         ProfileManager::activeProfile().cacheDir("rife/engines"),true)) {
       // configure() may complete synchronously on a failed helper launch.
       if(m_windowsRifeStartupPending)m_windowsRifeRuntime->select(
@@ -312,6 +318,11 @@ void PlayerComponent::initializeWindowsRife(const QString& extensionRoot,const Q
     if(!ok)m_windowsRifeError=error;
     emit rifeExtensionStatusChanged(rifeExtensionStatus());
     finishWindowsRifeStartup();
+  });
+  connect(&SettingsComponent::Get(),&SettingsComponent::sectionValueUpdate,this,
+          [this](const QString& section,const QVariantMap& values){
+    if(section==SETTINGS_SECTION_VIDEO&&values.value("aiRifeEngine").toString()=="rife.cpp")retryRifeCpp();
+    if(section==SETTINGS_SECTION_VIDEO&&values.value("aiRife").toBool())downloadMissingRifeCpp(true);
   });
   m_rifeExtension->initialize();
 }
@@ -330,17 +341,100 @@ void PlayerComponent::finishWindowsRifeStartup()
     }
     qInfo()<<"VapourSynth runtime:"<<(m_vapoursynthRoot.isEmpty()?m_vapoursynthError:m_vapoursynthSource+" "+m_vapoursynthRoot);
   }
+  configureInstalledRife();
+  emit rifeExtensionStatusChanged(rifeExtensionStatus());
   emit windowsRifeStartupFinished();
+  downloadMissingRifeCpp();
+}
+void PlayerComponent::downloadMissingRifeCpp(bool enabledByUser)
+{
+  auto& settings=SettingsComponent::Get();
+  if(m_windowsRifeStartupPending||!settings.value(SETTINGS_SECTION_VIDEO,"aiRife").toBool()||
+     settings.value(SETTINGS_SECTION_VIDEO,"aiRifeEngine").toString()=="TensorRT")return;
+  if(!m_rifeMigration){
+    m_rifeMigration=std::make_unique<rife::RifeMigration>(ProfileManager::activeProfile().dataDir("rife/migration.ini"));
+    m_rifeMigration->start(m_windowsRifeRuntime->diagnostics());
+    emit rifeExtensionStatusChanged(rifeExtensionStatus());
+  }
+  m_rifeExtension->downloadMissingRifeCpp(enabledByUser);
+}
+void PlayerComponent::acknowledgeRifeCppMigration()
+{
+  if(m_rifeMigration)m_rifeMigration->acknowledge();
+}
+void PlayerComponent::configureInstalledRife()
+{
+  // Both packages use R79. Keep the pinned interpreter and add only verified
+  // plugins. Never replace a graph (or a loaded DLL) during installation.
+  if(!m_rifeExtension||m_vapoursynthRoot.isEmpty())return;
+  const auto paths=m_rifeExtension->runtimePaths();
+  const auto app=QCoreApplication::applicationDirPath();
+  const auto plugin=paths["rifeCpp"].toString();
+  if(!plugin.isEmpty()&&m_windowsRifeRuntime->pathsFor({}).backend!=rife::Backend::RifeCpp){
+    const auto playback=rife::bundledWindowsRifePaths(app,&m_windowsRifeError,rife::Backend::RifeCpp);
+    if(playback.available){
+      m_windowsRifeRuntime->configureRifeCpp(m_vapoursynthRoot,plugin,playback);
+      m_windowsRifeActivated=true;
+    }
+  }
+  if(paths.contains("runtime")&&m_windowsRifeRoot.isEmpty()&&rife::nvidiaDriverInstalled()){
+    m_windowsRifeRoot=paths["runtime"].toString();
+    const auto playback=rife::bundledWindowsRifePaths(app,&m_windowsRifeError);
+    if(playback.available&&!m_windowsRifeRuntime->configure(m_windowsRifeRoot,
+        ProfileManager::activeProfile().cacheDir("rife/engines"),playback.plugin,playback.script,true))
+      m_windowsRifeError=QStringLiteral("TensorRT 扩展加载失败");
+  }
+}
+void PlayerComponent::updateRifeEnginePreference(bool failedTensorRT)
+{
+  const auto paths=m_rifeExtension?m_rifeExtension->runtimePaths():QVariantMap{};
+  const auto status=m_rifeExtension?m_rifeExtension->status():QVariantMap{};
+  const auto version=paths.value("rifeCppVersionKey",status.value("rifeCppVersionKey")).toString();
+  const bool failed=!status.value("rifeCppError").toString().isEmpty()||
+      (paths.contains("rifeCpp")&&m_windowsRifeRuntime->pathsFor({}).backend!=rife::Backend::RifeCpp);
+  m_windowsRifePlayback->setEnginePreference(
+      failedTensorRT||SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO,"aiRifeEngine").toString()=="TensorRT",
+      version.isEmpty()?QString():version+rife::displayDriverVersions(),
+      ProfileManager::activeProfile().cacheDir("rife/failures.ini"),failed);
+  m_windowsRifePlayback->setTensorRTDownloadAvailable(m_rifeExtension&&rife::nvidiaDriverInstalled()&&
+      !m_rifeExtension->downloadPackageId(true).isEmpty());
+}
+void PlayerComponent::clearRifeFailures()
+{
+  if(m_windowsRifePlayback)m_windowsRifePlayback->clearFailures();
+  else QSettings(ProfileManager::activeProfile().cacheDir("rife/failures.ini"),QSettings::IniFormat).clear();
+}
+bool PlayerComponent::retryRifeCpp()
+{
+  clearRifeFailures();
+  emit rifeExtensionStatusChanged(rifeExtensionStatus());
+  return true;
 }
 QVariantMap PlayerComponent::rifeExtensionStatus() const
 {
   auto status=m_rifeExtension?m_rifeExtension->status():QVariantMap{{"state","notInstalled"},{"busy",false},{"packages",QVariantList{}}};
   status["runtime"]=windowsRifeStatus();
+  status["inPlayback"]=inPlayback();
+  status["rifeCppStopped"]=m_windowsRifePlayback&&m_windowsRifePlayback->rifeCppStopped();
+  status["nvidia"]=rife::nvidiaDriverInstalled();
+  if(m_rifeExtension){
+    const bool explicitTrt=SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO,"aiRifeEngine").toString()=="TensorRT";
+    const bool failed=!status.value("rifeCppError").toString().isEmpty()||
+        (m_windowsRifePlayback&&m_windowsRifePlayback->rifeCppFailed());
+    status["rifeCppMigrationPending"]=m_rifeMigration&&!explicitTrt&&!failed&&
+        SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO,"aiRife").toBool()&&
+        m_rifeMigration->pending(status["runtime"].toMap());
+    const bool offerTrt=status["nvidia"].toBool()&&(explicitTrt||failed);
+    auto package=m_rifeExtension->downloadPackageId(offerTrt);
+    if(package.isEmpty()&&offerTrt&&!explicitTrt)package=m_rifeExtension->downloadPackageId(false);
+    status["downloadPackageId"]=package;
+  }
   return status;
 }
 bool PlayerComponent::downloadRifeExtension(const QString& packageId)
 {
   if(!m_rifeExtension||m_rifeExtension->status()["busy"].toBool())return false;
+  if(packageId.isEmpty()||packageId!=rifeExtensionStatus()["downloadPackageId"].toString())return false;
   m_rifeExtension->download(packageId);return true;
 }
 bool PlayerComponent::importRifeExtension()
@@ -356,11 +450,14 @@ bool PlayerComponent::importRifeExtension()
   showFileDialog(dialog);return true;
 }
 void PlayerComponent::cancelRifeExtensionOperation(){if(m_rifeExtension)m_rifeExtension->cancel();}
-bool PlayerComponent::removeRifeExtension()
+bool PlayerComponent::reinstallRifeExtension(const QString& versionKey)
+{
+  return m_rifeExtension&&m_rifeExtension->reinstall(versionKey);
+}
+bool PlayerComponent::removeRifeExtension(const QString& versionKey)
 {
   if(!m_rifeExtension||m_rifeExtension->status()["busy"].toBool())return false;
-  const auto key=m_rifeExtension->status()["installedVersion"].toString();if(key.isEmpty())return false;
-  m_rifeExtension->scheduleRemoval(key);return true;
+  m_rifeExtension->scheduleRemoval(versionKey);return true;
 }
 bool PlayerComponent::recoverWindowsRifeError(const mpv_event_end_file& event)
 {
@@ -373,6 +470,7 @@ bool PlayerComponent::recoverWindowsRifeError(const mpv_event_end_file& event)
   if(!position.isValid()||!std::isfinite(seconds)||seconds<0)return false;
   auto snapshot=m_windowsCurrentLoad;
   snapshot.recovery=true;
+  snapshot.failedRifeCpp=m_windowsRifePlayback&&m_windowsRifePlayback->failedAtEnd();
   if(m_rifeAccess) {
     snapshot.restoreAudioId=m_rifeAccess->value("aid");
     snapshot.restoreSubtitleId=m_rifeAccess->value("sid");
@@ -670,7 +768,9 @@ void PlayerComponent::initializeMpv()
 #ifdef Q_OS_WIN
   m_rife=std::make_unique<rife::FrameInterpolationController>(
       m_rifeAccess->interface(),m_windowsRifeRuntime->pathsFor({}));
-  m_windowsRifePlayback=std::make_unique<rife::RifePlaybackCoordinator>(*m_windowsRifeRuntime,*m_rife);
+  m_windowsRifePlayback=std::make_unique<rife::RifePlaybackCoordinator>(*m_windowsRifeRuntime,*m_rife,
+      [this](const rife::RuntimePaths&,QString* error){return rife::validateVSScriptRuntime(m_vapoursynthRoot,error);});
+  updateRifeEnginePreference(false);
   // Windowed and fullscreen presentation pace TensorRT playback differently.
   connect(&WindowManager::Get(),&WindowManager::fullScreenSwitched,this,
           &PlayerComponent::updateInterpolationPresentation,Qt::UniqueConnection);
@@ -1330,7 +1430,7 @@ bool PlayerComponent::loadMedia(const QString& url, const QVariantMap& options,
   }
   if(loaded.contains("playlist_entry_id"))
     m_windowsRecoveryLoads.insert(loaded["playlist_entry_id"].toLongLong(),
-        WindowsRecoveryLoad{command,m_mpv->getProperty("http-header-fields").toList(),selectedAudio,selectedSubtitle,{},{},false,mediaSize,mediaId});
+        WindowsRecoveryLoad{command,m_mpv->getProperty("http-header-fields").toList(),selectedAudio,selectedSubtitle,{},{},false,false,mediaSize,mediaId});
   if(loadMode==QStringLiteral("append-play")&&m_inPlayback&&!m_windowsCurrentLoad.command.isEmpty()) {
     m_currentAudioStream=m_windowsCurrentLoad.audioStream;m_currentSubtitleStream=m_windowsCurrentLoad.subtitleStream;
     m_mpv->setProperty("http-header-fields",m_windowsCurrentLoad.httpHeaders);
@@ -2471,11 +2571,16 @@ void PlayerComponent::handleMpvEvent(mpv_event *event)
       // list's enabled flag. Its pinned frame-error notification is the native
       // failure signal; do not keep reporting stale monitor frames as Active.
       if(m_rife&&m_rife->ownsFilter()&&msg->log_level<=MPV_LOG_LEVEL_ERROR&&
-         strcmp(msg->prefix,"vapoursynth")==0&&strncmp(msg->text,"Filter error at frame ",22)==0) {
+         ((strcmp(msg->prefix,"vapoursynth")==0&&strncmp(msg->text,"Filter error at frame ",22)==0)||
+          strncmp(msg->text,"Disabling filter tigerest-rife",30)==0||
+          strncmp(msg->text,"Disabling filter vapoursynth",28)==0)) {
         const auto generation=m_windowsPlaybackGeneration;
-        QTimer::singleShot(0,this,[this,generation]{
-          if(generation==m_windowsPlaybackGeneration&&m_inPlayback&&m_rife&&m_rife->ownsFilter())
+        const auto graph=m_rife->generation();
+        QTimer::singleShot(0,this,[this,generation,graph]{
+          if(generation==m_windowsPlaybackGeneration&&m_inPlayback&&m_rife&&m_rife->ownsFilter()&&m_rife->generation()==graph){
+            auto polling=m_rifeAccess->enterPolling();
             m_rife->bypassCurrentItem("filter-error");
+          }
         });
       }
       // The same of frame generation, which mpv took in before its script had run once.
@@ -3199,11 +3304,18 @@ void PlayerComponent::beginInterpolationItem()
   // Neither of them starts by itself on a 4K picture; RIFE has a setting for it.
   const bool generation=!rife::largePicture(m_mediaSize.width(),m_mediaSize.height())&&vfgSettingMode()>=0&&vfgUnavailable().isEmpty();
   const bool fits=rifeTakesSize(m_mediaSize.width(),m_mediaSize.height());
-  if(m_windowsRifePlayback)m_windowsRifePlayback->beginItem(enabled&&!generation&&fits,false,
-      m_mpv->getProperty("speed").toDouble());
+  // A fatal END_FILE has already stopped playback. Never retry a failed
+  // TensorRT fallback during the single recovery reload.
+  const bool failedTensorRT=m_windowsRifeReloaded&&!m_windowsCurrentLoad.failedRifeCpp;
+  if(m_windowsRifePlayback){
+    updateRifeEnginePreference(failedTensorRT);
+    m_rife->setEngineDownloading(m_rifeExtension&&m_rifeExtension->status().value("state")=="downloading");
+    m_windowsRifePlayback->beginItem(enabled&&!generation&&fits,false,
+        m_mpv->getProperty("speed").toDouble(),m_windowsCurrentLoad.failedRifeCpp);
+  }
   // A window restored as fullscreen at startup emits no switch.
   m_rife->setFullScreen(WindowManager::Get().isFullScreen());
-  if(m_windowsRifeReloaded)m_rife->bypassCurrentItem("filter-error");
+  if(failedTensorRT)m_rife->bypassCurrentItem("filter-error");
 #else
   // Apple-native interpolation takes the item where its setting is on.
   const bool native=beginNativeInterpolation(

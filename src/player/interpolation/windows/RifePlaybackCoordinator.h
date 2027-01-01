@@ -9,7 +9,15 @@ public:
     RifePlaybackCoordinator(RifeRuntimeManager& runtime,FrameInterpolationController& controller,
                             ValidateRuntime validate={},QObject* parent=nullptr);
     ~RifePlaybackCoordinator() override;
-    void beginItem(bool enabled,bool systemConfig,double speed);
+    void setEnginePreference(bool tensorRT,const QString& identity,const QString& history,bool loadFailed);
+    void setTensorRTDownloadAvailable(bool available){controller.setTensorRTDownloadAvailable(available);}
+    void beginItem(bool enabled,bool systemConfig,double speed,bool recovery=false);
+    bool failedAtEnd();
+    bool rifeCppStopped()const{return failures>=2;}
+    void clearFailures();
+    bool rifeCppFailed()const{
+        return loadFailed||(failures>0&&(!inItem||backend!=Backend::RifeCpp));
+    }
     void onFormatChanged(const SourceInfo& source);
     void onSeek();
     void onPlaybackSpeed(double speed);
@@ -28,7 +36,12 @@ private:
     bool inItem=false,sourceSeen=false,cacheHit=false;
     bool preparing=false,preparationFinished=false,preparationSucceeded=false;
     SourceInfo source;
-    QString error;
+    QString error,identity,history;
+    Backend backend=Backend::RifeCpp;
+    bool explicitTensorRT=false,loadFailed=false;
+    int failures=0;
+    void remember(int count);
+    RuntimePaths selectEngine(bool failed);
     void cancelPreparation();
     void completePreparation();
 };

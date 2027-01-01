@@ -6,11 +6,12 @@
 #include <functional>
 namespace rife {
 enum class State {Off,Preparing,Active,Bypassed,DisabledForCurrentItem};
-enum class Backend {CoreMLMetal,TensorRT};
+enum class Backend {CoreMLMetal,TensorRT,RifeCpp};
 struct RuntimePaths {
     QString model,plugin,script;bool available=false;QString pipeline="split-coarse-metal",compute="cpu-ane";
     Backend backend=Backend::CoreMLMetal;
-    QString engine,runtime,trtPlugin;
+    // rife.cpp: engine is its plugin, counters the file with its times.
+    QString engine,runtime,trtPlugin,counters;
     double factor=2;
     int alignment=128,implementation=1,numStreams=1,deviceId=0;
 };
@@ -29,7 +30,7 @@ public:
     FrameInterpolationController(MpvAccess access,RuntimePaths paths);
     ~FrameInterpolationController();
     bool setRuntimePaths(RuntimePaths paths);
-    void beginItem(bool enabled,bool systemConfig);
+    void beginItem(bool enabled,bool systemConfig,const QString& rifeCppFailure={});
     void onFormatChanged(const SourceInfo& source);
     void onSeek();
     void onPlaybackSpeed(double speed);
@@ -52,10 +53,15 @@ public:
     State state()const{return current;}
     uint64_t generation()const{return serial;}
     QString status()const;
+    std::function<RuntimePaths()> fallbackEngine;
+    void setEngineDownloading(bool downloading){engineDownloading=downloading;}
+    void setTensorRTDownloadAvailable(bool available){tensorRTDownloadAvailable=available;}
     QVariantMap diagnostics()const;
     bool ownsDecoding()const{return hwdecOwned;}
     bool ownsFilter()const{return filterOwned;}
 private:
+    // Both Windows engines share the limits, the clock and the drop guard.
+    bool windowsBackend()const{return paths.backend!=Backend::CoreMLMetal;}
     bool conflict()const;
     bool hasFilter(bool requireEnabled=true)const;
     bool applyVideoSync(const QString& mode,bool interpolating);
@@ -68,6 +74,8 @@ private:
     void requestClock(ClockStep step,const QString& value={});
     void failClock();
     void restoreVideoSync(bool asynchronous=false);
+    bool engineDownloading=false,tensorRTDownloadAvailable=false;
+    void detachFilter();
     void detach();
     void disable(const QString& reason,bool bypass=false);
     MpvAccess mpv;
@@ -87,7 +95,7 @@ private:
     bool clockCleanupFailed=false,clockTakenOver=false,clockReleasing=false;
     uint64_t clockItem=0,itemSequence=0,clockIntent=0,clockReleaseIntent=0;
     QString clockWritten,clockWriteValue;
-    QString oldHwdec,reason;
+    QString oldHwdec,reason,fallbackNotice;
     QString oldVideoSync,effectiveVideoSync;
     Metrics latest;
     QVariantMap lastFailure;

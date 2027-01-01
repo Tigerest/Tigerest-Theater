@@ -1,5 +1,6 @@
 #include "RifeVSScriptRuntime.h"
 #include <QDir>
+#include <QSettings>
 #include <QFileInfo>
 #include <windows.h>
 #include <cstdlib>
@@ -85,6 +86,26 @@ bool activateVSScriptRuntime(const QString& verifiedRoot,QString* error){
     // must be set before that call: isolated _pth ignores PYTHONDONTWRITEBYTECODE.
     state.pythonLibrary=library;state.directories=std::move(added);state.pinnedRoot=root;
     return true;
+}
+bool nvidiaDriverInstalled(){
+    wchar_t directory[MAX_PATH];
+    const auto length=GetSystemDirectoryW(directory,MAX_PATH);
+    return length&&length<MAX_PATH&&QFileInfo(QString::fromWCharArray(directory)+"/nvcuda.dll").isFile();
+}
+QString displayDriverVersions(){
+    // Read the display adapter class without initializing CUDA or Vulkan.
+    QSettings adapters(QStringLiteral("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}"),QSettings::NativeFormat);
+    QStringList versions;
+    for(const auto& key:adapters.childGroups()){
+        const auto version=adapters.value(key+"/DriverVersion").toString();
+        // DEVPKEY_Device_MatchingDeviceId identifies the matching hardware or
+        // compatible ID. PCI IDs use the PCI bus prefix (Microsoft Learn:
+        // https://learn.microsoft.com/windows-hardware/drivers/install/identifiers-for-pci-devices).
+        const auto id=adapters.value(key+"/MatchingDeviceId").toString();
+        if(!version.isEmpty()&&id.startsWith("PCI\\",Qt::CaseInsensitive))versions<<id+"="+version;
+    }
+    versions.sort();
+    return versions.join('|');
 }
 QString cudaComputeCapability(){
     static const QString capability=[]{

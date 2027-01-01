@@ -6,6 +6,7 @@ Tigerest Theater 建立在许多开源项目之上。这一页列出客户端直
 - Android：[licenses 目录](https://github.com/Tigerest/Tigerest-Theater/tree/main/android/app/src/main/assets/licenses)（[NOTICE.txt](https://github.com/Tigerest/Tigerest-Theater/blob/main/android/app/src/main/assets/licenses/NOTICE.txt) 说明原生库的来源，包括 3.5.0 起原生页面用的 Qt 和 OpenSSL）
 - iPhone、iPad 与 Apple TV：[依赖锁定文件](https://github.com/Tigerest/Tigerest-Theater/blob/main/apple/dependencies.lock.json)和[字幕字体说明](https://github.com/Tigerest/Tigerest-Theater/blob/main/apple/Resources/SubtitleFonts/README.md)；iPhone 与 iPad 原生页面用的 Qt（3.5.0 起）的说明在 [Licenses 目录](https://github.com/Tigerest/Tigerest-Theater/tree/main/apple/Resources/Licenses)，许可证全文和 Android 用同一份，在上面的 licenses 目录里
 - Windows NVIDIA 补帧扩展：[extension-NOTICE.txt](https://github.com/Tigerest/Tigerest-Theater/blob/main/dev/windows/rife/extension-NOTICE.txt)
+- Windows 的 rife.cpp 补帧扩展：扩展包里的 `LICENSE` 和 `NOTICE`
 - Windows 的 NVIDIA VFG 运行库：程序目录里的 `licenses\nvidia-vfx`（NVIDIA 的许可文件、`NOTICE.txt`，以及记录每个文件哈希的 `runtime-lock.json`）
 
 ## 客户端基础
@@ -67,6 +68,7 @@ Tigerest Theater 建立在许多开源项目之上。这一页列出客户端直
 | [Practical-RIFE](https://github.com/hzwer/Practical-RIFE)（hzwer） | RIFE 补帧模型；Mac 与 iPad 上转换为 Core ML 运行 | MIT |
 | [VapourSynth](https://github.com/vapoursynth/vapoursynth) | Windows 与 Mac 补帧的视频处理框架 | LGPL 2.1 或更高版本 |
 | [vs-mlrt](https://github.com/AmusementClub/vs-mlrt)（AmusementClub） | Windows NVIDIA 补帧扩展的 TensorRT 推理和 ONNX 模型 | GPL v3 |
+| [rife.cpp](https://github.com/playeriv65/rife.cpp)（playeriv65） | Windows 的补帧扩展，NVIDIA、AMD 和核显都能用：Vulkan 推理和由 Practical-RIFE 4.25 lite 微调的模型，从它的发行页原样下载 | Apache 2.0 |
 | NVIDIA TensorRT 与 CUDA | Windows NVIDIA 补帧扩展，原样分发 | NVIDIA 软件许可 |
 | [NVIDIA Video Effects SDK 运行库](https://pypi.nvidia.com/nvidia-vfx/)（nvidia-vfx 0.2.0.0） | Windows 的 NVIDIA VFG 帧生成，随安装包原样分发，放在 `vfg\nvidia` | NVIDIA 软件许可 |
 | [Python](https://www.python.org/) | Windows 补帧扩展与 Mac 补帧运行 VapourSynth 脚本 | PSF |
