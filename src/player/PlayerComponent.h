@@ -22,7 +22,7 @@
 namespace rife {class FrameInterpolationController;class MpvPollAccess;}
 #endif
 #ifdef Q_OS_WIN
-namespace rife {class RifeRuntimeManager;class RifePlaybackCoordinator;class RifeExtensionManager;}
+namespace rife {class RifeRuntimeManager;class RifePlaybackCoordinator;class RifeExtensionManager;class RifeMigration;}
 class QFileDialog;
 class WindowsHdrSwitch;
 class SystemLoad;
@@ -73,6 +73,7 @@ public:
   void initializeWindowsRife(const QString& extensionRoot,const QJsonObject& catalog);
   Q_INVOKABLE QVariantMap rifeExtensionStatus() const;
   Q_INVOKABLE bool retryRifeCpp();
+  Q_INVOKABLE void acknowledgeRifeCppMigration();
   Q_INVOKABLE bool downloadRifeExtension(const QString& packageId);
   Q_INVOKABLE bool importRifeExtension();
   Q_INVOKABLE void cancelRifeExtensionOperation();
@@ -542,6 +543,7 @@ private:
 #ifdef Q_OS_WIN
   // Release the installed-version lease after controllers and runtime helpers.
   std::unique_ptr<rife::RifeExtensionManager> m_rifeExtension;
+  std::unique_ptr<rife::RifeMigration> m_rifeMigration;
   QPointer<QFileDialog> m_rifeImportDialog;
   bool m_windowsRifeStartupPending=false;
   std::unique_ptr<rife::RifeRuntimeManager> m_windowsRifeRuntime;
@@ -554,6 +556,7 @@ private:
   // Ends the startup gate, activating the installed copy before mpv exists.
   void finishWindowsRifeStartup();
   void configureInstalledRife();
+  void downloadMissingRifeCpp();
   void updateRifeEnginePreference(bool failedTensorRT);
   void clearRifeFailures();
   struct WindowsRecoveryLoad {

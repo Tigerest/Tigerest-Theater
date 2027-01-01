@@ -218,3 +218,41 @@ test('Mac player does not receive Windows extension controls',()=>{
     const p=panel();const value=p.context.createRifeExtensionPanel({element:()=>{throw Error('unexpected UI');},player:{}});
     assert.equal(value,null);p.result.dispose();
 });
+
+const migrationText='补帧已改用 rife.cpp，速度更快；无法使用时会自动换回 TensorRT，也可以在设置中更改。';
+function migration(initial){
+    const calls=[],events={};
+    const document={hidden:false,addEventListener:(k,f)=>events[k]=f,removeEventListener:k=>delete events[k],
+        getElementById:()=>({remove:()=>calls.push('removed')})};
+    const player={rifeExtensionStatusChanged:new Signal(),playing:new Signal(),paused:new Signal(),buffering:new Signal(),stopped:new Signal(),
+        rifeExtensionStatus:async()=>initial,acknowledgeRifeCppMigration:()=>calls.push('ack')};
+    const window={TigerestLocalPlayer:{notify:text=>calls.push(text)}};
+    const code=source.slice(source.indexOf('function watchRifeMigration('),start);
+    vm.runInNewContext(code+'\nwatchRifeMigration(player);',{window,document,player,console,setTimeout:()=>{}});
+    return {calls,player,document,events};
+}
+test('a delayed migration announces the switch once and dismisses the notice as playback begins',async()=>{
+    const p=migration({rifeCppMigrationPending:false});await settle();
+    assert.deepEqual(p.calls,[]);
+    p.player.rifeExtensionStatusChanged.emit({rifeCppMigrationPending:true,inPlayback:false});
+    p.player.rifeExtensionStatusChanged.emit({rifeCppMigrationPending:true,inPlayback:false});
+    assert.deepEqual(p.calls,[migrationText,'ack']);
+    p.player.buffering.emit();assert.deepEqual(p.calls,[migrationText,'ack','removed']);
+});
+test('an already loaded film delays migration until stopped and visible',async()=>{
+    const status={rifeCppMigrationPending:true,inPlayback:true};
+    const p=migration(status);await settle();assert.deepEqual(p.calls,[]);
+    p.document.hidden=true;status.inPlayback=false;p.player.stopped.emit();await settle();assert.deepEqual(p.calls,[]);
+    p.document.hidden=false;p.events.visibilitychange();await settle();
+    assert.deepEqual(p.calls,[migrationText,'ack']);
+});
+test('playback overtaking a pending startup read defers the notice',async()=>{
+    const p=migration({rifeCppMigrationPending:true,inPlayback:false});p.player.paused.emit();
+    await settle();assert.deepEqual(p.calls,[]);
+    p.player.stopped.emit();await settle();assert.deepEqual(p.calls,[migrationText,'ack']);
+});
+test('startup download explains the background transfer and keeps the current film',async()=>{
+    const p=panel({...both,state:'downloading',busy:true,downloadingPackageId:rifeCpp.id,installedPackages:[trt]},{aiRife:true});await settle();
+    assert.match(visible(p),/后台下载/);assert.match(visible(p),/继续使用 TensorRT/);assert.match(visible(p),/下次播放/);
+    assert.doesNotMatch(p.get('下载扩展').title,/仅在点击/);p.result.dispose();
+});

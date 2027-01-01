@@ -2,6 +2,7 @@
 #undef NDEBUG
 #endif
 #include "windows/RifeRuntimeManager.h"
+#include "windows/RifeMigration.h"
 #include "windows/RifePlaybackCoordinator.h"
 #include "windows/RifeVSScriptRuntime.h"
 #include <QCoreApplication>
@@ -24,6 +25,28 @@ static bool until(const std::function<bool()>& predicate,int timeout=5000){QElap
 int main(int argc,char**argv){
     QCoreApplication app(argc,argv);
     QTemporaryDir temp;assert(temp.isValid());
+    const auto profile=temp.filePath("migration.ini");
+    const QVariantMap onlyTrt{{"tensorRTReady",true}},onlyCpp{{"rifeCppReady",true}};
+    const QVariantMap bothReady{{"tensorRTReady",true},{"rifeCppReady",true}};
+    {
+        RifeMigration notice(profile);
+        notice.start(onlyTrt);
+        assert(!notice.pending(onlyTrt));
+        assert(!notice.pending(onlyCpp));
+        assert(notice.pending(bothReady));
+    }
+    {
+        RifeMigration afterRestart(profile);
+        afterRestart.start(bothReady);
+        assert(afterRestart.pending(bothReady)); // Closed mid-film.
+        afterRestart.acknowledge();
+    }
+    RifeMigration seen(profile);
+    seen.start(onlyTrt);
+    assert(!seen.pending(bothReady));
+    RifeMigration other(temp.filePath("other.ini"));
+    other.start(onlyCpp);
+    assert(!other.pending(bothReady)); // Never migrated from TensorRT.
     for(const auto& adapter:displayDriverVersions().split('|',Qt::SkipEmptyParts))
         assert(adapter.startsWith("PCI\\",Qt::CaseInsensitive));
     const auto root=temp.path()+"/中文 私有运行库";const auto cache=temp.path()+"/引擎 缓存";
@@ -263,9 +286,21 @@ int main(int argc,char**argv){
     // A film keeps its engine. A failed graph changes only vf, even on a cache miss.
     const auto history=temp.filePath("failures.ini");
     const auto plugin=bundledWindowsRifePaths(appDirectory,&bundledError,Backend::RifeCpp);
-    manager.configureRifeCpp(root,root+"/rifecpp.dll",plugin);
-    assert(!manager.pathsFor(a,Backend::TensorRT).engine.isEmpty());
     activationAllowed=true;
+    playback.setEnginePreference(false,{},history,false);
+    playback.beginItem(true,false,1.);playback.onFormatChanged(a);
+    assert(controller.ownsFilter()&&controller.diagnostics()["pipeline"]=="TensorRT");
+    assert(!manager.diagnostics()["rifeCppReady"].toBool());
+    const auto beforeInstall=controller.generation();
+    manager.configureRifeCpp(root,root+"/rifecpp.dll",plugin);
+    assert(manager.diagnostics()["rifeCppReady"].toBool());
+    playback.onFormatChanged(a);
+    assert(controller.generation()==beforeInstall&&controller.diagnostics()["pipeline"]=="TensorRT");
+    playback.endItem();
+    playback.beginItem(true,false,1.);playback.onFormatChanged(a);
+    assert(controller.ownsFilter()&&controller.diagnostics()["pipeline"].toString().startsWith("rife.cpp"));
+    playback.endItem();
+    assert(!manager.pathsFor(a,Backend::TensorRT).engine.isEmpty());
     auto start=[&](QString key,bool explicitTrt=false,bool loadFailed=false){
         playback.endItem();
         playback.setEnginePreference(explicitTrt,key,history,loadFailed);

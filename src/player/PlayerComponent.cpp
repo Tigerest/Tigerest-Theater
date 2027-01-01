@@ -41,6 +41,7 @@
 #include "interpolation/windows/RifeRuntimeManager.h"
 #include "interpolation/windows/RifeVSScriptRuntime.h"
 #include "interpolation/windows/RifePlaybackCoordinator.h"
+#include "interpolation/windows/RifeMigration.h"
 #include "interpolation/windows/RifePreparationOverlay.h"
 #include "interpolation/windows/RifeExtensionManager.h"
 #include <QFileDialog>
@@ -321,12 +322,7 @@ void PlayerComponent::initializeWindowsRife(const QString& extensionRoot,const Q
   connect(&SettingsComponent::Get(),&SettingsComponent::sectionValueUpdate,this,
           [this](const QString& section,const QVariantMap& values){
     if(section==SETTINGS_SECTION_VIDEO&&values.value("aiRifeEngine").toString()=="rife.cpp")retryRifeCpp();
-    if(section!=SETTINGS_SECTION_VIDEO||!values.value("aiRife").toBool()||
-       m_rifeExtension->status()["busy"].toBool()||
-       SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO,"aiRifeEngine").toString()=="TensorRT")return;
-    // Enabling interpolation never authorizes a TensorRT download.
-    const auto plugin=m_rifeExtension->downloadPackageId(false);
-    if(!plugin.isEmpty())m_rifeExtension->download(plugin);
+    if(section==SETTINGS_SECTION_VIDEO&&values.value("aiRife").toBool())downloadMissingRifeCpp();
   });
   m_rifeExtension->initialize();
 }
@@ -348,6 +344,23 @@ void PlayerComponent::finishWindowsRifeStartup()
   configureInstalledRife();
   emit rifeExtensionStatusChanged(rifeExtensionStatus());
   emit windowsRifeStartupFinished();
+  downloadMissingRifeCpp();
+}
+void PlayerComponent::downloadMissingRifeCpp()
+{
+  auto& settings=SettingsComponent::Get();
+  if(m_windowsRifeStartupPending||!settings.value(SETTINGS_SECTION_VIDEO,"aiRife").toBool()||
+     settings.value(SETTINGS_SECTION_VIDEO,"aiRifeEngine").toString()=="TensorRT")return;
+  if(!m_rifeMigration){
+    m_rifeMigration=std::make_unique<rife::RifeMigration>(ProfileManager::activeProfile().dataDir("rife/migration.ini"));
+    m_rifeMigration->start(m_windowsRifeRuntime->diagnostics());
+    emit rifeExtensionStatusChanged(rifeExtensionStatus());
+  }
+  m_rifeExtension->downloadMissingRifeCpp();
+}
+void PlayerComponent::acknowledgeRifeCppMigration()
+{
+  if(m_rifeMigration)m_rifeMigration->acknowledge();
 }
 void PlayerComponent::configureInstalledRife()
 {
@@ -401,12 +414,16 @@ QVariantMap PlayerComponent::rifeExtensionStatus() const
 {
   auto status=m_rifeExtension?m_rifeExtension->status():QVariantMap{{"state","notInstalled"},{"busy",false},{"packages",QVariantList{}}};
   status["runtime"]=windowsRifeStatus();
+  status["inPlayback"]=inPlayback();
   status["rifeCppStopped"]=m_windowsRifePlayback&&m_windowsRifePlayback->rifeCppStopped();
   status["nvidia"]=rife::nvidiaDriverInstalled();
   if(m_rifeExtension){
     const bool explicitTrt=SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO,"aiRifeEngine").toString()=="TensorRT";
     const bool failed=!status.value("rifeCppError").toString().isEmpty()||
         (m_windowsRifePlayback&&m_windowsRifePlayback->rifeCppFailed());
+    status["rifeCppMigrationPending"]=m_rifeMigration&&!explicitTrt&&!failed&&
+        SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO,"aiRife").toBool()&&
+        m_rifeMigration->pending(status["runtime"].toMap());
     const bool offerTrt=status["nvidia"].toBool()&&(explicitTrt||failed);
     auto package=m_rifeExtension->downloadPackageId(offerTrt);
     if(package.isEmpty()&&offerTrt&&!explicitTrt)package=m_rifeExtension->downloadPackageId(false);

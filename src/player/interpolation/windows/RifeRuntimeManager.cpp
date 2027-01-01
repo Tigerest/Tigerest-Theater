@@ -200,6 +200,7 @@ void RifeRuntimeManager::run(const QString& worker,const QJsonObject& request,bo
     QTimer::singleShot(probe?75000:950000,process,[process,complete]{if(process->state()!=QProcess::NotRunning){process->kill();complete(false,"Preparation helper timed out");}});
     launch(process,privateFile(root,manifest["entrypoints"].toObject()["python"].toString()),args,env);
 }
-QVariantMap RifeRuntimeManager::diagnostics()const{return {{"runtimeReady",tensorRTReady||rifeCpp.available},{"tensorRTReady",tensorRTReady},{"runtimePreparing",probing},{"enginePreparing",compiling},
+QVariantMap RifeRuntimeManager::diagnostics()const{return {{"runtimeReady",tensorRTReady||rifeCpp.available},{"tensorRTReady",tensorRTReady},
+    {"rifeCppReady",rifeCpp.available},{"runtimePreparing",probing},{"enginePreparing",compiling},
     {"runtimeId",manifest["runtimeId"].toString()},{"model",rifeCpp.available?rifeCpp.model:modelId},{"targetFps",targetFps},{"cacheHit",cacheHit},{"gpu",gpu.toVariantMap()},{"error",error},{"generation",qulonglong(generation)}};}
 }

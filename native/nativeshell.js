@@ -662,6 +662,45 @@ async function showLegacySettingsModal() {
     closeContainer.appendChild(close);
 }
 
+function watchRifeMigration(player) {
+    if (!player?.acknowledgeRifeCppMigration) return;
+    let playing = false, pending = false, shown = false, revision = 0, toast;
+    const starts = [player.buffering, player.playing, player.paused];
+    const disconnect = () => starts.forEach(signal => signal.disconnect(started));
+    const started = () => {
+        playing = true;
+        if (shown) {
+            toast?.remove();
+            disconnect();
+        }
+    };
+    const changed = status => {
+        ++revision;
+        pending = status.rifeCppMigrationPending;
+        if (!pending || shown || playing || status.inPlayback || document.hidden) return;
+        window.TigerestLocalPlayer.notify('补帧已改用 rife.cpp，速度更快；无法使用时会自动换回 TensorRT，也可以在设置中更改。');
+        toast = document.getElementById('tigerest-local-toast');
+        shown = true;
+        player.rifeExtensionStatusChanged.disconnect(changed);
+        player.stopped.disconnect(stopped);
+        document.removeEventListener('visibilitychange', visible);
+        setTimeout(disconnect, 5500);
+        player.acknowledgeRifeCppMigration();
+    };
+    const refresh = async () => {
+        const token = ++revision;
+        const status = await player.rifeExtensionStatus();
+        if (token === revision) changed(status);
+    };
+    const stopped = () => { playing = false; if (pending) refresh(); };
+    const visible = () => { if (!document.hidden && pending) refresh(); };
+    starts.forEach(signal => signal.connect(started));
+    player.stopped.connect(stopped);
+    document.addEventListener('visibilitychange', visible);
+    player.rifeExtensionStatusChanged.connect(changed);
+    return refresh();
+}
+
 function createRifeExtensionPanel({element, player, settings, save, notify}) {
     if (typeof player.rifeExtensionStatus !== 'function') return null;
     const node = element('div', 'tgs-callout');
@@ -730,6 +769,8 @@ function createRifeExtensionPanel({element, player, settings, save, notify}) {
         const states = {notInstalled: '尚未安装', updateRequired: '已安装的版本与客户端不兼容', checking: '正在核验', downloading: '正在下载', installing: '正在安装', removing: '正在移除', ready: '已安装', restartRequired: '请完全退出并重启客户端', cancelled: '操作已取消', error: '操作失败'};
         const active = packages.find(item => item.id === status.downloadingPackageId);
         const info = status.state === 'ready' ? [] : [(states[status.state] || status.state) + (active && status.state === 'downloading' ? ` ${active.engine}` : '')];
+        if (id === 'rife.cpp' && settings.aiRife && active?.engine === id && status.state === 'downloading')
+            info[0] = '正在后台下载 rife.cpp，安装完成后从下次播放起使用。';
         retry.hidden = id !== 'rife.cpp' || !status.rifeCppStopped;
         if (!retry.hidden) info.push('rife.cpp 连续两次补帧失败，已停用。更新扩展或显卡驱动后会自动重试，也可点击「重试」在下次播放时重新使用。');
         if (status.nvidia && id === 'rife.cpp' && !status.tensorRtError && !status.rifeCppStopped) {
@@ -776,7 +817,7 @@ function createRifeExtensionPanel({element, player, settings, save, notify}) {
             label.textContent = `已安装：${item.engine} ${item.version} · ${size(item.unpackedSize)}${item.updateAvailable ? ' · 扩展有新版本，请重新下载' : ''}${warning}`;
             remove.disabled = busy;
         });
-        download.title = !pack ? '暂无需要下载的扩展' : pack?.downloadAvailable ? '仅在点击后下载' : '在线附件尚未发布，可导入本版本的离线包';
+        download.title = !pack ? '暂无需要下载的扩展' : pack?.downloadAvailable ? `下载 ${pack.engine} 扩展` : '在线附件尚未发布，可导入本版本的离线包';
     };
     const refresh = async () => {
         const token = ++revision;
@@ -3112,6 +3153,8 @@ function installWindowModeEntry() {
 installMpvSettingsEntry();
 installWindowModeEntry();
 if (!window.tigerestAndroidApi && !window.tigerestIPadApi) {
+    window.initCompleted.then(() => watchRifeMigration(window.api.player))
+        .catch(error => console.warn('Unable to show RIFE migration notice', error));
     window.initCompleted.then(() => window.tigerestShowMpvConfNotices?.(window.jmpInfo?.mpvConfNotices))
         .catch(error => console.warn('Unable to show mpv.conf notices', error));
 }

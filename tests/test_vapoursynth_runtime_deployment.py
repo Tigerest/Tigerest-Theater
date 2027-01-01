@@ -44,14 +44,37 @@ def write_tree(directory, files):
 
 
 class VapourSynthDeployment(unittest.TestCase):
-    def test_enabling_rife_can_only_fetch_the_small_plugin(self):
+    def test_legacy_rife_profiles_do_not_imply_a_tensorrt_choice(self):
+        schema = json.loads((ROOT / "resources/settings/settings_description.json").read_text(encoding="utf-8"))
+        video = next(section["values"] for section in schema if section["section"] == "video")
+        defaults = {item["value"]: item["default"] for item in video}
+        self.assertFalse(defaults["aiRife"])
+        # Existing TensorRT profiles have aiRifeModel but no engine key.
+        # loadConf leaves absent settings at their schema defaults.
+        self.assertEqual(defaults["aiRifeEngine"], "rife.cpp")
+        shell = (ROOT / "native/nativeshell.js").read_text(encoding="utf-8")
+        self.assertIn("engine.addEventListener('change', () => { save('aiRifeEngine', engine.value)", shell)
+        self.assertEqual(shell.count("save('aiRifeEngine',"), 1)
+        player = (ROOT / "src/player/PlayerComponent.cpp").read_text(encoding="utf-8")
+        selection = player.split("void PlayerComponent::updateRifeEnginePreference(", 1)[1].split("\n}", 1)[0]
+        self.assertIn('value(SETTINGS_SECTION_VIDEO,"aiRifeEngine").toString()=="TensorRT"', selection)
+        self.assertNotIn("aiRifeModel", selection)
+        self.assertNotIn('setValue(SETTINGS_SECTION_VIDEO,"aiRifeEngine"', player)
+
+    def test_startup_and_enabling_rife_can_only_fetch_the_small_plugin(self):
         player = (ROOT / "src/player/PlayerComponent.cpp").read_text(encoding="utf-8")
         setup = player.split("void PlayerComponent::initializeWindowsRife(", 1)[1].split("\n}", 1)[0]
         self.assertIn("sectionValueUpdate", setup)
         self.assertIn('values.value("aiRife").toBool()', setup)
-        self.assertIn("downloadPackageId(false)", setup)
-        self.assertNotIn("downloadPackageId(true)", setup)
-        self.assertEqual(setup.count("m_rifeExtension->download("), 1)
+        self.assertIn("downloadMissingRifeCpp();", setup)
+        startup = player.split("void PlayerComponent::finishWindowsRifeStartup(", 1)[1].split("\n}", 1)[0]
+        self.assertLess(startup.index("emit windowsRifeStartupFinished();"), startup.index("downloadMissingRifeCpp();"))
+        download = player.split("void PlayerComponent::downloadMissingRifeCpp(", 1)[1].split("\n}", 1)[0]
+        request = download.index("m_rifeExtension->downloadMissingRifeCpp();")
+        guard = download[:request].split("return;", 1)[0]
+        self.assertIn('!settings.value(SETTINGS_SECTION_VIDEO,"aiRife").toBool()', guard)
+        self.assertIn('settings.value(SETTINGS_SECTION_VIDEO,"aiRifeEngine").toString()=="TensorRT"', guard)
+        self.assertNotIn("m_rifeExtension->download(", setup + startup + download)
 
     def test_rife_extension_status_checks_the_driver_without_loading_cuda(self):
         player = (ROOT / "src/player/PlayerComponent.cpp").read_text(encoding="utf-8")
