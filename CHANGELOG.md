@@ -2,7 +2,7 @@
 
 ## 尚未发布
 
-- **AI 补帧（Windows）：** 默认使用 rife.cpp，支持 NVIDIA、AMD 和 Intel 显卡。开启补帧只下载约 12 MB 的扩展，由 rife.cpp 自动选择显卡。使用 NVIDIA 显卡的电脑上，rife.cpp 无法使用时，可以下载 TensorRT 作为备用。已安装的 TensorRT 会自动接替补帧。
+- **AI 补帧（Windows）：** 默认使用 rife.cpp，支持 Vulkan 的显卡都能用。开启补帧只下载约 12 MB 的扩展，由 rife.cpp 自动选择显卡。使用 NVIDIA 显卡的电脑上，rife.cpp 无法使用时，可以下载 TensorRT 作为备用。已安装的 TensorRT 会自动接替补帧。
 
 ## v3.5.1 — 2027-01-01
 

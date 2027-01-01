@@ -6,7 +6,7 @@ RIFE 在原视频帧之间生成中间帧，提高运动画面的输出帧率。
 
 | 平台 | 组件 | 支持输入 |
 | --- | --- | --- |
-| Windows x64，支持 Vulkan 的显卡（NVIDIA、AMD、Intel） | 默认用 [rife.cpp](#rifecpp-扩展windows支持-vulkan-的显卡)，受支持的 NVIDIA 显卡另有 TensorRT 备用 | 最高逐行 4K / 60 fps，SDR、HDR10 与 HLG（HDR 3.3.5 起） |
+| Windows x64，支持 Vulkan 的显卡 | 默认用 [rife.cpp](#rifecpp-扩展windows支持-vulkan-的显卡)，受支持的 NVIDIA 显卡另有 TensorRT 备用 | 最高逐行 4K / 60 fps，SDR、HDR10 与 HLG（HDR 3.3.5 起） |
 | Windows x64，RTX 40／50 系（NVIDIA VFG，3.0.0 起） | 安装包自带的 NVIDIA 运行库和 VapourSynth，不需要 RIFE 扩展（3.1.0 起） | 逐行、恒定帧率的 SDR、HDR10 与 HLG（HDR 3.3.5 起），见[下文](#nvidia-vfg-帧生成windows-300-起) |
 | Apple Silicon Mac | 包内模型与插件，Core ML / Metal | 最高逐行 1080p / 30 fps、恒定帧率，SDR、HDR10 与 HLG（HDR 3.3.5 起） |
 | iPad | 包内原生滤镜，Core ML / Metal | 1920×1080、BT.709 SDR（8 位或 10 位）、23–30 fps，固定两倍 |
