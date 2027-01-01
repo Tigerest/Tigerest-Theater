@@ -152,14 +152,14 @@ QVariantMap RifeExtensionManager::packageSelectionForArchitecture(const QJsonObj
 RifeExtensionManager::~RifeExtensionManager(){cancel();if(m_worker)m_worker->wait();}
 void RifeExtensionManager::publish(const QVariantMap& status){for(auto it=status.cbegin();it!=status.cend();++it)m_status[it.key()]=it.value();emit statusChanged(m_status);}
 void RifeExtensionManager::cancel(){m_cancelled.store(true,std::memory_order_relaxed);}
-void RifeExtensionManager::start(const QString& state,std::function<OperationResult()> work,const QString& id,const QString& nextDownload) {
+void RifeExtensionManager::start(const QString& state,std::function<OperationResult()> work,const QString& id) {
     Q_ASSERT(QThread::currentThread()==thread());
     if(m_worker){emit operationRejected("An extension operation is already running");return;}
     m_cancelled=false;
     auto result=std::make_shared<OperationResult>();
     auto* worker=QThread::create([result,work=std::move(work)]{*result=work();});
     m_worker=worker;worker->setParent(this);
-    connect(worker,&QThread::finished,this,[this,worker,result,state,nextDownload]{
+    connect(worker,&QThread::finished,this,[this,worker,result,state]{
         m_worker=nullptr;worker->deleteLater();
         if(result->status.contains("gpuArchitecture"))m_architecture=result->status["gpuArchitecture"].toString();
         if(result->ok){
@@ -168,14 +168,6 @@ void RifeExtensionManager::start(const QString& state,std::function<OperationRes
         }
         if(m_status["restartRequired"].toBool()&&state=="downloading"&&result->ok)
             result->status["restartRequired"]=true;
-        if(result->ok&&!nextDownload.isEmpty()&&!m_cancelled){
-            // Publish the usable plugin with the next transfer, without an idle interval.
-            m_status.insert(result->status);
-            if(downloadPackageIds(true).value(0)==nextDownload){
-                download(nextDownload,true);
-                return;
-            }
-        }
         auto finalStatus=result->status;
         if(!result->ok){finalStatus["state"]=m_cancelled?"cancelled":"error";finalStatus["error"]=result->error;}
         finalStatus["busy"]=false;
@@ -208,25 +200,21 @@ void RifeExtensionManager::initialize(){
     });
 }
 void RifeExtensionManager::importPackage(const QString& path){start("installing",[this,path]{return install(path);});}
-QStringList RifeExtensionManager::downloadPackageIds(bool nvidia) const {
-    QStringList ids,installed;
-    for(const auto& value:m_status["installedPackages"].toList()){
-        const auto package=value.toMap();
-        if(!package["updateAvailable"].toBool())installed.append(package["engine"].toString());
-    }
+QString RifeExtensionManager::downloadPackageId(bool tensorRT) const {
+    const QString engine=tensorRT?"TensorRT":"rife.cpp";
+    QString candidate;
     for(const auto& value:m_status["packages"].toList()){
         const auto package=value.toMap();
-        const auto engine=package["engine"].toString();
-        if(!package["downloadAvailable"].toBool()||installed.contains(engine)||(engine=="TensorRT"&&!nvidia))continue;
-        ids.append(package["id"].toString());
-        installed.append(engine); // At most one architecture per engine.
+        if(package["engine"]!=engine)continue;
+        for(const auto& installed:m_status["installedPackages"].toList()){
+            const auto item=installed.toMap();
+            if(item["id"]==package["id"]&&!item["updateAvailable"].toBool())return {};
+        }
+        if(candidate.isEmpty()&&package["downloadAvailable"].toBool())candidate=package["id"].toString();
     }
-    return ids;
+    return candidate;
 }
-void RifeExtensionManager::download(const QString& id,bool nvidia){
-    const auto ids=downloadPackageIds(nvidia);
-    if(ids.isEmpty()||ids.first()!=id){emit operationRejected("Download list changed");return;}
-    const auto next=ids.value(1);
+void RifeExtensionManager::download(const QString& id){
     start("downloading",[this,id]{
         OperationResult result;QString error;
         const auto item=RifeExtensionArchive::catalogPackage(m_catalog,id,m_appVersion,&error);
@@ -236,7 +224,7 @@ void RifeExtensionManager::download(const QString& id,bool nvidia){
         if(path.isEmpty()){result.error=error;return result;}
         QMetaObject::invokeMethod(this,[this]{publish({{"state","installing"},{"doneBytes",0}});},Qt::QueuedConnection);
         return install(path);
-    },id,next);
+    },id);
 }
 void RifeExtensionManager::scheduleRemoval(const QString& key){
     start("removing",[this,key,state=m_status["state"],error=m_status["error"]]{

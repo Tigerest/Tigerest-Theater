@@ -100,7 +100,7 @@ class NativeManagerTests(unittest.TestCase):
         self.assertTrue(self.run_host('remove',option=plugin)['ok'])
         self.assertEqual(self.run_host('initialize')['paths']['versionKey'],trt)
 
-    def test_download_plan_and_immediate_use(self):
+    def test_download_only_the_requested_engine(self):
         archive=self.rife_cpp()
         cache=self.data/'downloads'
         cache.mkdir(parents=True)
@@ -108,19 +108,21 @@ class NativeManagerTests(unittest.TestCase):
             item['url']='https://example.invalid/'+item['id']+'.zip'
             (cache/(item['sha256']+'.zip.part')).write_bytes(path.read_bytes())
         empty=self.run_host('initialize')
-        self.assertEqual(empty['withoutNvidia'],['rife-cpp'])
-        self.assertEqual(empty['withNvidia'],['rife-cpp','rife-test-win64'])
-        report=self.run_host('downloadBoth',option='cancelBackup')
-        self.assertFalse(report['ok'],report)
-        self.assertIn('rifeCpp',report['paths'])
-        self.assertEqual(report['withNvidia'],['rife-test-win64'])
-        self.assertTrue(self.run_host('remove',option=report['paths']['versionKey'])['ok'])
-        report=self.run_host('downloadBoth')
+        self.assertEqual(empty['rifeCppDownload'],'rife-cpp')
+        self.assertEqual(empty['tensorRtDownload'],'rife-test-win64')
+        report=self.run_host('downloadCpp')
         self.assertTrue(report['ok'],report)
-        self.assertTrue(report['pluginReadyBeforeFallback'])
-        self.assertEqual(report['leaseCount'],2)
-        self.assertEqual(report['withNvidia'],[])
-        self.assertEqual(report['withoutNvidia'],[])
+        self.assertIn('rifeCpp',report['paths'])
+        self.assertNotIn('runtime',report['paths'])
+        self.assertEqual(report['leaseCount'],1)
+        self.assertEqual(report['rifeCppDownload'],'')
+        self.assertEqual(report['tensorRtDownload'],'rife-test-win64')
+        report=self.run_host('downloadTensorRT')
+        self.assertTrue(report['ok'],report)
+        loaded=self.run_host('initialize')
+        self.assertEqual(loaded['leaseCount'],2)
+        self.assertEqual(loaded['rifeCppDownload'],'')
+        self.assertEqual(loaded['tensorRtDownload'],'')
 
     def test_tensor_rt_installed_needs_only_the_plugin(self):
         self.rife_cpp()
@@ -128,7 +130,8 @@ class NativeManagerTests(unittest.TestCase):
             item['url']='https://example.invalid/'+item['id']+'.zip'
         self.assertTrue(self.run_host()['ok'])
         loaded=self.run_host('initialize')
-        self.assertEqual(loaded['withNvidia'],['rife-cpp'])
+        self.assertEqual(loaded['rifeCppDownload'],'rife-cpp')
+        self.assertEqual(loaded['tensorRtDownload'],'')
         self.assertIn('runtime',loaded['paths'])
 
     def test_remove_leased_fallback_keeps_current_engine(self):
@@ -256,6 +259,7 @@ class NativeManagerTests(unittest.TestCase):
                 self.assertEqual(loaded['status']['installedVersion'],installed)
                 self.assertEqual(loaded['status']['recommendedPackageId'],'rife-test-win64')
                 self.assertTrue(loaded['status']['packages'][0]['downloadAvailable'])
+                self.assertEqual(loaded['tensorRtDownload'],'rife-test-win64')
                 self.assertRegex(loaded['error'],'matching|full')
                 self.assertEqual((self.data/'active.json').read_bytes(),active)
                 self.assertTrue((self.data/'versions'/installed/'runtime/runtime.json').is_file())
@@ -272,11 +276,13 @@ class NativeManagerTests(unittest.TestCase):
                 self.assertEqual(loaded['status']['installedVersion'],installed)
                 self.assertEqual(loaded['status']['recommendedPackageId'],'rife-test-win64')
                 self.assertTrue(loaded['status']['packages'][0]['downloadAvailable'])
+                self.assertEqual(loaded['tensorRtDownload'],'rife-test-win64')
         matching=self.run_host('initialize',catalog=dict(self.fixture.catalog,testGpuReport='8.9\n'))
         self.assertTrue(matching['ok'],matching)
         self.assertEqual(matching['status']['state'],'ready')
         self.assertEqual(matching['paths']['versionKey'],installed)
         self.assertEqual(matching['leaseCount'],1)
+        self.assertEqual(matching['tensorRtDownload'],'')
 
     def test_legacy_full_package_starts_when_gpu_is_unknown_or_different(self):
         target=self.root/'legacy.zip'

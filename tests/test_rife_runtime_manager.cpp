@@ -270,12 +270,14 @@ int main(int argc,char**argv){
     };
     auto trt=[&]{return controller.ownsFilter()&&controller.diagnostics()["pipeline"]=="TensorRT";};
     auto cpp=[&]{return controller.ownsFilter()&&controller.diagnostics()["pipeline"].toString().startsWith("rife.cpp");};
-    start("v1-driver1",true);assert(trt());
+    start("v1-driver1",true);assert(trt()&&!playback.rifeCppFailed());
     start("v1-driver1",false,true);assert(trt()&&controller.status().contains("加载"));
     start("v1-driver1");assert(cpp());
     Metrics playing;playing.epoch=1;playing.pairs=40;
     controller.onMetrics(controller.generation(),playing,0,false,0);
+    assert(!playback.rifeCppFailed()); // Do not offer a download during a successful retry.
     playback.endItem(); // One successful film clears the previous failure.
+    assert(!playback.rifeCppFailed());
     start("v1-driver1");assert(cpp());
     auto fail=[&](QJsonObject status){
         json(manager.pathsFor(a).counters,status);
@@ -284,14 +286,14 @@ int main(int argc,char**argv){
     };
     const int beforeSwitch=decoderWrites;
     fail({{"new_frames",false},{"error","wrong picture"}});
-    assert(decoderWrites==beforeSwitch);
+    assert(decoderWrites==beforeSwitch&&playback.rifeCppFailed());
     assert(trt()&&controller.status().contains("rife.cpp"));
     controller.onMetrics(controller.generation(),playing,0,false,0);
     assert(controller.status().contains("rife.cpp")&&controller.status().contains("TensorRT"));
     start("v1-driver1");assert(cpp());
     fail({{"processor",true}});assert(trt()&&controller.status().contains("处理器"));
     start("v1-driver1");assert(trt()&&controller.status().contains("连续"));
-    start("v2-driver1");assert(cpp());
+    start("v2-driver1");assert(cpp()&&!playback.rifeCppFailed());
     controller.bypassCurrentItem("filter-error");playback.onFormatChanged(a);assert(trt());
     start("v2-driver1");fail({{"new_frames",false}});assert(trt());
     start("v2-driver1");assert(trt());
@@ -316,7 +318,7 @@ int main(int argc,char**argv){
     assert(trt()&&!playback.failedAtEnd());
     start("v4-driver2");assert(cpp());
     manager.disableTensorRT("unsupported");
-    fail({{"processor",true}});assert(!controller.ownsFilter()&&controller.status().contains("原帧"));
+    fail({{"processor",true}});assert(playback.rifeCppFailed()&&!controller.ownsFilter()&&controller.status().contains("原帧"));
     start("v2-driver2");assert(cpp());
     playback.endItem();
     RifeRuntimeManager empty;

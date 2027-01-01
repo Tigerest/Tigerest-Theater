@@ -714,7 +714,7 @@ function createRifeExtensionPanel({element, player, settings, save, notify}) {
     actions.append(download, offline, cancel); node.append(actions, list);
     let current = {state: 'checking', busy: true}, disposed = false, pending = false, revision = 0;
     const size = bytes => bytes > 0 && bytes < 1e8 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(Number(bytes || 0) / 1e9).toFixed(2)} GB`;
-    let downloads = [];
+    let pack;
     const render = status => {
         if (disposed) return;
         current = status;
@@ -725,23 +725,20 @@ function createRifeExtensionPanel({element, player, settings, save, notify}) {
         engine.style.display = status.nvidia || id === 'TensorRT' ? '' : 'none';
         tensorrt.style.display = id === 'TensorRT' ? '' : 'none';
         rifeCpp.style.display = id === 'rife.cpp' ? '' : 'none';
-        // The native queue continues even when the settings window closes.
-        downloads = (status.downloadPackageIds || []).map(key => packages.find(item => item.id === key));
+        pack = packages.find(item => item.id === status.downloadPackageId);
         const states = {notInstalled: '尚未安装', updateRequired: '已安装的版本与客户端不兼容', checking: '正在核验', downloading: '正在下载', installing: '正在安装', removing: '正在移除', ready: '已安装', restartRequired: '请完全退出并重启客户端', cancelled: '操作已取消', error: '操作失败'};
         const active = packages.find(item => item.id === status.downloadingPackageId);
         const info = [(states[status.state] || status.state) + (active && status.state === 'downloading' ? ` ${active.engine}` : '')];
         if (status.nvidia && id === 'rife.cpp' && !status.tensorRtError) {
-            if (!installedPackages.some(item => item.engine === 'TensorRT'))
-                info.push('安装后即可使用 rife.cpp，TensorRT 将作为备用引擎。');
-            else if (!installedPackages.some(item => item.engine === id))
-                info.push('安装 rife.cpp 前继续使用 TensorRT。');
-            else info.push('rife.cpp 无法补帧时自动改用 TensorRT。');
+            if (pack?.engine === 'TensorRT')
+                info.push('rife.cpp 无法使用时，可以下载 TensorRT 作为备用。');
+            else if (installedPackages.some(item => item.engine === 'TensorRT'))
+                info.push(installedPackages.some(item => item.engine === id)
+                    ? 'rife.cpp 无法补帧时自动改用 TensorRT。' : '安装 rife.cpp 前继续使用 TensorRT。');
         }
         for (const [name, error] of [['rife.cpp', status.rifeCppError], ['TensorRT', status.tensorRtError]])
             if (error) info.push(`${name} 核验失败，请移除后重新安装。`);
-        if (downloads.length) info.push(downloads.map(item =>
-            `${item.engine} ${item.version}（下载 ${size(item.downloadSize)}，展开 ${size(item.unpackedSize)}）`
-        ).join('，随后下载 ') + '。');
+        if (pack) info.push(`${pack.engine} ${pack.version}（下载 ${size(pack.downloadSize)}，展开 ${size(pack.unpackedSize)}）。`);
         else if (!packages.length) info.push('当前版本尚未提供可安装的扩展包。');
         summary.textContent = info.join(' · ');
         const done = Number(status.doneBytes || 0), total = Number(status.totalBytes || 0);
@@ -754,7 +751,7 @@ function createRifeExtensionPanel({element, player, settings, save, notify}) {
             : !r.activated && status.state === 'ready' ? r.error || '运行库尚未就绪，视频按原帧率播放。' : '';
         runtime.textContent = [r.playback?.status, preparation, status.restartRequired && '更新或移除将在重启后生效。'].filter(Boolean).join(' ');
         const busy = pending || Boolean(status.busy);
-        download.disabled = busy || !downloads[0]?.downloadAvailable;
+        download.disabled = busy || !pack?.downloadAvailable;
         offline.disabled = busy || !packages.length;
         cancel.disabled = !status.busy;
         // Keep the focused button when polling the same installations.
@@ -770,11 +767,11 @@ function createRifeExtensionPanel({element, player, settings, save, notify}) {
         }
         installedPackages.forEach((item, i) => {
             const [label, remove] = list.children[i].children;
-            const warning = item.engine === 'TensorRT' ? '。移除后将无法自动切换到备用引擎 TensorRT。' : '';
+            const warning = item.engine === 'TensorRT' ? '。移除后将失去备用引擎。' : '';
             label.textContent = `${item.engine} ${item.version} · ${size(item.unpackedSize)}${item.updateAvailable ? ' · 扩展有新版本，请重新下载' : ''}${warning}`;
             remove.disabled = busy;
         });
-        download.title = !downloads.length ? '暂无需要下载的扩展' : downloads[0]?.downloadAvailable ? '仅在点击后下载' : '在线附件尚未发布，可导入本版本的离线包';
+        download.title = !pack ? '暂无需要下载的扩展' : pack?.downloadAvailable ? '仅在点击后下载' : '在线附件尚未发布，可导入本版本的离线包';
     };
     const refresh = async () => {
         const token = ++revision;
@@ -789,8 +786,8 @@ function createRifeExtensionPanel({element, player, settings, save, notify}) {
         catch (error) { notify(`补帧扩展操作失败：${error.message || error}`); }
         finally { pending = false; if (!disposed) await refresh(); }
     };
-    engine.addEventListener('change', () => { save('aiRifeEngine', engine.value); render(current); });
-    download.addEventListener('click', () => request(() => player.downloadRifeExtension(downloads[0].id)));
+    engine.addEventListener('change', () => { save('aiRifeEngine', engine.value); download.disabled = true; refresh(); });
+    download.addEventListener('click', () => request(() => player.downloadRifeExtension(pack.id)));
     offline.addEventListener('click', () => request(() => player.importRifeExtension()));
     cancel.addEventListener('click', () => player.cancelRifeExtensionOperation());
     player.rifeExtensionStatusChanged?.connect(changed);

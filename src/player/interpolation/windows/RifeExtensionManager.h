@@ -18,8 +18,8 @@ public:
     ~RifeExtensionManager() override;
     void initialize();
     void importPackage(const QString& path);
-    QStringList downloadPackageIds(bool nvidia) const;
-    void download(const QString& id,bool nvidia);
+    QString downloadPackageId(bool tensorRT) const;
+    void download(const QString& id);
     void cancel();
     void scheduleRemoval(const QString& versionKey);
     QVariantMap status() const {return m_status;}
@@ -49,7 +49,7 @@ private:
     std::function<QString()> m_gpuReportProvider;
     QList<std::shared_ptr<QLockFile>> m_leases;
     QString m_architecture="full";
-    void start(const QString& state,std::function<OperationResult()> work,const QString& id={},const QString& nextDownload={});
+    void start(const QString& state,std::function<OperationResult()> work,const QString& id={});
     void publish(const QVariantMap& status);
     OperationResult install(const QString& path);
     OperationResult leasePackage(const QJsonObject& item);

@@ -156,7 +156,9 @@ Apple TV 和 Android TV 是单独做的电视应用，用遥控器操作，有�
 | NVIDIA VFG 帧生成 | Windows（RTX 40／50 系） | 1.5–5 倍，每 0.5 倍一档 |
 | 系统原生补帧 | Mac、iPhone／iPad、Apple TV | 1080p、30 fps 以内的 SDR；Mac 还能补 HDR10 和 HLG |
 
-Windows 先下载 rife.cpp（约 12 MB），装好就能用。检测到 NVIDIA 驱动时接着下载 TensorRT 备用，已安装的会保留。用 VapourSynth 把 24 fps 补到 60 fps，按生成一帧的平均耗时计算，rife.cpp 比 TensorRT [1080p 约快 9 倍，4K 约快 30 倍（Quadro RTX 6000，Linux）](https://github.com/playeriv65/rife.cpp/blob/main/docs/numbers.md)。
+Windows 开启 RIFE 时只下载 rife.cpp（约 12 MB），由它自动选择显卡。使用 NVIDIA 显卡的电脑上，rife.cpp 无法使用时，可以下载 TensorRT 作为备用。已安装的 TensorRT 会自动接替补帧。
+
+用 VapourSynth 把 24 fps 补到 60 fps，按生成一帧的平均耗时计算，rife.cpp 比 TensorRT [1080p 约快 9 倍，4K 约快 30 倍（Quadro RTX 6000，Linux）](https://github.com/playeriv65/rife.cpp/blob/main/docs/numbers.md)。
 
 杜比视界一律保持原帧。显卡要求、目标帧率怎么算、不流畅时怎么调，见 [RIFE 补帧](https://github.com/Tigerest/Tigerest-Theater/wiki/RIFE)。
 

@@ -65,15 +65,8 @@ int main(int argc,char** argv) {
         if(cancelAt>=0)QObject::connect(&manager,&rife::RifeExtensionManager::statusChanged,[&,cancelAt](const QVariantMap& status){if(status["state"]=="downloading"&&status["doneBytes"].toLongLong()>=cancelAt)manager.cancel();});
     }
     if(args[6]=="cancel")QObject::connect(&manager,&rife::RifeExtensionManager::statusChanged,[&](const QVariantMap& s){if(s["state"]=="installing"||s["state"]=="checking")manager.cancel();});
-    bool pluginReadyBeforeFallback=false;
-    QObject::connect(&manager,&rife::RifeExtensionManager::statusChanged,[&](const QVariantMap& s){
-        if(s["state"]=="downloading"&&s["downloadingPackageId"]=="rife-test-win64"){
-            pluginReadyBeforeFallback=manager.runtimePaths().contains("rifeCpp");
-            if(args[6]=="cancelBackup")manager.cancel();
-        }
-    });
-    if(args[1]=="downloadBoth")manager.download("rife-cpp",true);
-    else if(args[1]=="download")manager.download("rife-test-win64",true);
+    if(args[1]=="downloadCpp")manager.download("rife-cpp");
+    else if(args[1]=="downloadTensorRT"||args[1]=="download")manager.download("rife-test-win64");
     else if(args[1]=="initialize")manager.initialize();
     else if(args[1]=="remove")manager.scheduleRemoval(args[6]);
     else manager.importPackage(args[1]);
@@ -82,9 +75,8 @@ int main(int argc,char** argv) {
     while(!done&&timer.elapsed()<budget){QCoreApplication::processEvents();QThread::msleep(1);}
     if(!done)return 4;
     QVariantMap result{{"ok",ok},{"error",error},{"status",manager.status()},{"paths",manager.runtimePaths()},{"busyLostWhileInstalling",busyLost},{"completions",completions},{"rejections",rejections}};
-    result["pluginReadyBeforeFallback"]=pluginReadyBeforeFallback;
-    result["withNvidia"]=manager.downloadPackageIds(true);
-    result["withoutNvidia"]=manager.downloadPackageIds(false);
+    result["rifeCppDownload"]=manager.downloadPackageId(false);
+    result["tensorRtDownload"]=manager.downloadPackageId(true);
     QDirIterator leases(args[3]+"/leases",{"*.lock"},QDir::Files,QDirIterator::Subdirectories);
     int leaseCount=0;while(leases.hasNext()){leases.next();++leaseCount;}
     result["leaseCount"]=leaseCount;

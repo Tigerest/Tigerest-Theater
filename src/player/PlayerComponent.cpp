@@ -316,6 +316,15 @@ void PlayerComponent::initializeWindowsRife(const QString& extensionRoot,const Q
     emit rifeExtensionStatusChanged(rifeExtensionStatus());
     finishWindowsRifeStartup();
   });
+  connect(&SettingsComponent::Get(),&SettingsComponent::sectionValueUpdate,this,
+          [this](const QString& section,const QVariantMap& values){
+    if(section!=SETTINGS_SECTION_VIDEO||!values.value("aiRife").toBool()||
+       m_rifeExtension->status()["busy"].toBool()||
+       SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO,"aiRifeEngine").toString()=="TensorRT")return;
+    // Enabling interpolation never authorizes a TensorRT download.
+    const auto plugin=m_rifeExtension->downloadPackageId(false);
+    if(!plugin.isEmpty())m_rifeExtension->download(plugin);
+  });
   m_rifeExtension->initialize();
 }
 void PlayerComponent::finishWindowsRifeStartup()
@@ -365,13 +374,22 @@ QVariantMap PlayerComponent::rifeExtensionStatus() const
   auto status=m_rifeExtension?m_rifeExtension->status():QVariantMap{{"state","notInstalled"},{"busy",false},{"packages",QVariantList{}}};
   status["runtime"]=windowsRifeStatus();
   status["nvidia"]=rife::nvidiaDriverInstalled();
-  if(m_rifeExtension)status["downloadPackageIds"]=m_rifeExtension->downloadPackageIds(status["nvidia"].toBool());
+  if(m_rifeExtension){
+    const bool explicitTrt=SettingsComponent::Get().value(SETTINGS_SECTION_VIDEO,"aiRifeEngine").toString()=="TensorRT";
+    const bool failed=!status.value("rifeCppError").toString().isEmpty()||
+        (m_windowsRifePlayback&&m_windowsRifePlayback->rifeCppFailed());
+    const bool offerTrt=status["nvidia"].toBool()&&(explicitTrt||failed);
+    auto package=m_rifeExtension->downloadPackageId(offerTrt);
+    if(package.isEmpty()&&offerTrt&&!explicitTrt)package=m_rifeExtension->downloadPackageId(false);
+    status["downloadPackageId"]=package;
+  }
   return status;
 }
 bool PlayerComponent::downloadRifeExtension(const QString& packageId)
 {
   if(!m_rifeExtension||m_rifeExtension->status()["busy"].toBool())return false;
-  m_rifeExtension->download(packageId,rife::nvidiaDriverInstalled());return true;
+  if(packageId.isEmpty()||packageId!=rifeExtensionStatus()["downloadPackageId"].toString())return false;
+  m_rifeExtension->download(packageId);return true;
 }
 bool PlayerComponent::importRifeExtension()
 {

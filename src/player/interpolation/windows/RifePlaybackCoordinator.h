@@ -12,6 +12,9 @@ public:
     void setEnginePreference(bool tensorRT,const QString& identity,const QString& history,bool loadFailed);
     void beginItem(bool enabled,bool systemConfig,double speed,bool recovery=false);
     bool failedAtEnd();
+    bool rifeCppFailed()const{
+        return loadFailed||(failures>0&&(!inItem||backend!=Backend::RifeCpp));
+    }
     void onFormatChanged(const SourceInfo& source);
     void onSeek();
     void onPlaybackSpeed(double speed);

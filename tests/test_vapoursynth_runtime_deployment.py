@@ -44,6 +44,15 @@ def write_tree(directory, files):
 
 
 class VapourSynthDeployment(unittest.TestCase):
+    def test_enabling_rife_can_only_fetch_the_small_plugin(self):
+        player = (ROOT / "src/player/PlayerComponent.cpp").read_text(encoding="utf-8")
+        setup = player.split("void PlayerComponent::initializeWindowsRife(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("sectionValueUpdate", setup)
+        self.assertIn('values.value("aiRife").toBool()', setup)
+        self.assertIn("downloadPackageId(false)", setup)
+        self.assertNotIn("downloadPackageId(true)", setup)
+        self.assertEqual(setup.count("m_rifeExtension->download("), 1)
+
     def test_rife_extension_status_checks_the_driver_without_loading_cuda(self):
         player = (ROOT / "src/player/PlayerComponent.cpp").read_text(encoding="utf-8")
         status = player.split("QVariantMap PlayerComponent::rifeExtensionStatus() const", 1)[1].split("\n}", 1)[0]

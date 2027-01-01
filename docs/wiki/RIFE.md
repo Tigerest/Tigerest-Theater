@@ -19,13 +19,15 @@ Mac 使用自己的内置方案，不安装 Windows ZIP。
 
 ## Windows 在线安装
 
-1. 打开「设置 → 视频」，在「RIFE 补帧引擎」下查看下载大小，点击「下载扩展」。所有显卡默认选用「rife.cpp（推荐，速度更快）」。
-2. 客户端先下载 rife.cpp（约 12 MB），装好就能用。检测到 NVIDIA 驱动时，接着下载适合这张显卡的 TensorRT 扩展备用。已经安装的 TensorRT 会保留，在 rife.cpp 装好之前照常补帧，正在播放的影片不切换。
-3. 开启「AI 补帧（RIFE）」，选好目标帧率，重新打开视频。想固定使用 TensorRT 时，选「TensorRT（NVIDIA，备用）」。客户端会记住选择，直到你手动改回。
+1. 在「设置 → 视频」开启「AI 补帧（RIFE）」，或点击「下载扩展」。所有显卡默认选用「rife.cpp（推荐，速度更快）」，只下载约 12 MB 的 rife.cpp 扩展。rife.cpp 会自动选择显卡。
+2. 选好目标帧率，重新打开视频。已经安装的 TensorRT 会保留，在 rife.cpp 装好之前照常补帧，正在播放的影片不切换。
+3. 想固定使用 TensorRT 时，选「TensorRT（NVIDIA，备用）」。尚未安装时，查看适合这张显卡的扩展大小，点击「下载扩展」。客户端会记住选择，直到你手动改回。
 
-rife.cpp 加载失败、画面校验未通过、播放中出错或只能使用处理器时，客户端会自动改用 TensorRT。播放中切换时，声音继续播放，准备好前先显示原帧。未安装 TensorRT 或显卡不支持时，这部影片按原帧率播放。设置里会保留本次切换的原因。
+在使用 NVIDIA 显卡的电脑上，rife.cpp 无法使用时，可以下载 TensorRT 作为备用。rife.cpp 加载失败、画面校验未通过、播放中出错或改用处理器时，设置里会显示原因。已安装且显卡支持 TensorRT 时，客户端自动切换，声音继续播放，准备好前先显示原帧。
 
-下一部影片会再试 rife.cpp。同一版本和显卡驱动下连续失败两次，之后直接使用 TensorRT，更新 rife.cpp 或显卡驱动后再试。移除 TensorRT 后，rife.cpp 出错时将无法切换到备用引擎。
+没有可用的备用引擎时，本片按原帧率播放。检测到 NVIDIA 驱动且尚未安装 TensorRT 时，「设置 → 视频」会列出适合这张显卡的 TensorRT 扩展及大小，点击「下载扩展」才会下载。
+
+下一部影片会再试 rife.cpp。同一版本和显卡驱动下连续失败两次，之后直接使用 TensorRT，无法使用时按原帧率播放。更新 rife.cpp 或显卡驱动后再试。移除 TensorRT 后，rife.cpp 出错时将无法切换到备用引擎。
 
 TensorRT 架构适配包约 724–1040 MiB，完整兼容包约 2 GiB。下载临时文件、展开内容和引擎缓存都占空间，建议准备 10 GB 以上可用空间。扩展已带所需模型与私有运行库，无需另装 SVP、Python 或 CUDA Toolkit。
 
@@ -33,10 +35,10 @@ TensorRT 架构适配包约 724–1040 MiB，完整兼容包约 2 GiB。下载�
 
 ## Windows 离线导入
 
-1. 下载 [rife.cpp 0.2.3](https://github.com/playeriv65/rife.cpp/releases/download/v0.2.3/rife.cpp-0.2.3-mpv-windows-x64.zip)。装有 NVIDIA 驱动的电脑还要下载 TensorRT 扩展，显卡架构适配包见 [v2.3.3 发行页](https://github.com/Tigerest/Tigerest-Theater/releases/tag/v2.3.3)；不确定时可选[完整 NVIDIA 1.0.0 包](https://github.com/Tigerest/Tigerest-Theater/releases/download/v2.2.0/Tigerest-RIFE-NVIDIA-1.0.0.zip)。
+1. 下载 [rife.cpp 0.2.3](https://github.com/playeriv65/rife.cpp/releases/download/v0.2.3/rife.cpp-0.2.3-mpv-windows-x64.zip)。如需 TensorRT 备用，显卡架构适配包见 [v2.3.3 发行页](https://github.com/Tigerest/Tigerest-Theater/releases/tag/v2.3.3)；不确定时可选[完整 NVIDIA 1.0.0 包](https://github.com/Tigerest/Tigerest-Theater/releases/download/v2.2.0/Tigerest-RIFE-NVIDIA-1.0.0.zip)。
 2. 把完整 ZIP 复制到这台电脑，不需要解压，也不需要放到程序目录。
 3. 在「视频 → RIFE 补帧引擎」点击「导入离线包」，选中 ZIP。
-4. 先导入 rife.cpp，再导入 TensorRT。更新已加载的扩展时，按提示完全退出并重启客户端。
+4. 导入 rife.cpp。如需 TensorRT，再导入对应的 ZIP。更新已加载的扩展时，按提示完全退出并重启客户端。
 5. 回到「视频」开启补帧，重新打开视频。
 
 TensorRT 扩展名形如 `Tigerest-RIFE-NVIDIA-sm89-1.0.0.zip`，完整包为 `Tigerest-RIFE-NVIDIA-1.0.0.zip`。它们与 `TigerestTheater-版本-x64.zip` 客户端便携包不同。
