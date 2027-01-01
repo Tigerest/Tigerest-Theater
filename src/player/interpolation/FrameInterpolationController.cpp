@@ -41,6 +41,7 @@ QString message(const QString& reason,Backend backend=Backend::CoreMLMetal){
     if(reason=="vfr")return QStringLiteral("变帧率视频保持原帧播放");
     if(reason=="interlaced")return QStringLiteral("隔行视频保持原帧播放");
     if(reason=="unknown-color")return QStringLiteral("色彩信息不完整，保持原帧播放");
+    if(reason=="runtime-downloading")return QStringLiteral("补帧引擎正在下载，本片按原帧率播放。安装完成后从下一部影片起使用。");
     if(reason=="runtime-missing")return QStringLiteral("补帧组件不可用，保持原帧播放");
     if(reason=="filter-error")return QStringLiteral("补帧滤镜加载或运行失败，已恢复原帧播放");
     return QStringLiteral("补帧已停止，已恢复原帧播放");
@@ -303,7 +304,7 @@ void FrameInterpolationController::beginItem(bool enabled,bool systemConfig,cons
     if(!enabled)return;
     if(systemConfig){disable("system-config",true);return;}
     fallbackNotice=failureNotice(rifeCppFailure);
-    if(!paths.available){disable("runtime-missing",true);return;}
+    if(!paths.available){disable(engineDownloading?"runtime-downloading":"runtime-missing",true);return;}
     if(conflict()){disable("external-filter",true);return;}
     current=State::Preparing;
     oldHwdec=optionText(mpv.read("hwdec"));

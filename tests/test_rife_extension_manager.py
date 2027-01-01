@@ -143,7 +143,7 @@ class NativeManagerTests(unittest.TestCase):
         self.assertIn('rifeCpp',report['after'])
         self.assertFalse(self.run_host('initialize',option='auto')['started'])
 
-    def test_auto_download_respects_removal_until_new_version(self):
+    def test_auto_download_respects_removal_across_versions_until_reenabled(self):
         self.cache_plugin()
         first=self.run_host('initialize',option='auto')
         key=first['after']['rifeCppVersionKey']
@@ -155,7 +155,53 @@ class NativeManagerTests(unittest.TestCase):
         self.assertTrue(self.run_host('remove',option=key)['ok'])
         self.fixture.catalog['previousPackages']=[self.fixture.catalog['packages'].pop()]
         self.cache_plugin('0.2.4')
+        self.assertFalse(self.run_host('initialize',option='auto')['started'])
+        self.assertTrue(self.run_host('initialize',option='autoEnable')['started'])
+
+    def test_remove_previous_version_suppresses_current_download(self):
+        old=self.run_host(self.rife_cpp())
+        self.fixture.catalog['previousPackages']=[self.fixture.catalog['packages'].pop()]
+        self.cache_plugin()
+        self.assertTrue(self.run_host('remove',option=old['paths']['versionKey'])['ok'])
+        self.assertFalse(self.run_host('initialize',option='auto')['started'])
+        self.assertTrue(self.run_host('downloadCpp')['ok'])
+
+    def test_reenable_clears_removal_even_if_download_fails(self):
+        self.cache_plugin()
+        key=self.run_host('downloadCpp')['paths']['rifeCppVersionKey']
+        self.assertTrue(self.run_host('remove',option=key)['ok'])
+        failed=self.run_host('initialize',option='autoEnable',free=0)
+        self.assertEqual(failed['autoState'],'error')
+        self.assertFalse(failed['repeated'])
         self.assertTrue(self.run_host('initialize',option='auto')['started'])
+
+    def test_reinstall_only_damaged_downloadable_plugin(self):
+        trt=self.run_host()['paths']['runtime']
+        self.cache_plugin()
+        plugin=self.run_host('downloadCpp')['paths']
+        option='repair:'+plugin['rifeCppVersionKey']
+        self.assertFalse(self.run_host('initialize',option=option)['accepted'])
+        Path(plugin['rifeCpp']).write_bytes(b'broken')
+        item=self.fixture.catalog['packages'][-1]
+        url=item.pop('url')
+        self.assertFalse(self.run_host('initialize',option=option)['accepted'])
+        item['url']=url
+        bad=self.run_host('initialize',option='repair:'+self.run_host('initialize')['paths']['tensorRtVersionKey'])
+        self.assertFalse(bad['accepted'])
+        repaired=self.run_host('initialize',option=option)
+        self.assertTrue(repaired['accepted'])
+        packages=repaired['status']['installedPackages']
+        self.assertEqual([p['engine'] for p in packages if p.get('canReinstall')],['rife.cpp'])
+        self.assertEqual(repaired['after']['runtime'],trt)
+        self.assertEqual(Path(repaired['after']['rifeCpp']).read_bytes(),b'new plugin')
+        self.assertFalse(repaired['repairStatus']['rifeCppError'])
+        self.assertFalse(any(p.get('canReinstall') for p in repaired['repairStatus']['installedPackages']))
+
+    def test_operation_errors_are_logged(self):
+        for option,free in [('cancel','default'),('',0)]:
+            failed=self.run_host(option=option,free=free)
+            self.assertFalse(failed['ok'])
+            self.assertIn(failed['error'].encode(),self.log)
 
     def test_auto_download_retries_failure_on_restart(self):
         self.cache_plugin()

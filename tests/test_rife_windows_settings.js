@@ -29,6 +29,7 @@ function panel(initial={},preferences={}){
     const settings={aiRifeModel:'rife-4.25',aiRifeTarget:60,...preferences};
     const signal=new Signal();
     const player={rifeExtensionStatus:async()=>status,rifeExtensionStatusChanged:signal,
+        reinstallRifeExtension:async key=>{calls.push(['reinstall',key]);return true;},
         retryRifeCpp:async()=>{calls.push(['retry']);status.rifeCppStopped=false;return true;},
         downloadRifeExtension:async(...args)=>{calls.push(['download',...args]);return true;},
         importRifeExtension:async(...args)=>{calls.push(['import',...args]);return true;},
@@ -39,7 +40,7 @@ function panel(initial={},preferences={}){
     const result=context.createRifeExtensionPanel({element:(...args)=>new Element(...args),player,settings,
         save:(key,value)=>{settings[key]=value;calls.push(['setting',key,value]);},notify:message=>calls.push(['notice',message])});
     const get=label=>result.node.all().find(node=>node.textContent===label);
-    return {result,calls,settings,signal,timers,get,update(value){status={...status,...value};signal.emit(status);},context};
+    return {result,calls,settings,signal,timers,get,player,update(value){status={...status,...value};signal.emit(status);},context};
 }
 test('opening settings shows package sizes and never starts a download',async()=>{
     const p=panel();await settle();
@@ -69,11 +70,40 @@ test('restart requirement and engine preparation are shown separately',async()=>
     assert.match(visible(p),/改用 TensorRT/);assert.doesNotMatch(visible(p),/播放已暂停/);
     p.result.dispose();
 });
-test('failed install remains retryable and errors are rendered as text',async()=>{
-    const p=panel();await settle();p.update({state:'error',error:'<bad hash>',busy:false});
-    assert.match(p.result.node.all().map(n=>n.textContent).join(' '),/<bad hash>/);
-    assert.equal(p.get('导入离线包').disabled,false);
+test('only Chinese instructions reach the panel, including cancellation and unknown failures',async()=>{
+    const p=panel();await settle();
+    for(const [error,message] of [
+        ['Cannot create private download directory',/无法创建下载目录/],
+        ['Insufficient disk space for extension staging',/磁盘空间不足/],
+        ['Extension download failed: Network unavailable',/下载失败/],
+        ['<bad hash>',/核验失败/],
+        ['Something new',/扩展操作失败/],
+        ['Extension operation cancelled',/操作已取消/]
+    ]){
+        p.update({state:'error',error});assert.match(visible(p),message);assert.ok(!visible(p).includes(error));
+    }
+    p.update({state:'cancelled'});assert.equal(visible(p).match(/已取消/g).length,1);
+    p.update({state:'ready',error:'',runtime:{activated:false,error:'Could not load DLL',playback:{status:'Load failed'}}});
+    assert.doesNotMatch(visible(p),/Could not|Load failed/);
     await p.get('导入离线包').emit('click');assert.deepEqual(p.calls,[['import']]);p.result.dispose();
+});
+test('runtime diagnostics containing a Chinese path stay in the log',async()=>{
+    const p=panel();await settle();const logs=[];
+    p.context.console={warn:(message,error)=>logs.push(error)};
+    const error='Cannot load D:/影院/runtime.dll';
+    for(let i=0;i<2;i++)p.update({state:'ready',runtime:{error,playback:{status:error}}});
+    assert.deepEqual(logs,[error]);
+    assert.doesNotMatch(visible(p),/Cannot|runtime.dll/);
+    p.result.dispose();
+});
+test('bridge failures are logged without raw messages in notifications or status',async()=>{
+    const p=panel();await settle();const logs=[];
+    p.context.console={warn:(message,error)=>logs.push(error.message)};
+    p.player.importRifeExtension=async()=>{throw Error('Import failed')};
+    p.player.rifeExtensionStatus=async()=>{throw Error('Status failed')};
+    await p.get('导入离线包').emit('click');
+    assert.deepEqual(logs,['Import failed','Status failed']);assert.doesNotMatch(visible(p)+JSON.stringify(p.calls),/failed/);
+    assert.match(visible(p),/读取补帧状态失败/);p.result.dispose();
 });
 test('presets save actual model and integer target preferences',async()=>{
     const p=panel();await settle();const select=p.result.node.all().filter(n=>n.tag==='select')[1];
@@ -191,6 +221,18 @@ test('damaged packages show Chinese instructions without native verification err
         p.result.dispose();
     }
 });
+test('a damaged plugin cannot be retried and only a repairable version offers reinstallation',async()=>{
+    const p=panel({...both,state:'error',rifeCppError:'Bad hash',rifeCppStopped:true,downloadPackageId:'',
+        installedPackages:[cpp,trt]});await settle();
+    assert.equal(p.get('重试').hidden,true);assert.doesNotMatch(visible(p),/连续两次/);
+    assert.equal(p.get('移除并重新下载'),undefined);
+    p.update({installedPackages:[{...cpp,canReinstall:true},trt],busy:true});
+    assert.equal(p.get('移除并重新下载').disabled,true);
+    p.update({busy:false});await p.get('移除并重新下载').emit('click');
+    assert.deepEqual(p.calls,[['reinstall',cpp.versionKey]]);
+    p.update({installedPackages:[cpp,trt]});assert.equal(p.get('移除并重新下载'),undefined);
+    await p.get('移除扩展').emit('click');assert.deepEqual(p.calls.at(-1),['remove',cpp.versionKey]);p.result.dispose();
+});
 test('after switching engines the previous package shows its size and can be removed by key',async()=>{
     const p=panel({...both,downloadPackageId:'',state:'ready',installedVersion:cpp.versionKey,installedPackages:[cpp,trt]});await settle();
     assert.match(visible(p),/TensorRT 1\.0\.0 · 2\.60 GB/);
@@ -255,4 +297,12 @@ test('startup download explains the background transfer and keeps the current fi
     const p=panel({...both,state:'downloading',busy:true,downloadingPackageId:rifeCpp.id,installedPackages:[trt]},{aiRife:true});await settle();
     assert.match(visible(p),/后台下载/);assert.match(visible(p),/继续使用 TensorRT/);assert.match(visible(p),/下次播放/);
     assert.doesNotMatch(p.get('下载扩展').title,/仅在点击/);p.result.dispose();
+});
+test('the video callout explains the background download when no runtime is available',()=>{
+    const code=source.slice(source.indexOf('const updateRifeStatus ='),source.indexOf('const show = section =>',source.indexOf('const updateRifeStatus =')));
+    const status='补帧引擎正在下载，本片按原帧率播放。安装完成后从下一部影片起使用。';
+    const rifeCallout={};
+    vm.runInNewContext(code+'\nupdateRifeStatus();',{rifeCallout,mpvDiagnostics:{rife:{runtimeAvailable:false,reason:'runtime-downloading',status}},
+        jmpInfo:{settings:{video:{aiRife:true}}},window:{api:{player:{rifeExtensionStatus(){}}}}});
+    assert.equal(rifeCallout.textContent,status);
 });

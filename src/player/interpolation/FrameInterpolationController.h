@@ -54,6 +54,7 @@ public:
     uint64_t generation()const{return serial;}
     QString status()const;
     std::function<RuntimePaths()> fallbackEngine;
+    void setEngineDownloading(bool downloading){engineDownloading=downloading;}
     void setTensorRTDownloadAvailable(bool available){tensorRTDownloadAvailable=available;}
     QVariantMap diagnostics()const;
     bool ownsDecoding()const{return hwdecOwned;}
@@ -73,7 +74,7 @@ private:
     void requestClock(ClockStep step,const QString& value={});
     void failClock();
     void restoreVideoSync(bool asynchronous=false);
-    bool tensorRTDownloadAvailable=false;
+    bool engineDownloading=false,tensorRTDownloadAvailable=false;
     void detachFilter();
     void detach();
     void disable(const QString& reason,bool bypass=false);

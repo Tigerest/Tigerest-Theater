@@ -46,7 +46,7 @@ void RifePlaybackCoordinator::beginItem(bool enabled,bool systemConfig,double sp
     QString failure;
     if(enabled&&!systemConfig&&!explicitTensorRT){
         if(recovery)failure=QStringLiteral("filter-error");
-        else if(rifeCppStopped())failure=QStringLiteral("repeated-failure");
+        else if(rifeCppStopped())failure=loadFailed?QStringLiteral("filter-error"):QStringLiteral("repeated-failure");
         else if(loadFailed){failure=QStringLiteral("filter-error");remember(failures+1);}
     }
     controller.stop();

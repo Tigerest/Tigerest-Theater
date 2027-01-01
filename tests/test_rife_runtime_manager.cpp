@@ -363,6 +363,8 @@ int main(int argc,char**argv){
     fail({{"processor",true}});assert(playback.rifeCppFailed()&&!controller.ownsFilter()&&controller.status().contains("原帧"));
     assert(controller.status()=="rife.cpp 只能使用处理器补帧，按原帧率播放");
     start("load",false,true);
+    start("load",false,true);start("load",false,true);
+    assert(playback.rifeCppStopped()&&!controller.status().contains("重试"));
     assert(controller.status()=="rife.cpp 加载或运行失败，按原帧率播放");
     start("picture");fail({{"new_frames",false}});
     assert(controller.status()=="rife.cpp 画面校验或补帧失败，按原帧率播放");

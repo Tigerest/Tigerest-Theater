@@ -322,7 +322,7 @@ void PlayerComponent::initializeWindowsRife(const QString& extensionRoot,const Q
   connect(&SettingsComponent::Get(),&SettingsComponent::sectionValueUpdate,this,
           [this](const QString& section,const QVariantMap& values){
     if(section==SETTINGS_SECTION_VIDEO&&values.value("aiRifeEngine").toString()=="rife.cpp")retryRifeCpp();
-    if(section==SETTINGS_SECTION_VIDEO&&values.value("aiRife").toBool())downloadMissingRifeCpp();
+    if(section==SETTINGS_SECTION_VIDEO&&values.value("aiRife").toBool())downloadMissingRifeCpp(true);
   });
   m_rifeExtension->initialize();
 }
@@ -346,7 +346,7 @@ void PlayerComponent::finishWindowsRifeStartup()
   emit windowsRifeStartupFinished();
   downloadMissingRifeCpp();
 }
-void PlayerComponent::downloadMissingRifeCpp()
+void PlayerComponent::downloadMissingRifeCpp(bool enabledByUser)
 {
   auto& settings=SettingsComponent::Get();
   if(m_windowsRifeStartupPending||!settings.value(SETTINGS_SECTION_VIDEO,"aiRife").toBool()||
@@ -356,7 +356,7 @@ void PlayerComponent::downloadMissingRifeCpp()
     m_rifeMigration->start(m_windowsRifeRuntime->diagnostics());
     emit rifeExtensionStatusChanged(rifeExtensionStatus());
   }
-  m_rifeExtension->downloadMissingRifeCpp();
+  m_rifeExtension->downloadMissingRifeCpp(enabledByUser);
 }
 void PlayerComponent::acknowledgeRifeCppMigration()
 {
@@ -450,6 +450,10 @@ bool PlayerComponent::importRifeExtension()
   showFileDialog(dialog);return true;
 }
 void PlayerComponent::cancelRifeExtensionOperation(){if(m_rifeExtension)m_rifeExtension->cancel();}
+bool PlayerComponent::reinstallRifeExtension(const QString& versionKey)
+{
+  return m_rifeExtension&&m_rifeExtension->reinstall(versionKey);
+}
 bool PlayerComponent::removeRifeExtension(const QString& versionKey)
 {
   if(!m_rifeExtension||m_rifeExtension->status()["busy"].toBool())return false;
@@ -3305,6 +3309,7 @@ void PlayerComponent::beginInterpolationItem()
   const bool failedTensorRT=m_windowsRifeReloaded&&!m_windowsCurrentLoad.failedRifeCpp;
   if(m_windowsRifePlayback){
     updateRifeEnginePreference(failedTensorRT);
+    m_rife->setEngineDownloading(m_rifeExtension&&m_rifeExtension->status().value("state")=="downloading");
     m_windowsRifePlayback->beginItem(enabled&&!generation&&fits,false,
         m_mpv->getProperty("speed").toDouble(),m_windowsCurrentLoad.failedRifeCpp);
   }

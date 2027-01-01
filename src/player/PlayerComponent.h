@@ -77,6 +77,7 @@ public:
   Q_INVOKABLE bool downloadRifeExtension(const QString& packageId);
   Q_INVOKABLE bool importRifeExtension();
   Q_INVOKABLE void cancelRifeExtensionOperation();
+  Q_INVOKABLE bool reinstallRifeExtension(const QString& versionKey);
   Q_INVOKABLE bool removeRifeExtension(const QString& versionKey);
 #endif
 
@@ -556,7 +557,7 @@ private:
   // Ends the startup gate, activating the installed copy before mpv exists.
   void finishWindowsRifeStartup();
   void configureInstalledRife();
-  void downloadMissingRifeCpp();
+  void downloadMissingRifeCpp(bool enabledByUser=false);
   void updateRifeEnginePreference(bool failedTensorRT);
   void clearRifeFailures();
   struct WindowsRecoveryLoad {

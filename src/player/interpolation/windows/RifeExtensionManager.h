@@ -19,11 +19,12 @@ public:
     void initialize();
     void importPackage(const QString& path);
     QString downloadPackageId(bool tensorRT) const;
-    bool downloadMissingRifeCpp();
+    bool downloadMissingRifeCpp(bool enabledByUser=false);
+    bool reinstall(const QString& key);
     void download(const QString& id);
     void cancel();
     void scheduleRemoval(const QString& versionKey);
-    QVariantMap status() const {return m_status;}
+    QVariantMap status() const;
     QVariantMap runtimePaths() const {return m_paths;}
     static QVariantMap packageSelection(const QJsonObject& catalog,const QString& appVersion,
                                        int deviceCount,int major,int minor);
@@ -55,7 +56,8 @@ private:
     QString m_architecture="full";
     void start(const QString& state,std::function<OperationResult()> work,const QString& id={});
     void publish(const QVariantMap& status);
-    OperationResult install(const QString& path);
+    void startDownload(const QString& id,const QString& repairKey={});
+    OperationResult install(const QString& path,const QString& repairKey={});
     OperationResult leasePackage(const QJsonObject& item);
     OperationResult loadVersion(const QJsonObject& entry,const QString& gpuArchitecture);
     OperationResult loadActive(const QString& gpuArchitecture);

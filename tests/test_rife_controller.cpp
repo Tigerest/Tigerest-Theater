@@ -11,12 +11,12 @@
 using namespace rife;
 struct Fake {
     QVariantMap props{{"hwdec","auto-safe"},{"vf",QVariantList{QVariantMap{{"name","crop"},{"label","user"}}}}};
-    QString rejectedSync;
+    QString rejectedSync,lastNotice;
     bool rejectClockOwnership=false;
     QList<QPair<QString,QVariant>> writes;
     QStringList removed; int adds=0,notices=0,forbiddenSyncCalls=0; bool failAdd=false,forbidSync=false;
     bool execute(const QStringList& args) {
-        if(args[0]=="show-text"){++notices;return true;}
+        if(args[0]=="show-text"){lastNotice=args[1];++notices;return true;}
         auto filters=props["vf"].toList();
         if(args[1]=="add") {if(failAdd)return false;++adds;filters.append(QVariantMap{{"name","vapoursynth"},{"label","tigerest-rife"}});}
         if(args[1]=="remove") {removed<<args[2];for(qsizetype i=filters.size()-1;i>=0;--i)if(filters[i].toMap()["label"]=="tigerest-rife")filters.removeAt(i);}
@@ -224,6 +224,23 @@ int main(int argc,char**argv) {
         vulkanPaths.factor=2.25;vulkanController.stop();assert(!vulkanController.setRuntimePaths(vulkanPaths));
     }
     auto windowsPaths=paths;windowsPaths.backend=Backend::TensorRT;windowsPaths.engine="prepared.engine";
+    {
+        auto missing=windowsPaths;missing.available=false;
+        Fake player;FrameInterpolationController controller(player.access(),missing);
+        controller.setEngineDownloading(true);
+        controller.beginItem(true,false);controller.onFormatChanged(source);
+        assert(controller.state()==State::Bypassed&&!player.adds&&player.notices==1);
+        assert(player.lastNotice==controller.status()&&player.lastNotice.contains("正在下载"));
+        assert(player.lastNotice.contains("下一部影片")&&!player.lastNotice.contains("不可用"));
+        controller.setEngineDownloading(false);
+        controller.beginItem(true,false);
+        assert(player.lastNotice.contains("补帧组件不可用"));
+        // An installed TensorRT keeps playing while rife.cpp downloads.
+        assert(controller.setRuntimePaths(windowsPaths));
+        controller.setEngineDownloading(true);
+        controller.beginItem(true,false);controller.onFormatChanged(source);
+        assert(controller.ownsFilter()&&player.notices==2&&!controller.status().contains("下载"));
+    }
     for(auto engine:{Backend::TensorRT,Backend::RifeCpp}){
         auto runtime=windowsPaths;runtime.backend=engine;
         Fake large;FrameInterpolationController controller(large.access(),runtime);

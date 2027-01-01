@@ -66,15 +66,19 @@ class VapourSynthDeployment(unittest.TestCase):
         setup = player.split("void PlayerComponent::initializeWindowsRife(", 1)[1].split("\n}", 1)[0]
         self.assertIn("sectionValueUpdate", setup)
         self.assertIn('values.value("aiRife").toBool()', setup)
-        self.assertIn("downloadMissingRifeCpp();", setup)
+        self.assertIn("downloadMissingRifeCpp(true);", setup)
         startup = player.split("void PlayerComponent::finishWindowsRifeStartup(", 1)[1].split("\n}", 1)[0]
         self.assertLess(startup.index("emit windowsRifeStartupFinished();"), startup.index("downloadMissingRifeCpp();"))
         download = player.split("void PlayerComponent::downloadMissingRifeCpp(", 1)[1].split("\n}", 1)[0]
-        request = download.index("m_rifeExtension->downloadMissingRifeCpp();")
+        request = download.index("m_rifeExtension->downloadMissingRifeCpp(enabledByUser);")
         guard = download[:request].split("return;", 1)[0]
         self.assertIn('!settings.value(SETTINGS_SECTION_VIDEO,"aiRife").toBool()', guard)
         self.assertIn('settings.value(SETTINGS_SECTION_VIDEO,"aiRifeEngine").toString()=="TensorRT"', guard)
         self.assertNotIn("m_rifeExtension->download(", setup + startup + download)
+
+    def test_reinstall_uses_the_checked_installed_key(self):
+        player = (ROOT / "src/player/PlayerComponent.cpp").read_text(encoding="utf-8")
+        self.assertIn("m_rifeExtension->reinstall(versionKey)", player)
 
     def test_rife_extension_status_checks_the_driver_without_loading_cuda(self):
         player = (ROOT / "src/player/PlayerComponent.cpp").read_text(encoding="utf-8")

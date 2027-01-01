@@ -88,7 +88,7 @@ int main(int argc,char** argv) {
         const auto cancel=QObject::connect(&manager,&rife::RifeExtensionManager::statusChanged,[&](const QVariantMap& status){
             if(args[6]=="autoCancel"&&status["state"]=="downloading")manager.cancel();
         });
-        const bool started=manager.downloadMissingRifeCpp();
+        const bool started=manager.downloadMissingRifeCpp(args[6]=="autoEnable");
         QObject::disconnect(cancel);
         result["started"]=started;
         if(started){
@@ -103,6 +103,16 @@ int main(int argc,char** argv) {
                 if(!waitForCompletion())return 4;
                 result["manualRetry"]=ok;
             }
+        }
+    }
+    if(args[6].startsWith("repair:")){
+        done=false;
+        const bool accepted=manager.reinstall(args[6].mid(7));
+        result["accepted"]=accepted;
+        if(accepted){
+            if(!waitForCompletion())return 4;
+            result["after"]=manager.runtimePaths();
+            result["repairStatus"]=manager.status();
         }
     }
     result["events"]=events;
