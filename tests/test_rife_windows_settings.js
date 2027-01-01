@@ -29,6 +29,7 @@ function panel(initial={},preferences={}){
     const settings={aiRifeModel:'rife-4.25',aiRifeTarget:60,...preferences};
     const signal=new Signal();
     const player={rifeExtensionStatus:async()=>status,rifeExtensionStatusChanged:signal,
+        retryRifeCpp:async()=>{calls.push(['retry']);status.rifeCppStopped=false;return true;},
         downloadRifeExtension:async(...args)=>{calls.push(['download',...args]);return true;},
         importRifeExtension:async(...args)=>{calls.push(['import',...args]);return true;},
         cancelRifeExtensionOperation:(...args)=>calls.push(['cancel',...args]),
@@ -160,7 +161,8 @@ test('the explicit choice survives reopening and is independent of installation 
     assert.equal(engine(p).value,'rife.cpp');assert.equal(p.get('下载扩展').disabled,true);
     engine(p).value='TensorRT';await engine(p).emit('change');
     assert.deepEqual(p.calls,[['setting','aiRifeEngine','TensorRT']]);p.result.dispose();
-    const q=panel(ready,p.settings);await settle();
+    const q=panel({...ready,rifeCppStopped:true},p.settings);await settle();
+    assert.equal(q.get('重试').hidden,true);
     assert.equal(engine(q).value,'TensorRT');assert.match(visible(q),/快速方案/);
     engine(q).value='rife.cpp';await engine(q).emit('change');
     assert.deepEqual(q.calls,[['setting','aiRifeEngine','rife.cpp']]);q.result.dispose();
@@ -169,6 +171,25 @@ test('playback reason stays visible through package operations and loss of the r
     const p=panel({...both,runtime:{activated:false,playback:{status:'补帧引擎出错，已恢复原帧。'}}});await settle();
     p.update({state:'restartRequired',restartRequired:true});assert.match(visible(p),/补帧引擎出错/);
     p.update({rifeCppError:'invalid'});assert.match(visible(p),/rife\.cpp.*移除.*重新安装/);p.result.dispose();
+});
+test('a stopped engine explains the two failures and can be retried without changing preferences',async()=>{
+    const p=panel({...both,state:'ready',installedPackages:[cpp,trt],downloadPackageId:'',rifeCppStopped:true});await settle();
+    assert.match(visible(p),/rife\.cpp 连续两次.*已停用/);
+    assert.equal(p.get('重试').hidden,false);
+    p.update({busy:true});assert.equal(p.get('重试').disabled,true);
+    p.update({busy:false});await p.get('重试').emit('click');
+    assert.deepEqual(p.calls,[['retry']]);assert.equal(p.get('重试').hidden,true);
+    assert.doesNotMatch(visible(p),/已停用/);p.result.dispose();
+});
+test('damaged packages show Chinese instructions without native verification errors',async()=>{
+    for(const key of ['rifeCppError','tensorRtError']){
+        const error='Unexpected file size: C:/plugin.dll';
+        const p=panel({...both,state:'error',[key]:error,error,runtime:{activated:false,error}});await settle();
+        assert.match(visible(p),/核验失败，请移除后重新安装/);assert.doesNotMatch(visible(p),/Unexpected|plugin.dll/);
+        p.update({error:'下载失败'});assert.match(visible(p),/下载失败/);
+        p.update({state:'ready',error:''});assert.doesNotMatch(visible(p),/Unexpected|plugin.dll/);
+        p.result.dispose();
+    }
 });
 test('after switching engines the previous package shows its size and can be removed by key',async()=>{
     const p=panel({...both,downloadPackageId:'',state:'ready',installedVersion:cpp.versionKey,installedPackages:[cpp,trt]});await settle();
@@ -185,8 +206,8 @@ test('after switching engines the previous package shows its size and can be rem
 test('an older installed version offers both update and removal',async()=>{
     const p=panel({downloadPackageId:rifeCpp.id,packages:[nvidia,{...rifeCpp,version:'0.2.3'}],nvidia:true,state:'ready',installedVersion:cpp.versionKey,
         installedPackages:[{...cpp,updateAvailable:true}]});await settle();
-    assert.match(visible(p),/扩展有新版本，请重新下载/);assert.match(visible(p),/rife\.cpp 0\.2\.1/);
-    assert.match(visible(p),/rife\.cpp 0\.2\.3/);
+    assert.match(visible(p),/扩展有新版本，请重新下载/);assert.match(visible(p),/已安装：rife\.cpp 0\.2\.1/);
+    assert.match(visible(p),/可下载：rife\.cpp 0\.2\.3/);
     p.update({state:'updateRequired'});
     assert.match(visible(p),/已安装的版本与客户端不兼容/);
     assert.doesNotMatch(visible(p),/已选用/);
