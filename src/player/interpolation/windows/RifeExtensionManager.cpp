@@ -142,6 +142,7 @@ QVariantMap RifeExtensionManager::packageSelectionForArchitecture(const QJsonObj
     }
     std::stable_sort(packages.begin(),packages.end(),[&](const QVariant& a,const QVariant& b){
         const auto left=a.toMap(),right=b.toMap();
+        if(left["engine"]!=right["engine"])return left["engine"]=="rife.cpp";
         if(left["downloadAvailable"]!=right["downloadAvailable"])return left["downloadAvailable"].toBool();
         return left["gpuArchitecture"]==architecture&&right["gpuArchitecture"]!=architecture;
     });
@@ -151,24 +152,39 @@ QVariantMap RifeExtensionManager::packageSelectionForArchitecture(const QJsonObj
 RifeExtensionManager::~RifeExtensionManager(){cancel();if(m_worker)m_worker->wait();}
 void RifeExtensionManager::publish(const QVariantMap& status){for(auto it=status.cbegin();it!=status.cend();++it)m_status[it.key()]=it.value();emit statusChanged(m_status);}
 void RifeExtensionManager::cancel(){m_cancelled.store(true,std::memory_order_relaxed);}
-void RifeExtensionManager::start(const QString& state,std::function<OperationResult()> work,bool startup) {
+void RifeExtensionManager::start(const QString& state,std::function<OperationResult()> work,const QString& id,const QString& nextDownload) {
     Q_ASSERT(QThread::currentThread()==thread());
     if(m_worker){emit operationRejected("An extension operation is already running");return;}
     m_cancelled=false;
     auto result=std::make_shared<OperationResult>();
     auto* worker=QThread::create([result,work=std::move(work)]{*result=work();});
     m_worker=worker;worker->setParent(this);
-    connect(worker,&QThread::finished,this,[this,worker,result,startup]{
+    connect(worker,&QThread::finished,this,[this,worker,result,state,nextDownload]{
         m_worker=nullptr;worker->deleteLater();
-        if(startup){m_paths=result->paths;m_lease=result->lease;}
+        if(result->status.contains("gpuArchitecture"))m_architecture=result->status["gpuArchitecture"].toString();
+        if(result->ok){
+            m_leases.append(result->leases);
+            m_paths.insert(result->paths);
+        }
+        if(m_status["restartRequired"].toBool()&&state=="downloading"&&result->ok)
+            result->status["restartRequired"]=true;
+        if(result->ok&&!nextDownload.isEmpty()&&!m_cancelled){
+            // Publish the usable plugin with the next transfer, without an idle interval.
+            m_status.insert(result->status);
+            if(downloadPackageIds(true).value(0)==nextDownload){
+                download(nextDownload,true);
+                return;
+            }
+        }
         auto finalStatus=result->status;
         if(!result->ok){finalStatus["state"]=m_cancelled?"cancelled":"error";finalStatus["error"]=result->error;}
         finalStatus["busy"]=false;
+        finalStatus["downloadingPackageId"]="";
         publish(finalStatus); // A direct slot may start the next operation here.
         // No state writes after the final publish: reentrant work owns it now.
         emit operationFinished(result->ok,result->error);
     });
-    publish({{"state",state},{"busy",true},{"error",""},{"doneBytes",0}});
+    publish({{"state",state},{"busy",true},{"error",""},{"doneBytes",0},{"totalBytes",0},{"downloadingPackageId",id}});
     worker->start();
 }
 RifeExtensionArchive::Options RifeExtensionManager::archiveOptions() {
@@ -179,7 +195,7 @@ RifeExtensionArchive::Options RifeExtensionManager::archiveOptions() {
 }
 void RifeExtensionManager::initialize(){
     if(m_worker){emit operationRejected("An extension operation is already running");return;}
-    if(m_lease){emit operationRejected("Runtime is already in use; restart before changing it");return;}
+    if(!m_leases.isEmpty()){emit operationRejected("Runtime is already in use; restart before changing it");return;}
     start("checking",[this]{
         // The runtime strips CUDA overrides, so an override in this process
         // makes its device identity uncertain even if a query reports one GPU.
@@ -189,19 +205,39 @@ void RifeExtensionManager::initialize(){
         const auto selection=packageSelectionForArchitecture(m_catalog,m_appVersion,architecture);
         for(auto it=selection.cbegin();it!=selection.cend();++it)result.status[it.key()]=it.value();
         return result;
-    },true);
+    });
 }
 void RifeExtensionManager::importPackage(const QString& path){start("installing",[this,path]{return install(path);});}
-void RifeExtensionManager::download(const QString& id){start("downloading",[this,id]{
-    OperationResult result;QString error;
-    const auto item=RifeExtensionArchive::catalogPackage(m_catalog,id,m_appVersion,&error);
-    if(!error.isEmpty()){result.error=error;return result;}
-    if(!ensureRoot(m_root)){result.error="Cannot create private extension root";return result;}
-    const auto path=RifeExtensionDownload::fetch(item,m_root+"/downloads",archiveOptions(),m_testCertificate,&error,m_testSources);
-    if(path.isEmpty()){result.error=error;return result;}
-    QMetaObject::invokeMethod(this,[this]{publish({{"state","installing"},{"doneBytes",0}});},Qt::QueuedConnection);
-    return install(path);
-});}
+QStringList RifeExtensionManager::downloadPackageIds(bool nvidia) const {
+    QStringList ids,installed;
+    for(const auto& value:m_status["installedPackages"].toList()){
+        const auto package=value.toMap();
+        if(!package["updateAvailable"].toBool())installed.append(package["engine"].toString());
+    }
+    for(const auto& value:m_status["packages"].toList()){
+        const auto package=value.toMap();
+        const auto engine=package["engine"].toString();
+        if(!package["downloadAvailable"].toBool()||installed.contains(engine)||(engine=="TensorRT"&&!nvidia))continue;
+        ids.append(package["id"].toString());
+        installed.append(engine); // At most one architecture per engine.
+    }
+    return ids;
+}
+void RifeExtensionManager::download(const QString& id,bool nvidia){
+    const auto ids=downloadPackageIds(nvidia);
+    if(ids.isEmpty()||ids.first()!=id){emit operationRejected("Download list changed");return;}
+    const auto next=ids.value(1);
+    start("downloading",[this,id]{
+        OperationResult result;QString error;
+        const auto item=RifeExtensionArchive::catalogPackage(m_catalog,id,m_appVersion,&error);
+        if(!error.isEmpty()){result.error=error;return result;}
+        if(!ensureRoot(m_root)){result.error="Cannot create private extension root";return result;}
+        const auto path=RifeExtensionDownload::fetch(item,m_root+"/downloads",archiveOptions(),m_testCertificate,&error,m_testSources);
+        if(path.isEmpty()){result.error=error;return result;}
+        QMetaObject::invokeMethod(this,[this]{publish({{"state","installing"},{"doneBytes",0}});},Qt::QueuedConnection);
+        return install(path);
+    },id,next);
+}
 void RifeExtensionManager::scheduleRemoval(const QString& key){
     start("removing",[this,key,state=m_status["state"],error=m_status["error"]]{
         auto result=removeVersion(key);
@@ -264,8 +300,19 @@ RifeExtensionManager::OperationResult RifeExtensionManager::install(const QStrin
     if(m_cancelled)return fail("Extension operation cancelled");
     const QJsonObject record{{"schemaVersion",1},{"id",item["id"]},{"sha256",item["sha256"]},{"versionKey",key}};
     if(!saveRecord(m_root+"/active.json",record))return fail("Cannot atomically activate extension");
-    result.ok=true;result.status={{"state","restartRequired"},{"restartRequired",true},{"removalPending",false},
-        {"installedPackages",installedPackages(m_root,m_catalog,pending)},{"installedVersion",key},{"error",""}};return result;
+    const bool cpp=RifeExtensionArchive::isRifeCpp(item);
+    const auto current=m_paths.value(cpp?"rifeCppVersionKey":"tensorRtVersionKey").toString();
+    const auto architecture=item["gpuArchitecture"].toString("full");
+    const bool restart=(!current.isEmpty()&&current!=key)||(architecture!="full"&&architecture!=m_architecture);
+    // The archive was verified during extraction. Lease before releasing install.lock.
+    if(current.isEmpty()&&!restart){
+        result=leasePackage(item);
+        if(!result.ok)return result;
+    }
+    result.ok=true;result.status.insert(QVariantMap{{"state",restart?"restartRequired":"ready"},{"restartRequired",restart},
+        {"removalPending",false},{"installedPackages",installedPackages(m_root,m_catalog,pending)},{"error",""}});
+    result.status["installedVersion"]=cpp?key:m_paths.value("rifeCppVersionKey",key);
+    return result;
 }
 
 RifeExtensionManager::OperationResult RifeExtensionManager::loadActive(const QString& gpuArchitecture) {
@@ -291,14 +338,50 @@ RifeExtensionManager::OperationResult RifeExtensionManager::loadActive(const QSt
     const auto entry=listedVersion(m_catalog,key);
     if(active["schemaVersion"]!=1||!keyValid(key)||entry.isEmpty()||active["id"]!=entry["id"]||active["sha256"]!=entry["sha256"])
         return fail("Active extension record differs from trusted catalog");
-    // A catalog-authenticated identity remains safe to remove even if its
-    // payload is damaged. Never return runtime paths before full verification.
+    // Older installations recorded only the last package. Verify each engine
+    // independently so a broken plugin never prevents loading the fallback.
     result.status["installedVersion"]=key;
+    QStringList keys{key};
+    for(const auto& value:result.status["installedPackages"].toList()){
+        const auto candidate=value.toMap()["versionKey"].toString();
+        if(candidate!=key)keys.append(candidate);
+    }
+    QString failure;
+    for(const auto& candidate:keys){
+        const auto item=listedVersion(m_catalog,candidate);
+        const bool cpp=RifeExtensionArchive::isRifeCpp(item);
+        const auto name=cpp?"rifeCpp":"runtime";
+        if(result.paths.contains(name))continue;
+        if(cpp)result.status["rifeCppVersionKey"]=candidate;
+        auto loaded=loadVersion(item,gpuArchitecture);
+        if(m_cancelled)return fail("Extension operation cancelled");
+        if(!loaded.ok){
+            if(failure.isEmpty())failure=loaded.error;
+            result.status[cpp?"rifeCppError":"tensorRtError"]=loaded.error;
+            continue;
+        }
+        if(loaded.paths.isEmpty()){result.status["state"]="updateRequired";continue;}
+        result.leases.append(loaded.leases);
+        result.paths.insert(loaded.paths);
+        result.status.insert(loaded.status);
+    }
+    if(result.paths.isEmpty()&&!failure.isEmpty())return fail(failure);
+    if(!result.paths.isEmpty()){
+        const auto preferred=result.paths.value("rifeCppVersionKey",result.paths.value("tensorRtVersionKey"));
+        result.status["state"]="ready";
+        result.paths["versionKey"]=result.status["installedVersion"]=preferred;
+    }
+    result.ok=true;return result;
+}
+
+RifeExtensionManager::OperationResult RifeExtensionManager::loadVersion(const QJsonObject& entry,const QString& gpuArchitecture) {
+    OperationResult result;auto fail=[&](const QString& text){result.error=text;return result;};
+    const auto key=versionKey(entry);
     const bool previous=m_catalog["previousPackages"].toArray().contains(entry);
     auto catalog=m_catalog;
     if(previous)catalog["packages"]=QJsonArray{entry};
     QString error;
-    const auto item=RifeExtensionArchive::catalogPackage(catalog,active["id"].toString(),m_appVersion,&error);
+    const auto item=RifeExtensionArchive::catalogPackage(catalog,entry["id"].toString(),m_appVersion,&error);
     if(!error.isEmpty()) {
         if(previous){result.ok=true;result.status["state"]="updateRequired";return result;}
         return fail(error);
@@ -310,22 +393,35 @@ RifeExtensionManager::OperationResult RifeExtensionManager::loadActive(const QSt
     auto options=archiveOptions();options.verificationCachePath=m_root+"/verification/"+key+".bin";
     const auto verified=RifeExtensionArchive::verifyInstalled(root,item,options);if(!verified.ok)return fail(verified.error);
     if(m_cancelled)return fail("Extension operation cancelled");
+    result=leasePackage(item);
+    result.status["verificationHashedBytes"]=verified.hashedBytes;
+    result.status["verificationCachedFiles"]=verified.cachedFiles;return result;
+}
+
+RifeExtensionManager::OperationResult RifeExtensionManager::leasePackage(const QJsonObject& item) {
+    OperationResult result;auto fail=[&](const QString& text){result.error=text;return result;};
+    const auto key=versionKey(item);
+    const auto root=m_root+"/versions/"+key;
     const auto leaseDirectory=m_root+"/leases/"+key;
     if(!plain(leaseDirectory)||!QDir().mkpath(leaseDirectory))return fail("Cannot create extension use lease");
     auto lease=std::make_shared<QLockFile>(leaseDirectory+"/"+QUuid::createUuid().toString(QUuid::Id128)+".lock");lease->setStaleLockTime(0);
     if(!lease->tryLock(0))return fail("Cannot acquire extension use lease");
-    result.lease=lease;
+    result.leases.append(lease);
     if(RifeExtensionArchive::isRifeCpp(item))result.paths={{"rifeCpp",root+"/"+rifeCppPlugin(item)},{"versionKey",key}};
     else result.paths={{"runtime",root+"/runtime"},{"monitor",root+"/playback/tigerest-rife-vs.dll"},{"script",root+"/playback/interpolate_trt.vpy"},{"versionKey",key}};
-    result.ok=true;result.status["state"]="ready";
-    result.status["verificationHashedBytes"]=verified.hashedBytes;
-    result.status["verificationCachedFiles"]=verified.cachedFiles;return result;
+    const bool cpp=RifeExtensionArchive::isRifeCpp(item);
+    const auto version=cpp?"rifeCppVersionKey":"tensorRtVersionKey";
+    result.paths[version]=result.status[version]=key;
+    result.status[cpp?"rifeCppError":"tensorRtError"]="";
+    if(!cpp)result.paths["versionKey"]=m_paths.value("rifeCppVersionKey",key);
+    result.ok=true;return result;
 }
 
 RifeExtensionManager::OperationResult RifeExtensionManager::removeVersion(const QString& key) {
     OperationResult result;auto fail=[&](const QString& text){result.error=text;return result;};
     if(!keyValid(key)||!ensureRoot(m_root))return fail("Invalid installed version for removal");
-    if(listedVersion(m_catalog,key).isEmpty()||!QFileInfo(m_root+"/versions/"+key).isDir()||!plain(m_root+"/versions/"+key))return fail("Unknown installed version for removal");
+    const auto removed=listedVersion(m_catalog,key);
+    if(removed.isEmpty()||!QFileInfo(m_root+"/versions/"+key).isDir()||!plain(m_root+"/versions/"+key))return fail("Unknown installed version for removal");
     QLockFile lock(m_root+"/install.lock");lock.setStaleLockTime(0);
     if(!plain(lock.fileName())||!lock.tryLock(0))return fail("Another process is managing the extension");
     if(m_cancelled)return fail("Extension operation cancelled");
@@ -333,12 +429,27 @@ RifeExtensionManager::OperationResult RifeExtensionManager::removeVersion(const 
     if(!pending.contains(key))pending.append(key);
     if(!saveRecord(m_root+"/pending-removals.json",{{"schemaVersion",1},{"versions",pending}}))return fail("Cannot schedule extension removal");
     const auto active=readRecord(m_root+"/active.json");
-    if(active["versionKey"]==key&&(!plain(m_root+"/active.json")||!QFile::remove(m_root+"/active.json")))return fail("Cannot deactivate extension for removal");
+    const auto remaining=installedPackages(m_root,m_catalog,pending);
+    if(active["versionKey"]==key){
+        if(remaining.isEmpty()){
+            if(!plain(m_root+"/active.json")||!QFile::remove(m_root+"/active.json"))return fail("Cannot deactivate extension for removal");
+        } else {
+            const auto next=remaining.first().toMap()["versionKey"].toString();
+            const auto item=listedVersion(m_catalog,next);
+            if(!saveRecord(m_root+"/active.json",{{"schemaVersion",1},{"id",item["id"]},{"sha256",item["sha256"]},{"versionKey",next}}))
+                return fail("Cannot activate remaining extension");
+        }
+    }
     const auto inUse=versionInUse(m_root,key);
     if(!inUse&&!removeOwnedVersion(m_root,key))return fail("Cannot remove installed extension version");
-    if(active["versionKey"]==key)
-        result.status={{"state","restartRequired"},{"restartRequired",true},{"installedVersion",""},{"removalPending",inUse},{"error",""}};
-    result.status["installedPackages"]=installedPackages(m_root,m_catalog,pending);
+    if(remaining.isEmpty())
+        result.status={{"state",inUse?"restartRequired":"notInstalled"},{"installedVersion",""},{"error",""}};
+    else result.status["installedVersion"]=remaining.first().toMap()["versionKey"];
+    result.status["restartRequired"]=result.status["removalPending"]=inUse;
+    result.status["installedPackages"]=remaining;
+    const bool cpp=RifeExtensionArchive::isRifeCpp(removed);
+    result.status[cpp?"rifeCppError":"tensorRtError"]="";
+    if(!inUse)result.status[cpp?"rifeCppVersionKey":"tensorRtVersionKey"]="";
     result.ok=true;return result;
 }
 }

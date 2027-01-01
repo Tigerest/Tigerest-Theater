@@ -51,7 +51,7 @@ int main(int argc,char** argv) {
     });
     if(args[6]=="reenter")QObject::connect(&manager,&rife::RifeExtensionManager::statusChanged,[&](const QVariantMap& s){
         if(s["state"]=="installing"&&!s["busy"].toBool())busyLost=true;
-        if(s["state"]=="restartRequired"&&!reentered){reentered=true;manager.importPackage(args[1]);}
+        if(s["state"]=="ready"&&!reentered){reentered=true;manager.importPackage(args[1]);}
     });
     if(args[5]!="default")manager.setAvailableBytesForTest(args[5].toLongLong());
     if(args[1]=="download") {
@@ -65,7 +65,15 @@ int main(int argc,char** argv) {
         if(cancelAt>=0)QObject::connect(&manager,&rife::RifeExtensionManager::statusChanged,[&,cancelAt](const QVariantMap& status){if(status["state"]=="downloading"&&status["doneBytes"].toLongLong()>=cancelAt)manager.cancel();});
     }
     if(args[6]=="cancel")QObject::connect(&manager,&rife::RifeExtensionManager::statusChanged,[&](const QVariantMap& s){if(s["state"]=="installing"||s["state"]=="checking")manager.cancel();});
-    if(args[1]=="download")manager.download("rife-test-win64");
+    bool pluginReadyBeforeFallback=false;
+    QObject::connect(&manager,&rife::RifeExtensionManager::statusChanged,[&](const QVariantMap& s){
+        if(s["state"]=="downloading"&&s["downloadingPackageId"]=="rife-test-win64"){
+            pluginReadyBeforeFallback=manager.runtimePaths().contains("rifeCpp");
+            if(args[6]=="cancelBackup")manager.cancel();
+        }
+    });
+    if(args[1]=="downloadBoth")manager.download("rife-cpp",true);
+    else if(args[1]=="download")manager.download("rife-test-win64",true);
     else if(args[1]=="initialize")manager.initialize();
     else if(args[1]=="remove")manager.scheduleRemoval(args[6]);
     else manager.importPackage(args[1]);
@@ -74,6 +82,9 @@ int main(int argc,char** argv) {
     while(!done&&timer.elapsed()<budget){QCoreApplication::processEvents();QThread::msleep(1);}
     if(!done)return 4;
     QVariantMap result{{"ok",ok},{"error",error},{"status",manager.status()},{"paths",manager.runtimePaths()},{"busyLostWhileInstalling",busyLost},{"completions",completions},{"rejections",rejections}};
+    result["pluginReadyBeforeFallback"]=pluginReadyBeforeFallback;
+    result["withNvidia"]=manager.downloadPackageIds(true);
+    result["withoutNvidia"]=manager.downloadPackageIds(false);
     QDirIterator leases(args[3]+"/leases",{"*.lock"},QDir::Files,QDirIterator::Subdirectories);
     int leaseCount=0;while(leases.hasNext()){leases.next();++leaseCount;}
     result["leaseCount"]=leaseCount;
@@ -91,7 +102,7 @@ int main(int argc,char** argv) {
         manager.importPackage(catalog["testArchive"].toString());
         timer.restart();while(!done&&timer.elapsed()<15000){QCoreApplication::processEvents();QThread::msleep(1);}
         result["secondOk"]=ok;result["secondError"]=error;result["secondCompletions"]=completions-before;
-        result["secondPaths"]=manager.runtimePaths();result["rejections"]=rejections;
+        result["secondPaths"]=manager.runtimePaths();result["secondStatus"]=manager.status();result["rejections"]=rejections;
     }
     if(args[6]=="doubleInitialize") {
         done=false;manager.initialize();

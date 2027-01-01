@@ -32,11 +32,11 @@ class NativeManagerTests(unittest.TestCase):
         self.assertTrue(result.stdout.startswith(b'{'),repr((result.stdout,result.stderr)))
         return json.loads(result.stdout)
 
-    def test_atomic_import_restart_and_shared_single_copy(self):
+    def test_atomic_import_immediate_use_and_shared_single_copy(self):
         report=self.run_host()
         self.assertTrue(report['ok'],report)
-        self.assertEqual(report['status']['state'],'restartRequired')
-        self.assertEqual(report['paths'],{})
+        self.assertEqual(report['status']['state'],'ready')
+        self.assertIn('runtime',report['paths'])
         before=(self.data/'active.json').read_bytes()
         loaded=self.run_host('initialize')
         self.assertTrue(loaded['ok'],loaded)
@@ -58,20 +58,80 @@ class NativeManagerTests(unittest.TestCase):
         self.fixture.catalog['packages'].append(item)
         return archive
 
-    def test_rife_cpp_package_replaces_the_active_engine_and_back(self):
-        self.assertTrue(self.run_host()['ok'])
+    def test_both_engines_are_leased_regardless_of_install_order(self):
         archive=self.rife_cpp()
         packages=self.run_host('packageSelection')['packages']
-        self.assertEqual([(x['id'],x['engine']) for x in packages],[('rife-test-win64','TensorRT'),('rife-cpp','rife.cpp')])
-        self.assertTrue(self.run_host(archive)['ok'])
-        loaded=self.run_host('initialize')
-        self.assertTrue(loaded['ok'],loaded)
-        self.assertEqual(Path(loaded['paths']['rifeCpp']).read_bytes(),b'plugin')
-        self.assertNotIn('runtime',loaded['paths'])
-        self.assertTrue(self.run_host()['ok'])
-        self.assertIn('runtime',self.run_host('initialize')['paths'])
+        self.assertEqual([(x['id'],x['engine']) for x in packages],[('rife-cpp','rife.cpp'),('rife-test-win64','TensorRT')])
+        for index,order in enumerate(((None,archive),(archive,None))):
+            self.data=self.root/f'order{index}'
+            for package in order:
+                installed=self.run_host(package)
+                self.assertEqual(installed['status']['state'],'ready')
+                self.assertEqual(installed['leaseCount'],1)
+            loaded=self.run_host('initialize')
+            self.assertTrue(loaded['ok'],loaded)
+            self.assertEqual(loaded['leaseCount'],2)
+            paths=loaded['paths']
+            self.assertEqual(Path(paths['rifeCpp']).read_bytes(),b'plugin')
+            self.assertIn('runtime',paths)
+            self.assertEqual(paths['versionKey'],paths['rifeCppVersionKey'])
+            self.assertNotEqual(paths['versionKey'],paths['tensorRtVersionKey'])
 
-    def test_remove_inactive_package_keeps_current_engine(self):
+    def test_broken_package_does_not_disable_other_engine(self):
+        archive=self.rife_cpp()
+        for index,cpp in enumerate((True,False)):
+            self.data=self.root/f'broken{index}'
+            trt=self.run_host()['status']['installedVersion']
+            plugin=self.run_host(archive)['status']['installedVersion']
+            target=self.data/'versions'/(plugin if cpp else trt)
+            (target/('rife.cpp/rifecpp.dll' if cpp else 'runtime/fixture.dll')).write_bytes(b'broken')
+            loaded=self.run_host('initialize',option='remove:'+(plugin if cpp else trt))
+            self.assertTrue(loaded['ok'],loaded)
+            self.assertEqual(loaded['leaseCount'],1)
+            self.assertEqual(loaded['paths']['versionKey'],trt if cpp else plugin)
+            self.assertNotIn('rifeCpp' if cpp else 'runtime',loaded['paths'])
+            self.assertTrue(loaded['status']['rifeCppError' if cpp else 'tensorRtError'])
+            self.assertEqual(loaded['status']['rifeCppVersionKey'],plugin)
+            self.assertFalse(loaded['removalStatus'].get('rifeCppError' if cpp else 'tensorRtError'))
+
+    def test_removing_last_installed_package_keeps_earlier_engine(self):
+        trt=self.run_host()['status']['installedVersion']
+        plugin=self.run_host(self.rife_cpp())['status']['installedVersion']
+        self.assertTrue(self.run_host('remove',option=plugin)['ok'])
+        self.assertEqual(self.run_host('initialize')['paths']['versionKey'],trt)
+
+    def test_download_plan_and_immediate_use(self):
+        archive=self.rife_cpp()
+        cache=self.data/'downloads'
+        cache.mkdir(parents=True)
+        for item,path in zip(self.fixture.catalog['packages'],(self.fixture.archive,archive)):
+            item['url']='https://example.invalid/'+item['id']+'.zip'
+            (cache/(item['sha256']+'.zip.part')).write_bytes(path.read_bytes())
+        empty=self.run_host('initialize')
+        self.assertEqual(empty['withoutNvidia'],['rife-cpp'])
+        self.assertEqual(empty['withNvidia'],['rife-cpp','rife-test-win64'])
+        report=self.run_host('downloadBoth',option='cancelBackup')
+        self.assertFalse(report['ok'],report)
+        self.assertIn('rifeCpp',report['paths'])
+        self.assertEqual(report['withNvidia'],['rife-test-win64'])
+        self.assertTrue(self.run_host('remove',option=report['paths']['versionKey'])['ok'])
+        report=self.run_host('downloadBoth')
+        self.assertTrue(report['ok'],report)
+        self.assertTrue(report['pluginReadyBeforeFallback'])
+        self.assertEqual(report['leaseCount'],2)
+        self.assertEqual(report['withNvidia'],[])
+        self.assertEqual(report['withoutNvidia'],[])
+
+    def test_tensor_rt_installed_needs_only_the_plugin(self):
+        self.rife_cpp()
+        for item in self.fixture.catalog['packages']:
+            item['url']='https://example.invalid/'+item['id']+'.zip'
+        self.assertTrue(self.run_host()['ok'])
+        loaded=self.run_host('initialize')
+        self.assertEqual(loaded['withNvidia'],['rife-cpp'])
+        self.assertIn('runtime',loaded['paths'])
+
+    def test_remove_leased_fallback_keeps_current_engine(self):
         old=self.run_host()['status']['installedVersion']
         active=self.run_host(self.rife_cpp())['status']['installedVersion']
         report=self.run_host('initialize',option='remove:'+old)
@@ -82,21 +142,32 @@ class NativeManagerTests(unittest.TestCase):
         self.assertEqual(report['removalStatus']['state'],'ready')
         self.assertEqual(report['removalStatus']['installedVersion'],active)
         self.assertEqual([x['versionKey'] for x in report['removalStatus']['installedPackages']],[active])
-        self.assertFalse((self.data/'versions'/old).exists())
+        self.assertTrue(report['removalStatus']['removalPending'])
         self.assertEqual(self.run_host('initialize')['paths']['versionKey'],active)
+        self.assertFalse((self.data/'versions'/old).exists())
+
+    def test_corrupt_previous_package_is_rejected(self):
+        self.run_host(self.rife_cpp())
+        self.fixture.catalog['previousPackages']=[self.fixture.catalog['packages'].pop()]
+        self.rife_cpp('0.2.3',b'new plugin')
+        plugin=Path(self.run_host('initialize')['paths']['rifeCpp'])
+        plugin.write_bytes(b'broken')
+        self.assertFalse(self.run_host('initialize')['ok'])
 
     def test_previous_package_is_verified_until_replaced(self):
         old=self.run_host(self.rife_cpp())['status']['installedVersion']
         self.fixture.catalog['previousPackages']=[self.fixture.catalog['packages'].pop()]
         archive=self.rife_cpp('0.2.3',b'new plugin')
-        loaded=self.run_host('initialize')
+        self.fixture.archive=archive
+        loaded=self.run_host('initialize',option='busyInitialize')
         self.assertTrue(loaded['ok'],loaded)
         self.assertTrue(loaded['status']['installedPackages'][0]['updateAvailable'])
+        self.assertTrue(loaded['secondOk'])
+        self.assertTrue(loaded['secondStatus']['restartRequired'])
+        self.assertEqual(loaded['secondPaths'],loaded['paths'])
         plugin=Path(loaded['paths']['rifeCpp'])
         self.assertEqual(plugin.read_bytes(),b'plugin')
-        plugin.write_bytes(b'broken')
-        self.assertFalse(self.run_host('initialize')['ok'])
-        self.assertTrue(self.run_host(archive)['ok'])
+
         current=self.run_host('initialize')
         self.assertEqual(Path(current['paths']['rifeCpp']).read_bytes(),b'new plugin')
         self.assertFalse(current['status']['installedPackages'][0]['updateAvailable'])

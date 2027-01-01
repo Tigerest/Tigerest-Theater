@@ -79,7 +79,7 @@ class DownloadTests(unittest.TestCase):
 
     def test_fresh_tls_has_no_emby_auth_headers(self):
         report=self.run_download();self.assertTrue(report['ok'],report)
-        self.assertEqual(report['status']['state'],'restartRequired')
+        self.assertEqual(report['status']['state'],'ready')
         self.assertEqual(len(self.requests),1)
         headers={key.lower():value for key,value in self.requests[0].items()}
         for key in ('authorization','x-emby-token','x-mediabrowser-token','cookie'):

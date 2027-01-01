@@ -18,7 +18,8 @@ public:
     ~RifeExtensionManager() override;
     void initialize();
     void importPackage(const QString& path);
-    void download(const QString& id);
+    QStringList downloadPackageIds(bool nvidia) const;
+    void download(const QString& id,bool nvidia);
     void cancel();
     void scheduleRemoval(const QString& versionKey);
     QVariantMap status() const {return m_status;}
@@ -35,7 +36,7 @@ signals:
 private:
     struct OperationResult {
         bool ok=false;QString error;QVariantMap status,paths;
-        std::shared_ptr<QLockFile> lease;
+        QList<std::shared_ptr<QLockFile>> leases;
     };
     QString m_root,m_appVersion;
     QJsonObject m_catalog;
@@ -46,10 +47,13 @@ private:
     QByteArray m_testCertificate;
     QList<QUrl> m_testSources;
     std::function<QString()> m_gpuReportProvider;
-    std::shared_ptr<QLockFile> m_lease;
-    void start(const QString& state,std::function<OperationResult()> work,bool startup=false);
+    QList<std::shared_ptr<QLockFile>> m_leases;
+    QString m_architecture="full";
+    void start(const QString& state,std::function<OperationResult()> work,const QString& id={},const QString& nextDownload={});
     void publish(const QVariantMap& status);
     OperationResult install(const QString& path);
+    OperationResult leasePackage(const QJsonObject& item);
+    OperationResult loadVersion(const QJsonObject& entry,const QString& gpuArchitecture);
     OperationResult loadActive(const QString& gpuArchitecture);
     static QVariantMap packageSelectionForArchitecture(const QJsonObject& catalog,const QString& appVersion,
                                                        const QString& architecture);

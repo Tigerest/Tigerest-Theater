@@ -348,14 +348,14 @@ QVariantMap PlayerComponent::rifeExtensionStatus() const
 {
   auto status=m_rifeExtension?m_rifeExtension->status():QVariantMap{{"state","notInstalled"},{"busy",false},{"packages",QVariantList{}}};
   status["runtime"]=windowsRifeStatus();
-  // Without NVIDIA's driver the settings offer rife.cpp first.
   status["nvidia"]=rife::nvidiaDriverInstalled();
+  if(m_rifeExtension)status["downloadPackageIds"]=m_rifeExtension->downloadPackageIds(status["nvidia"].toBool());
   return status;
 }
 bool PlayerComponent::downloadRifeExtension(const QString& packageId)
 {
   if(!m_rifeExtension||m_rifeExtension->status()["busy"].toBool())return false;
-  m_rifeExtension->download(packageId);return true;
+  m_rifeExtension->download(packageId,rife::nvidiaDriverInstalled());return true;
 }
 bool PlayerComponent::importRifeExtension()
 {
