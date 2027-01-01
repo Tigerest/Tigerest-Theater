@@ -73,13 +73,17 @@ bool FrameInterpolationController::conflict()const{
     }
     return false;
 }
-void FrameInterpolationController::detach(){
+void FrameInterpolationController::detachFilter(){
     closeSession(session);session=0;epoch=0;
     if(filterOwned&&hasFilter(false))mpv.command({"vf","remove","@tigerest-rife"});
     filterOwned=false;
+    guard.reset();displaySyncWatch.reset();preparingSince=-1;
+}
+void FrameInterpolationController::detach(){
+    detachFilter();
     if(hwdecOwned&&optionText(mpv.read("hwdec"))=="auto-copy")mpv.set("hwdec",oldHwdec);
     restoreVideoSync();
-    hwdecOwned=false;guard.reset();displaySyncWatch.reset();preparingSince=-1;
+    hwdecOwned=false;
 }
 void FrameInterpolationController::configureHardwareDecoding(const QString& mode){
     // Settings refreshes and new loads use the same entry point. Remember the
@@ -276,7 +280,7 @@ void FrameInterpolationController::restoreVideoSync(bool asynchronous){
     else mpv.set("user-data/tigerest/rife-clock-owned",false);
     videoSyncOwned=false;videoSyncPending=false;previousVideoSync.clear();
 }
-void FrameInterpolationController::stop(){++serial;detach();current=State::Off;reason.clear();source={};latest={};lastFailure.clear();performanceWarning=false;}
+void FrameInterpolationController::stop(){++serial;detach();current=State::Off;reason.clear();fallbackNotice.clear();source={};latest={};lastFailure.clear();performanceWarning=false;}
 void FrameInterpolationController::stopOnEndFile(){
     ++serial;
     closeSession(session);session=0;epoch=0;
@@ -288,7 +292,7 @@ void FrameInterpolationController::stopOnEndFile(){
     if(hwdecOwned)mpv.setAsync("hwdec",oldHwdec);
     restoreVideoSync(true);
     hwdecOwned=false;guard.reset();displaySyncWatch.reset();preparingSince=-1;
-    current=State::Off;reason.clear();source={};latest={};
+    current=State::Off;reason.clear();fallbackNotice.clear();source={};latest={};
 }
 void FrameInterpolationController::beginItem(bool enabled,bool systemConfig){
     stop();++itemSequence;clockTakenOver=false;displaySyncFallback=false;requested=enabled;notified=false;
@@ -305,9 +309,25 @@ void FrameInterpolationController::beginItem(bool enabled,bool systemConfig){
     }
 }
 void FrameInterpolationController::disable(const QString& why,bool bypass){
-    ++serial;detach();reason=why;current=bypass?State::Bypassed:State::DisabledForCurrentItem;
+    ++serial;reason=why;
+    const auto failure=engineFailure();
+    if(fallbackEngine&&!failure.isEmpty()){
+        const auto replacement=fallbackEngine();
+        if(replacement.available){
+            // Only replace vf. Keep the decoder, clock and pause state of this film.
+            detachFilter();
+            if(setRuntimePaths(replacement)){
+                latest={};reason.clear();current=State::Preparing;
+                setFallbackNotice(failure+QStringLiteral("，改用 TensorRT"));
+                return;
+            }
+        }
+        fallbackNotice=failure+QStringLiteral("，TensorRT 不可用，");
+        reason="runtime-missing";
+    }
+    detach();current=bypass?State::Bypassed:State::DisabledForCurrentItem;
     // The player says that one itself, once for each film.
-    if(!notified&&why!="large-picture"){mpv.command({"show-text",message(why,paths.backend),"4000"});notified=true;}
+    if(!notified&&why!="large-picture"){mpv.command({"show-text",status(),"4000"});notified=true;}
 }
 void FrameInterpolationController::onFormatChanged(const SourceInfo& info){
     // The item is loading: mpv has run the removal queued before its on_load hook returned.
@@ -333,7 +353,7 @@ void FrameInterpolationController::onFormatChanged(const SourceInfo& info){
         reason="engine-preparing";current=State::Preparing;return;
     }
     if(windowsBackend()){
-        if(!asynchronousClock()||!clockWanted)oldVideoSync=effectiveVideoSync;
+        if(!videoSyncOwned&&(!asynchronousClock()||!clockWanted))oldVideoSync=effectiveVideoSync;
         // DWM composition presents unevenly and display-resample drops frames
         // against it, so windowed playback paces by audio. Fullscreen usually
         // flips directly; keeping display-resample there moves comments every
@@ -436,11 +456,24 @@ void FrameInterpolationController::onMetrics(uint64_t generation,const Metrics&m
         mpv.command({"show-text",QStringLiteral("检测到持续丢帧或音画偏差，按 Ctrl+J 查看详细信息，并考虑降低性能开销"),"7000"});
     }
 }
+QString FrameInterpolationController::engineFailure()const{
+    if(paths.backend==Backend::RifeCpp){
+        if(reason=="rife-cpp-error"||reason=="inference-error")return QStringLiteral("rife.cpp 画面校验或补帧失败");
+        if(reason=="rife-cpp-processor")return QStringLiteral("rife.cpp 只能使用处理器补帧");
+        if(reason=="filter-error"||reason=="runtime-missing")return QStringLiteral("rife.cpp 加载或运行失败");
+    }
+    return {};
+}
+void FrameInterpolationController::setFallbackNotice(const QString& notice){
+    fallbackNotice=notice+QStringLiteral("，");
+    mpv.command({"show-text",status(),"5000"});
+}
 QString FrameInterpolationController::status()const{
     if(current==State::Off)return QStringLiteral("AI 补帧已关闭");
-    if(current==State::Preparing)return QStringLiteral("正在准备 AI 补帧");
-    if(current==State::Active){const double fps=double(source.fpsNum)/source.fpsDen;return QStringLiteral("补帧中：%1→%2 fps").arg(fps,0,'g',6).arg(fps*paths.factor,0,'g',6);}
-    return message(reason,paths.backend);
+    if(current==State::Preparing)return fallbackNotice+QStringLiteral("正在准备 AI 补帧");
+    if(current==State::Active){const double fps=double(source.fpsNum)/source.fpsDen;return fallbackNotice+QStringLiteral("补帧中：%1→%2 fps").arg(fps,0,'g',6).arg(fps*paths.factor,0,'g',6);}
+    if(!fallbackNotice.isEmpty()&&reason=="runtime-missing")return fallbackNotice+QStringLiteral("按原帧率播放");
+    return fallbackNotice+message(reason,paths.backend);
 }
 QVariantMap FrameInterpolationController::diagnostics()const{
     QString model=paths.model;

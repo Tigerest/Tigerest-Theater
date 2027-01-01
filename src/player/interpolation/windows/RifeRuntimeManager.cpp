@@ -79,7 +79,7 @@ void RifeRuntimeManager::cancelActive(){
     active.clear();cancellation.clear();compiling=false;probing=false;
 }
 bool RifeRuntimeManager::configure(const QString& runtime,const QString& engineCache,const QString& monitorPath,const QString& scriptPath,bool extensionVerified){
-    cancelActive();available=false;manifest={};gpu={};error.clear();cacheHit=false;rifeCpp={};
+    disableTensorRT({});manifest={};gpu={};
     const QFileInfo runtimeInfo(runtime),cacheInfo(engineCache);
     root=runtimeInfo.canonicalFilePath();
     if(root.isEmpty()||runtimeInfo.isSymLink()||cacheInfo.isSymLink()||!QFileInfo(monitorPath).isFile()||!QFileInfo(scriptPath).isFile())return false;
@@ -98,24 +98,25 @@ bool RifeRuntimeManager::configure(const QString& runtime,const QString& engineC
         probing=false;gpu=result["gpu"].toObject();
         const bool identityValid=QRegularExpression("^[0-9a-f]{32}$").match(gpu["uuid"].toString()).hasMatch()&&
             !gpu["driverVersion"].toString().isEmpty()&&!gpu["computeCapability"].toString().isEmpty()&&gpu["deviceId"].toInt(-1)==0;
-        available=ok&&result["ok"].toBool()&&result["privateLibrariesOnly"].toBool()&&identityValid;
+        tensorRTReady=ok&&result["ok"].toBool()&&result["privateLibrariesOnly"].toBool()&&identityValid;
         const auto reported=result["errors"].toArray().isEmpty()?QString():result["errors"].toArray().first().toObject()["message"].toString();
-        error=available?QString():!message.isEmpty()?message:!reported.isEmpty()?reported:QStringLiteral("Private NVIDIA runtime probe failed");
-        emit runtimeReady(available,error);
+        error=tensorRTReady?QString():!message.isEmpty()?message:!reported.isEmpty()?reported:QStringLiteral("Private NVIDIA runtime probe failed");
+        emit runtimeReady(tensorRTReady,error);
     });
     return true;
 }
+void RifeRuntimeManager::disableTensorRT(const QString& message){
+    cancelActive();tensorRTReady=false;cacheHit=false;error=message;
+}
 void RifeRuntimeManager::configureRifeCpp(const QString& vapoursynth,const QString& plugin,const RuntimePaths& playback){
-    cancelActive();manifest={};gpu={};error.clear();cacheHit=false;
     rifeCpp=playback;rifeCpp.runtime=vapoursynth;rifeCpp.engine=plugin;rifeCpp.model="4.25 lite";
     rifeCpp.counters=QDir::temp().filePath(QStringLiteral("tigerest-rife-%1.json").arg(QCoreApplication::applicationPid()));
-    available=playback.available;
 }
 QJsonObject RifeRuntimeManager::model()const{for(const auto& m:manifest["models"].toArray())if(m.toObject()["id"]==modelId)return m.toObject();return {};}
 bool RifeRuntimeManager::select(const QString& id,int fps){
     if(fps!=0&&(fps<24||fps>360))return false;
     // The model setting names TensorRT's models; rife.cpp's package has one.
-    if(rifeCpp.available){targetFps=fps;return true;}
+    if(rifeCpp.available&&manifest.isEmpty()){targetFps=fps;return true;}
     bool found=false;for(const auto& m:manifest["models"].toArray())if(m.toObject()["id"]==id)found=true;
     if(!found)return false;
     if(id==modelId&&fps==targetFps)return true;
@@ -125,7 +126,7 @@ bool RifeRuntimeManager::select(const QString& id,int fps){
 }
 QJsonObject RifeRuntimeManager::identityFor(const SourceInfo& source)const{
     const auto selected=model();const int implementation=selected["implementation"].toInt(),alignment=selected["alignment"].toInt();
-    if(!available||!qualify(source,{3840,2160,60.001}).enabled||
+    if(!tensorRTReady||!qualify(source,{3840,2160,60.001}).enabled||
        !((implementation==2&&alignment==1)||(implementation==1&&(alignment==32||alignment==64||alignment==128))))return {};
     const QJsonObject runtime{{"runtimeId",manifest["runtimeId"]},{"versions",manifest["versions"]},{"files",manifest["files"]}};
     return {{"schemaVersion",1},{"runtimeFingerprint",keyFor(runtime)},{"modelId",modelId},{"modelSha256",selected["sha256"]},
@@ -141,10 +142,10 @@ QString RifeRuntimeManager::cachedEngine(const SourceInfo& source)const{
     const auto digest=complete["sha256"].toString();
     return validHash(digest)&&complete["identity"].toObject()==identity&&size>=1024&&QFileInfo(path).size()==size&&hashFile(path)==digest?path:QString();
 }
-RuntimePaths RifeRuntimeManager::pathsFor(const SourceInfo& source)const{
+RuntimePaths RifeRuntimeManager::pathsFor(const SourceInfo& source,Backend preferred)const{
     const double factor=targetFps?interpolationMultiplier({source.fpsNum,source.fpsDen},targetFps):2;
-    if(rifeCpp.available){auto paths=rifeCpp;paths.factor=factor;return paths;}
-    RuntimePaths paths;paths.backend=Backend::TensorRT;paths.available=available;paths.runtime=root;paths.model=modelId;
+    if(preferred==Backend::RifeCpp&&rifeCpp.available){auto paths=rifeCpp;paths.factor=factor;return paths;}
+    RuntimePaths paths;paths.backend=Backend::TensorRT;paths.available=tensorRTReady;paths.runtime=root;paths.model=modelId;
     paths.plugin=monitor;paths.script=script;paths.trtPlugin=privateFile(root,manifest["entrypoints"].toObject()["plugin"].toString());
     paths.alignment=model()["alignment"].toInt(1);paths.implementation=model()["implementation"].toInt(2);paths.numStreams=2;
     paths.factor=factor;
@@ -199,6 +200,6 @@ void RifeRuntimeManager::run(const QString& worker,const QJsonObject& request,bo
     QTimer::singleShot(probe?75000:950000,process,[process,complete]{if(process->state()!=QProcess::NotRunning){process->kill();complete(false,"Preparation helper timed out");}});
     launch(process,privateFile(root,manifest["entrypoints"].toObject()["python"].toString()),args,env);
 }
-QVariantMap RifeRuntimeManager::diagnostics()const{return {{"runtimeReady",available},{"runtimePreparing",probing},{"enginePreparing",compiling},
+QVariantMap RifeRuntimeManager::diagnostics()const{return {{"runtimeReady",tensorRTReady||rifeCpp.available},{"tensorRTReady",tensorRTReady},{"runtimePreparing",probing},{"enginePreparing",compiling},
     {"runtimeId",manifest["runtimeId"].toString()},{"model",rifeCpp.available?rifeCpp.model:modelId},{"targetFps",targetFps},{"cacheHit",cacheHit},{"gpu",gpu.toVariantMap()},{"error",error},{"generation",qulonglong(generation)}};}
 }

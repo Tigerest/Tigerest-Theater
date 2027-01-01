@@ -53,6 +53,8 @@ public:
     State state()const{return current;}
     uint64_t generation()const{return serial;}
     QString status()const;
+    std::function<RuntimePaths()> fallbackEngine;
+    void setFallbackNotice(const QString& notice);
     QVariantMap diagnostics()const;
     bool ownsDecoding()const{return hwdecOwned;}
     bool ownsFilter()const{return filterOwned;}
@@ -71,6 +73,8 @@ private:
     void requestClock(ClockStep step,const QString& value={});
     void failClock();
     void restoreVideoSync(bool asynchronous=false);
+    QString engineFailure()const;
+    void detachFilter();
     void detach();
     void disable(const QString& reason,bool bypass=false);
     MpvAccess mpv;
@@ -90,7 +94,7 @@ private:
     bool clockCleanupFailed=false,clockTakenOver=false,clockReleasing=false;
     uint64_t clockItem=0,itemSequence=0,clockIntent=0,clockReleaseIntent=0;
     QString clockWritten,clockWriteValue;
-    QString oldHwdec,reason;
+    QString oldHwdec,reason,fallbackNotice;
     QString oldVideoSync,effectiveVideoSync;
     Metrics latest;
     QVariantMap lastFailure;

@@ -552,11 +552,13 @@ private:
   QString m_vapoursynthRoot,m_vapoursynthSource,m_vapoursynthError;
   // Ends the startup gate, activating the installed copy before mpv exists.
   void finishWindowsRifeStartup();
+  void configureInstalledRife();
   struct WindowsRecoveryLoad {
     QVariantList command,httpHeaders;
     QVariant audioStream,subtitleStream;
     QVariant restoreAudioId,restoreSubtitleId;
     bool recovery=false;
+    bool failedRifeCpp=false;
     QSize mediaSize;
     QString mediaId;
   };
