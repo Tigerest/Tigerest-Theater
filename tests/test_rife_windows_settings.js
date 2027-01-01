@@ -23,10 +23,10 @@ const source=fs.readFileSync(path.join(__dirname,'../native/nativeshell.js'),'ut
 const start=source.indexOf('function createRifeExtensionPanel(');
 const end=source.indexOf('function createHomeLibraryControl(',start);
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
-function panel(initial={}){
+function panel(initial={},preferences={}){
     assert.ok(start>=0 && end>start,'isolate the two RIFE controls from the other settings');
-    const calls=[],timers=new Map();let status={state:'notInstalled',busy:false,packages:[{id:'rife-nvidia',version:'1.0.0',downloadSize:2100000000,unpackedSize:2630000000,downloadAvailable:false}],runtime:{activated:false},...initial};
-    const settings={aiRifeModel:'rife-4.25',aiRifeTarget:60};
+    const calls=[],timers=new Map();let status={state:'notInstalled',busy:false,packages:[{id:'rife-nvidia',engine:'TensorRT',version:'1.0.0',downloadSize:2100000000,unpackedSize:2630000000,downloadAvailable:false}],downloadPackageIds:['rife-nvidia'],runtime:{activated:false},...initial};
+    const settings={aiRifeModel:'rife-4.25',aiRifeTarget:60,...preferences};
     const signal=new Signal();
     const player={rifeExtensionStatus:async()=>status,rifeExtensionStatusChanged:signal,
         downloadRifeExtension:async(...args)=>{calls.push(['download',...args]);return true;},
@@ -50,7 +50,7 @@ test('opening settings shows package sizes and never starts a download',async()=
     p.result.dispose();
 });
 test('download uses catalog ID and blocks repeated clicks during native work',async()=>{
-    const p=panel({packages:[{id:'fixed-id',version:'1.0.0',downloadSize:2e9,unpackedSize:3e9,downloadAvailable:true}]});await settle();
+    const p=panel({downloadPackageIds:['fixed-id'],packages:[{id:'fixed-id',engine:'TensorRT',version:'1.0.0',downloadSize:2e9,unpackedSize:3e9,downloadAvailable:true}]});await settle();
     await Promise.all([p.get('下载扩展').emit('click'),p.get('下载扩展').emit('click')]);
     assert.deepEqual(p.calls,[['download','fixed-id']]);
     p.update({state:'downloading',busy:true,doneBytes:1e9,totalBytes:2e9});
@@ -64,6 +64,8 @@ test('restart requirement and engine preparation are shown separately',async()=>
     assert.match(p.result.node.all().map(n=>n.textContent).join(' '),/重启/);
     p.update({state:'ready',restartRequired:false,runtime:{activated:true,enginePreparing:true}});
     assert.match(p.result.node.all().map(n=>n.textContent).join(' '),/准备完成后自动开始/);
+    p.update({runtime:{enginePreparing:true,startupWaiting:false,playback:{status:'rife.cpp 运行失败，改用 TensorRT'}}});
+    assert.match(visible(p),/改用 TensorRT/);assert.doesNotMatch(visible(p),/播放已暂停/);
     p.result.dispose();
 });
 test('failed install remains retryable and errors are rendered as text',async()=>{
@@ -108,26 +110,59 @@ const rifeCpp={id:'rife-cpp',version:'0.2.1',engine:'rife.cpp',downloadSize:1262
 const trt={...nvidia,versionKey:'rife-nvidia-r79-1.0.0-0123456789abcdef'};
 const cpp={...rifeCpp,versionKey:'rife-cpp-0.2.1-fe205fdcece8cb4a'};
 const visible=p=>p.result.node.children.filter(node=>node.style.display!=='none').flatMap(node=>node.all()).map(node=>node.textContent).join(' ');
-test('without an NVIDIA driver the panel offers rife.cpp and downloads that package',async()=>{
-    const p=panel({packages:[nvidia,rifeCpp],nvidia:false});await settle();
-    assert.match(visible(p),/rife\.cpp 扩展/);assert.match(visible(p),/12\.6 MB/);assert.doesNotMatch(visible(p),/快速方案/);
+const engine=p=>p.result.node.all().find(n=>n.tag==='select');
+const both={packages:[rifeCpp,nvidia],nvidia:true,downloadPackageIds:[rifeCpp.id,nvidia.id]};
+test('Windows persists a dedicated engine setting, defaulting to rife.cpp',()=>{
+    const video=require('../resources/settings/settings_description.json').find(section=>section.section==='video');
+    const setting=video.values.find(item=>item.value==='aiRifeEngine');
+    assert.equal(setting.default,'rife.cpp');assert.equal(setting.platforms,'windows');
+});
+test('without an NVIDIA driver only rife.cpp is offered',async()=>{
+    const p=panel({...both,nvidia:false,downloadPackageIds:[rifeCpp.id]});await settle();
+    assert.equal(engine(p).value,'rife.cpp');assert.match(visible(p),/12\.6 MB/);
+    assert.doesNotMatch(visible(p),/快速方案|TensorRT|Vulkan 通用包|2\.10 GB/);
     await p.get('下载扩展').emit('click');assert.deepEqual(p.calls,[['download','rife-cpp']]);p.result.dispose();
 });
-test('NVIDIA users keep TensorRT until they choose the other engine',async()=>{
-    const p=panel({packages:[nvidia,rifeCpp],nvidia:true,state:'ready',installedVersion:trt.versionKey,installedPackages:[trt]});await settle();
-    assert.match(visible(p),/NVIDIA RIFE 扩展/);assert.match(visible(p),/快速方案/);assert.match(visible(p),/已安装/);
-    const engine=p.result.node.all().find(n=>n.tag==='select');
-    engine.value='rife.cpp';await engine.emit('change');
-    assert.match(visible(p),/正在使用另一个引擎/);
+test('before downloading, list both sizes in order and start the native queue only once',async()=>{
+    const p=panel(both);await settle();
+    assert.deepEqual(engine(p).children.map(n=>n.textContent),['rife.cpp（推荐，速度更快）','TensorRT（NVIDIA，备用）']);
+    assert.equal(engine(p).value,'rife.cpp');assert.deepEqual(p.calls,[]);
+    assert.match(visible(p),/rife\.cpp.*12\.6 MB.*TensorRT.*2\.10 GB/);
+    await p.get('下载扩展').emit('click');
+    p.update({state:'downloading',busy:true,downloadingPackageId:nvidia.id,installedPackages:[cpp],downloadPackageIds:[nvidia.id]});
+    assert.match(visible(p),/正在下载 TensorRT/);
+    assert.deepEqual(p.calls,[['download','rife-cpp']]);p.result.dispose();
+});
+test('TensorRT remains available while the preferred package is missing',async()=>{
+    const p=panel({...both,state:'ready',installedVersion:trt.versionKey,installedPackages:[trt],downloadPackageIds:[rifeCpp.id]});await settle();
+    assert.equal(engine(p).value,'rife.cpp');assert.match(visible(p),/继续使用 TensorRT/);
     await p.get('下载扩展').emit('click');assert.deepEqual(p.calls,[['download','rife-cpp']]);p.result.dispose();
 });
-test('the installed engine is the one shown, whatever the graphics card',async()=>{
-    const p=panel({packages:[nvidia,rifeCpp],nvidia:true,state:'ready',installedVersion:cpp.versionKey,installedPackages:[cpp]});await settle();
-    assert.match(visible(p),/rife\.cpp 扩展/);assert.match(visible(p),/已安装/);p.result.dispose();
+test('rife.cpp alone can play while the missing fallback downloads',async()=>{
+    const p=panel({...both,state:'ready',installedVersion:cpp.versionKey,installedPackages:[cpp],downloadPackageIds:[nvidia.id]});await settle();
+    assert.equal(engine(p).value,'rife.cpp');assert.match(visible(p),/TensorRT.*2\.10 GB/);
+    await p.get('下载扩展').emit('click');assert.deepEqual(p.calls,[['download',nvidia.id]]);p.result.dispose();
+});
+test('the explicit choice survives reopening and is independent of installation order',async()=>{
+    const ready={...both,state:'ready',installedVersion:cpp.versionKey,installedPackages:[cpp,trt],downloadPackageIds:[]};
+    const p=panel(ready);await settle();
+    assert.equal(engine(p).value,'rife.cpp');assert.equal(p.get('下载扩展').disabled,true);
+    engine(p).value='TensorRT';await engine(p).emit('change');
+    assert.deepEqual(p.calls,[['setting','aiRifeEngine','TensorRT']]);p.result.dispose();
+    const q=panel(ready,p.settings);await settle();
+    assert.equal(engine(q).value,'TensorRT');assert.match(visible(q),/快速方案/);
+    engine(q).value='rife.cpp';await engine(q).emit('change');
+    assert.deepEqual(q.calls,[['setting','aiRifeEngine','rife.cpp']]);q.result.dispose();
+});
+test('playback reason stays visible through package operations and loss of the runtime',async()=>{
+    const p=panel({...both,runtime:{activated:false,playback:{status:'补帧引擎出错，已恢复原帧。'}}});await settle();
+    p.update({state:'restartRequired',restartRequired:true});assert.match(visible(p),/补帧引擎出错/);
+    p.update({rifeCppError:'invalid'});assert.match(visible(p),/rife\.cpp.*移除.*重新安装/);p.result.dispose();
 });
 test('after switching engines the previous package shows its size and can be removed by key',async()=>{
-    const p=panel({packages:[nvidia,rifeCpp],state:'ready',installedVersion:cpp.versionKey,installedPackages:[cpp,trt]});await settle();
+    const p=panel({...both,downloadPackageIds:[],state:'ready',installedVersion:cpp.versionKey,installedPackages:[cpp,trt]});await settle();
     assert.match(visible(p),/TensorRT 1\.0\.0 · 2\.60 GB/);
+    assert.match(visible(p),/移除.*备用/);
     const buttons=()=>p.result.node.all().filter(n=>n.textContent==='移除扩展');
     assert.equal(buttons().length,2);
     p.update({busy:true});assert.ok(buttons().every(button=>button.disabled));
@@ -136,11 +171,11 @@ test('after switching engines the previous package shows its size and can be rem
     p.update({installedPackages:[cpp]});assert.equal(buttons().length,1);
     assert.doesNotMatch(visible(p),/2\.60 GB/);p.result.dispose();
 });
-test('an older installed version selects its engine and offers both update and removal',async()=>{
-    const p=panel({packages:[nvidia,{...rifeCpp,version:'0.2.3'}],nvidia:true,state:'ready',installedVersion:cpp.versionKey,
+test('an older installed version offers both update and removal',async()=>{
+    const p=panel({downloadPackageIds:[rifeCpp.id],packages:[nvidia,{...rifeCpp,version:'0.2.3'}],nvidia:true,state:'ready',installedVersion:cpp.versionKey,
         installedPackages:[{...cpp,updateAvailable:true}]});await settle();
     assert.match(visible(p),/扩展有新版本，请重新下载/);assert.match(visible(p),/rife\.cpp 0\.2\.1/);
-    assert.match(visible(p),/推荐下载扩展 0\.2\.3/);
+    assert.match(visible(p),/rife\.cpp 0\.2\.3/);
     p.update({state:'updateRequired'});
     assert.match(visible(p),/已安装的版本与客户端不兼容/);
     assert.doesNotMatch(visible(p),/已选用/);
