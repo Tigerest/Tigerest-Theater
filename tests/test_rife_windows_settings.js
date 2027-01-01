@@ -14,6 +14,7 @@ class Element {
     constructor(tag,className,text){this.tag=tag;this.className=className||'';this.textContent=text||'';this.children=[];this.listeners=new Map();this.style={};this.dataset={};}
     appendChild(child){this.children.push(child);return child;}
     append(...children){children.forEach(child=>this.appendChild(child));}
+    replaceChildren(...children){this.children=children;}
     addEventListener(name,fn){this.listeners.set(name,fn);}
     async emit(name){if(!this.disabled)return this.listeners.get(name)?.({target:this});}
     all(){return [this,...this.children.flatMap(child=>child.all())];}
@@ -96,14 +97,16 @@ test('closing disconnects status signal and polling',async()=>{
     const p=panel();await settle();assert.equal(p.signal.handlers.size,1);assert.equal(p.timers.size,1);
     p.result.dispose();assert.equal(p.signal.handlers.size,0);assert.equal(p.timers.size,0);
 });
-test('successful removal disables the removal control',async()=>{
-    const p=panel({state:'ready',installedVersion:'trusted-version'});await settle();
+test('successful removal clears the removal control',async()=>{
+    const p=panel({state:'ready',installedVersion:trt.versionKey,installedPackages:[trt]});await settle();
     assert.equal(p.get('移除扩展').disabled,false);
-    p.update({state:'restartRequired',restartRequired:true,installedVersion:'',removalPending:false});
-    assert.equal(p.get('移除扩展').disabled,true);p.result.dispose();
+    p.update({state:'restartRequired',restartRequired:true,installedVersion:'',installedPackages:[],removalPending:false});
+    assert.equal(p.get('移除扩展'),undefined);p.result.dispose();
 });
 const nvidia={id:'rife-nvidia-r79',version:'1.0.0',engine:'TensorRT',downloadSize:2.1e9,unpackedSize:2.6e9,downloadAvailable:true};
 const rifeCpp={id:'rife-cpp',version:'0.2.1',engine:'rife.cpp',downloadSize:12623350,unpackedSize:18270000,downloadAvailable:true};
+const trt={...nvidia,versionKey:'rife-nvidia-r79-1.0.0-0123456789abcdef'};
+const cpp={...rifeCpp,versionKey:'rife-cpp-0.2.1-fe205fdcece8cb4a'};
 const visible=p=>p.result.node.children.filter(node=>node.style.display!=='none').flatMap(node=>node.all()).map(node=>node.textContent).join(' ');
 test('without an NVIDIA driver the panel offers rife.cpp and downloads that package',async()=>{
     const p=panel({packages:[nvidia,rifeCpp],nvidia:false});await settle();
@@ -111,7 +114,7 @@ test('without an NVIDIA driver the panel offers rife.cpp and downloads that pack
     await p.get('下载扩展').emit('click');assert.deepEqual(p.calls,[['download','rife-cpp']]);p.result.dispose();
 });
 test('NVIDIA users keep TensorRT until they choose the other engine',async()=>{
-    const p=panel({packages:[nvidia,rifeCpp],nvidia:true,state:'ready',installedVersion:'rife-nvidia-r79-1.0.0-0123456789abcdef'});await settle();
+    const p=panel({packages:[nvidia,rifeCpp],nvidia:true,state:'ready',installedVersion:trt.versionKey,installedPackages:[trt]});await settle();
     assert.match(visible(p),/NVIDIA RIFE 扩展/);assert.match(visible(p),/快速方案/);assert.match(visible(p),/已安装/);
     const engine=p.result.node.all().find(n=>n.tag==='select');
     engine.value='rife.cpp';await engine.emit('change');
@@ -119,8 +122,30 @@ test('NVIDIA users keep TensorRT until they choose the other engine',async()=>{
     await p.get('下载扩展').emit('click');assert.deepEqual(p.calls,[['download','rife-cpp']]);p.result.dispose();
 });
 test('the installed engine is the one shown, whatever the graphics card',async()=>{
-    const p=panel({packages:[nvidia,rifeCpp],nvidia:true,state:'ready',installedVersion:'rife-cpp-0.2.1-fe205fdcece8cb4a'});await settle();
+    const p=panel({packages:[nvidia,rifeCpp],nvidia:true,state:'ready',installedVersion:cpp.versionKey,installedPackages:[cpp]});await settle();
     assert.match(visible(p),/rife\.cpp 扩展/);assert.match(visible(p),/已安装/);p.result.dispose();
+});
+test('after switching engines the previous package shows its size and can be removed by key',async()=>{
+    const p=panel({packages:[nvidia,rifeCpp],state:'ready',installedVersion:cpp.versionKey,installedPackages:[cpp,trt]});await settle();
+    assert.match(visible(p),/TensorRT 1\.0\.0 · 2\.60 GB/);
+    const buttons=()=>p.result.node.all().filter(n=>n.textContent==='移除扩展');
+    assert.equal(buttons().length,2);
+    p.update({busy:true});assert.ok(buttons().every(button=>button.disabled));
+    p.update({busy:false});await buttons()[1].emit('click');
+    assert.deepEqual(p.calls,[['remove',trt.versionKey]]);
+    p.update({installedPackages:[cpp]});assert.equal(buttons().length,1);
+    assert.doesNotMatch(visible(p),/2\.60 GB/);p.result.dispose();
+});
+test('an older installed version selects its engine and offers both update and removal',async()=>{
+    const p=panel({packages:[nvidia,{...rifeCpp,version:'0.2.3'}],nvidia:true,state:'ready',installedVersion:cpp.versionKey,
+        installedPackages:[{...cpp,updateAvailable:true}]});await settle();
+    assert.match(visible(p),/扩展有新版本，请重新下载/);assert.match(visible(p),/rife\.cpp 0\.2\.1/);
+    assert.match(visible(p),/推荐下载扩展 0\.2\.3/);
+    p.update({state:'updateRequired'});
+    assert.match(visible(p),/已安装的版本与客户端不兼容/);
+    assert.doesNotMatch(visible(p),/已选用/);
+    await p.get('下载扩展').emit('click');await p.get('移除扩展').emit('click');
+    assert.deepEqual(p.calls,[['download','rife-cpp'],['remove',cpp.versionKey]]);p.result.dispose();
 });
 test('Mac player does not receive Windows extension controls',()=>{
     const p=panel();const value=p.context.createRifeExtensionPanel({element:()=>{throw Error('unexpected UI');},player:{}});

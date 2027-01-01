@@ -470,6 +470,83 @@
     },
     {
       "id": "rife-cpp",
+      "version": "0.2.3",
+      "platform": "windows",
+      "architecture": "x64",
+      "abi": "windows-rife-cpp-vapoursynth-v1",
+      "runtimeId": "rife-cpp-0.2.3",
+      "sourceSha": "ec81c5ab1a87683de04d5e7f4e01be827b921233",
+      "minAppVersion": "3.5.0",
+      "maxAppVersion": "4.0.0",
+      "gpuArchitecture": "full",
+      "files": [
+        {
+          "path": "rife.cpp-mpv-windows-x64/LICENSE",
+          "size": 11358,
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        },
+        {
+          "path": "rife.cpp-mpv-windows-x64/NOTICE",
+          "size": 7127,
+          "sha256": "897b3c2b016d477133c847142cea902c427665d37b339752d93b77e57c6b132e"
+        },
+        {
+          "path": "rife.cpp-mpv-windows-x64/README.md",
+          "size": 13807,
+          "sha256": "5ac1415206e5b1ac547f48ce6f7a62831db556bbf016a05eba5e535c8db0ff23"
+        },
+        {
+          "path": "rife.cpp-mpv-windows-x64/README.zh.md",
+          "size": 13546,
+          "sha256": "7fda6aed25a43b3241592f21cecb362f9e9ddd7bc7191fe739b44efb9f65c29a"
+        },
+        {
+          "path": "rife.cpp-mpv-windows-x64/files.json",
+          "size": 1406,
+          "sha256": "53ba2cfcd08f1b25ee8c786c6b98f6de7c7b91053d4d921909b01d0193852427"
+        },
+        {
+          "path": "rife.cpp-mpv-windows-x64/models/rife-4.25-lite-enhanced.gguf",
+          "size": 11197952,
+          "sha256": "272865839c49405985e58851e9ffaf49024c0d9509e14db5138dbd6403c9befb"
+        },
+        {
+          "path": "rife.cpp-mpv-windows-x64/mpv-lazy/MEMC_RIFE_VK.vpy",
+          "size": 5734,
+          "sha256": "b73689758302c916a6336ef6dbca950c681aba3c4e7e7060e58b7aed32c6bbda"
+        },
+        {
+          "path": "rife.cpp-mpv-windows-x64/mpv-lazy/README.md",
+          "size": 2473,
+          "sha256": "b4a9a697f5842339a02995269b5159503edf2aaae103f246597ce75268c2a514"
+        },
+        {
+          "path": "rife.cpp-mpv-windows-x64/mpv-lazy/rife.lua",
+          "size": 5633,
+          "sha256": "66d65c724ef74e024e173783b89782cf474a900e37d1b0074748b27b9078de70"
+        },
+        {
+          "path": "rife.cpp-mpv-windows-x64/rifecpp.dll",
+          "size": 2146816,
+          "sha256": "12035ca7fb2a3edce7c1834fed05f7af87c3d73cb5ff4d29961611d19e106725"
+        },
+        {
+          "path": "rife.cpp-mpv-windows-x64/vapoursynth.md",
+          "size": 5758,
+          "sha256": "6f83090ff6914b1b02cb52847d0f55f739b18e853bfee3e1a68f3bdcfa73220d"
+        }
+      ],
+      "downloadSize": 11865366,
+      "unpackedSize": 13413461,
+      "fileCount": 12,
+      "sha256": "c8081708d29c0e40531650db9fb3f64c5cedd34ac768c87ad0490f543ef231df",
+      "manifestSha256": "e30ead8c19a19b7955a2e7c252c6d9d17798a8021c9c8865305b67279e39b8f1",
+      "url": "https://github.com/playeriv65/rife.cpp/releases/download/v0.2.3/rife.cpp-0.2.3-mpv-windows-x64.zip"
+    }
+  ],
+  "previousPackages": [
+    {
+      "id": "rife-cpp",
       "version": "0.2.1",
       "platform": "windows",
       "architecture": "x64",

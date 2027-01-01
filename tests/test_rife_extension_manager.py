@@ -47,16 +47,20 @@ class NativeManagerTests(unittest.TestCase):
         self.assertEqual((self.data/'active.json').read_bytes(),before)
         self.assertEqual(len(list((self.data/'versions').iterdir())),1)
 
-    def test_rife_cpp_package_replaces_the_active_engine_and_back(self):
-        self.assertTrue(self.run_host()['ok'])
+    def rife_cpp(self,version='0.2.1',plugin=b'plugin'):
         archive=self.root/'rife.cpp.zip'
         with zipfile.ZipFile(archive,'w') as target:
-            target.writestr('rife.cpp/rifecpp.dll',b'plugin')
+            target.writestr('rife.cpp/rifecpp.dll',plugin)
             target.mkdir('rife.cpp/models')
             target.writestr('rife.cpp/models/rife.gguf',b'weights')
-        item=catalog_rife_cpp.entry(archive,'0.2.1','a'*40,'2.1.2','3.0.0')
+        item=catalog_rife_cpp.entry(archive,version,'a'*40,'2.1.2','3.0.0')
         item.pop('url') # As the fixture's package: for offline import only.
         self.fixture.catalog['packages'].append(item)
+        return archive
+
+    def test_rife_cpp_package_replaces_the_active_engine_and_back(self):
+        self.assertTrue(self.run_host()['ok'])
+        archive=self.rife_cpp()
         packages=self.run_host('packageSelection')['packages']
         self.assertEqual([(x['id'],x['engine']) for x in packages],[('rife-test-win64','TensorRT'),('rife-cpp','rife.cpp')])
         self.assertTrue(self.run_host(archive)['ok'])
@@ -66,6 +70,49 @@ class NativeManagerTests(unittest.TestCase):
         self.assertNotIn('runtime',loaded['paths'])
         self.assertTrue(self.run_host()['ok'])
         self.assertIn('runtime',self.run_host('initialize')['paths'])
+
+    def test_remove_inactive_package_keeps_current_engine(self):
+        old=self.run_host()['status']['installedVersion']
+        active=self.run_host(self.rife_cpp())['status']['installedVersion']
+        report=self.run_host('initialize',option='remove:'+old)
+        installed=report['status']['installedPackages']
+        self.assertEqual({x['versionKey']:x['unpackedSize'] for x in installed},
+                         {old:self.fixture.item['unpackedSize'],active:self.fixture.catalog['packages'][-1]['unpackedSize']})
+        self.assertTrue(report['removalOk'],report)
+        self.assertEqual(report['removalStatus']['state'],'ready')
+        self.assertEqual(report['removalStatus']['installedVersion'],active)
+        self.assertEqual([x['versionKey'] for x in report['removalStatus']['installedPackages']],[active])
+        self.assertFalse((self.data/'versions'/old).exists())
+        self.assertEqual(self.run_host('initialize')['paths']['versionKey'],active)
+
+    def test_previous_package_is_verified_until_replaced(self):
+        old=self.run_host(self.rife_cpp())['status']['installedVersion']
+        self.fixture.catalog['previousPackages']=[self.fixture.catalog['packages'].pop()]
+        archive=self.rife_cpp('0.2.3',b'new plugin')
+        loaded=self.run_host('initialize')
+        self.assertTrue(loaded['ok'],loaded)
+        self.assertTrue(loaded['status']['installedPackages'][0]['updateAvailable'])
+        plugin=Path(loaded['paths']['rifeCpp'])
+        self.assertEqual(plugin.read_bytes(),b'plugin')
+        plugin.write_bytes(b'broken')
+        self.assertFalse(self.run_host('initialize')['ok'])
+        self.assertTrue(self.run_host(archive)['ok'])
+        current=self.run_host('initialize')
+        self.assertEqual(Path(current['paths']['rifeCpp']).read_bytes(),b'new plugin')
+        self.assertFalse(current['status']['installedPackages'][0]['updateAvailable'])
+        self.assertFalse((self.data/'versions'/old).exists())
+
+    def test_incompatible_previous_package_can_only_be_removed(self):
+        old=self.run_host(self.rife_cpp())['status']['installedVersion']
+        self.fixture.catalog['previousPackages']=[dict(self.fixture.catalog['packages'].pop(),minAppVersion='2.1.3')]
+        self.rife_cpp('0.2.3',b'new plugin')
+        loaded=self.run_host('initialize')
+        self.assertEqual(loaded['paths'],{})
+        self.assertFalse(loaded['error'])
+        self.assertEqual(loaded['status']['state'],'updateRequired')
+        self.assertTrue(loaded['status']['installedPackages'][0]['updateAvailable'])
+        self.assertTrue(self.run_host('remove',option=old)['ok'])
+        self.assertFalse((self.data/'versions'/old).exists())
 
     def architecture_catalog(self,count,major,minor):
         common=dict(self.fixture.item,url='https://example.invalid/full.zip')

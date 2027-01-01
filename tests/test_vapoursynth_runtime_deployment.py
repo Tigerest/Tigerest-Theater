@@ -44,6 +44,16 @@ def write_tree(directory, files):
 
 
 class VapourSynthDeployment(unittest.TestCase):
+    def test_rife_extension_status_checks_the_driver_without_loading_cuda(self):
+        player = (ROOT / "src/player/PlayerComponent.cpp").read_text(encoding="utf-8")
+        status = player.split("QVariantMap PlayerComponent::rifeExtensionStatus() const", 1)[1].split("\n}", 1)[0]
+        self.assertIn("rife::nvidiaDriverInstalled()", status)
+        runtime = (ROOT / "src/player/interpolation/windows/RifeVSScriptRuntime.cpp").read_text(encoding="utf-8")
+        check = runtime.split("bool nvidiaDriverInstalled()", 1)[1].split("\n}", 1)[0]
+        self.assertNotRegex(status + check, r"ComputeCapability|cuInit|LoadLibrary")
+        self.assertIn("GetSystemDirectoryW", check)
+        self.assertIn("nvcuda.dll", check)
+
     def run_cmake(self, root, runtime, lock, *, deploy=True):
         lock_path = root / "lock.json"
         lock_path.write_text(json.dumps(lock), encoding="utf-8")

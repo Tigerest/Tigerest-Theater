@@ -16,6 +16,10 @@ QString optionText(const QVariant& value){
 }
 QString quote(const QString& text){return "%"+QString::number(text.toUtf8().size())+"%"+text;}
 bool same(const SourceInfo&a,const SourceInfo&b){return a.width==b.width&&a.height==b.height&&a.fpsNum==b.fpsNum&&a.fpsDen==b.fpsDen&&a.progressive==b.progressive&&a.cfr==b.cfr&&a.hdr==b.hdr&&a.colorKnown==b.colorKnown&&a.dolbyVision==b.dolbyVision;}
+QJsonObject rifeCppStatus(const QString& path){
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly)?QJsonDocument::fromJson(file.readAll()).object():QJsonObject{};
+}
 QString message(const QString& reason,Backend backend=Backend::CoreMLMetal){
     if(reason=="dolby-vision")return QStringLiteral("杜比视界视频保持原帧播放");
     if(reason=="system-config")return QStringLiteral("AI 补帧需要使用内置播放配置");
@@ -31,6 +35,9 @@ QString message(const QString& reason,Backend backend=Backend::CoreMLMetal){
     if(reason=="interlaced")return QStringLiteral("隔行视频保持原帧播放");
     if(reason=="unknown-color")return QStringLiteral("色彩信息不完整，保持原帧播放");
     if(reason=="runtime-missing")return QStringLiteral("补帧组件不可用，保持原帧播放");
+    if(reason=="rife-cpp-error")return QStringLiteral("补帧引擎出错，补帧已停止，视频将按原帧率播放");
+    if(reason=="rife-cpp-processor"||(reason=="filter-error"&&backend==Backend::RifeCpp))
+        return QStringLiteral("显卡补帧失败。为避免使用处理器补帧导致卡顿，已恢复原帧播放");
     if(reason=="filter-error")return QStringLiteral("补帧滤镜加载或运行失败，已恢复原帧播放");
     return QStringLiteral("补帧已停止，已恢复原帧播放");
 }
@@ -351,6 +358,8 @@ void FrameInterpolationController::onFormatChanged(const SourceInfo& info){
         options.insert("num_streams",paths.numStreams);options.insert("device_id",paths.deviceId);
     }
     if(paths.backend==Backend::RifeCpp){
+        // The plugin may leave its last error behind.
+        if(!paths.counters.isEmpty())QFile::remove(paths.counters);
         options.insert("rife_cpp_path",paths.engine);options.insert("counters_path",paths.counters);
         options.insert("factor",paths.factor);
     }
@@ -377,6 +386,14 @@ void FrameInterpolationController::onPlaybackSpeed(double speed){
 void FrameInterpolationController::poll(int64_t now,bool suspended){
     if(!filterOwned)return;
     if(conflict()){disable("external-filter",true);return;}
+    if(paths.backend==Backend::RifeCpp){
+        const auto status=rifeCppStatus(paths.counters);
+        if(!status["new_frames"].toBool(true)){
+            qWarning()<<"rife.cpp:"<<status["error"].toString();
+            disable("rife-cpp-error");return;
+        }
+        if(status["processor"].toBool()){disable("rife-cpp-processor");return;}
+    }
     if(!hasFilter()){disable("filter-error");return;}
     const auto voDrops=mpv.read("frame-drop-count").toULongLong(),decoderDrops=mpv.read("decoder-frame-drop-count").toULongLong();
     const auto av=mpv.read("avsync");
@@ -431,8 +448,7 @@ QVariantMap FrameInterpolationController::diagnostics()const{
     if(paths.backend==Backend::RifeCpp&&current==State::Active){
         // rife.cpp writes what it did in the last two seconds once a second,
         // and leaves frames out where the GPU has no time for them.
-        QFile file(paths.counters);
-        const auto counted=file.open(QIODevice::ReadOnly)?QJsonDocument::fromJson(file.readAll()).object():QJsonObject{};
+        const auto counted=rifeCppStatus(paths.counters);
         if(counted.contains("frames")){
             model+=" "+counted["level"].toString();generated=counted["frames"].toInteger();p95=counted["p95_ms"].toDouble();
         }

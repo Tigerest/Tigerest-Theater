@@ -43,14 +43,16 @@ private slots:
         const auto packages=player.rifeExtensionStatus()["packages"].toList();
         // Full compatibility remains available even when this machine also
         // receives a smaller architecture-specific recommendation.
-        QVERIFY(packages.size()==1||packages.size()==2);
-        bool fullAvailable=false;
+        QVERIFY(packages.size()==2||packages.size()==3);
+        bool fullAvailable=false,rifeCppAvailable=false;
         for(const auto& package:packages){
             const auto item=package.toMap();
             QVERIFY(item["downloadAvailable"].toBool());
             if(item["id"].toString()=="rife-nvidia-r79")fullAvailable=true;
+            if(item["id"].toString()=="rife-cpp")rifeCppAvailable=true;
         }
         QVERIFY(fullAvailable);
+        QVERIFY(rifeCppAvailable);
         QVERIFY(!player.rifeExtensionStatus()["busy"].toBool());
     }
     void untrustedActiveExtensionStillAllowsBaseStartup(){

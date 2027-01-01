@@ -47,6 +47,7 @@ class RifeCppScriptTests(unittest.TestCase):
                 self.assertEqual(core.calls[:2], [('load', '扩展/rifecpp.dll'), ('load', 'app/tigerest-rife-vs.dll')])
                 name, clip, options = core.calls[2]
                 self.assertEqual((name, clip, options['factor_num'], options['factor_den']), ('RIFE', 'film', num, den))
+                self.assertNotIn('gpu_id', options)  # rife.cpp picks the best one
                 self.assertEqual(options['status'], 'counters.json')
                 self.assertTrue(0 < options['realtime'] < 1)
                 self.assertEqual(core.calls[3][1].name, 'RIFE')

@@ -107,7 +107,7 @@ bool RifeRuntimeManager::configure(const QString& runtime,const QString& engineC
 }
 void RifeRuntimeManager::configureRifeCpp(const QString& vapoursynth,const QString& plugin,const RuntimePaths& playback){
     cancelActive();manifest={};gpu={};error.clear();cacheHit=false;
-    rifeCpp=playback;rifeCpp.runtime=vapoursynth;rifeCpp.engine=plugin;rifeCpp.model="4.25.lite-exits";
+    rifeCpp=playback;rifeCpp.runtime=vapoursynth;rifeCpp.engine=plugin;rifeCpp.model="4.25 lite";
     rifeCpp.counters=QDir::temp().filePath(QStringLiteral("tigerest-rife-%1.json").arg(QCoreApplication::applicationPid()));
     available=playback.available;
 }

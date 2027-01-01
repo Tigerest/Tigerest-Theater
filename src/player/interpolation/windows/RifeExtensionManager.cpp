@@ -55,6 +55,26 @@ bool plain(const QString& path) {
     QString current=QDir::cleanPath(QFileInfo(path).absoluteFilePath());
     for(;;){QFileInfo info(current);if(info.isSymLink()||info.isJunction())return false;const auto parent=info.absolutePath();if(parent==current)return true;current=parent;}
 }
+// Previous entries remain trusted for installed files only. Downloads and
+// imports always select from the current packages.
+QJsonObject listedVersion(const QJsonObject& catalog,const QString& key) {
+    for(const auto& group:{"packages","previousPackages"})
+        for(const auto& value:catalog[group].toArray())if(versionKey(value.toObject())==key)return value.toObject();
+    return {};
+}
+QVariantList installedPackages(const QString& root,const QJsonObject& catalog,const QJsonArray& pending) {
+    QVariantList installed;
+    const auto previous=catalog["previousPackages"].toArray();
+    for(const auto& key:QDir(root+"/versions").entryList(QDir::Dirs|QDir::NoDotAndDotDot|QDir::NoSymLinks)) {
+        if(!keyValid(key)||pending.contains(key)||!plain(root+"/versions/"+key))continue;
+        const auto item=listedVersion(catalog,key);
+        if(item.isEmpty())continue;
+        installed.append(QVariantMap{{"versionKey",key},{"id",item["id"].toString()},{"version",item["version"].toString()},
+            {"engine",RifeExtensionArchive::isRifeCpp(item)?"rife.cpp":"TensorRT"},
+            {"unpackedSize",item["unpackedSize"].toDouble()},{"updateAvailable",previous.contains(item)}});
+    }
+    return installed;
+}
 bool ensureRoot(const QString& root) {
     if(!plain(root)||!QDir().mkpath(root))return false;
     for(const auto& child:{"versions","leases","staging","verification"})if(!plain(root+"/"+child)||!QDir().mkpath(root+"/"+child))return false;
@@ -182,7 +202,13 @@ void RifeExtensionManager::download(const QString& id){start("downloading",[this
     QMetaObject::invokeMethod(this,[this]{publish({{"state","installing"},{"doneBytes",0}});},Qt::QueuedConnection);
     return install(path);
 });}
-void RifeExtensionManager::scheduleRemoval(const QString& key){start("removing",[this,key]{return removeVersion(key);});}
+void RifeExtensionManager::scheduleRemoval(const QString& key){
+    start("removing",[this,key,state=m_status["state"],error=m_status["error"]]{
+        auto result=removeVersion(key);
+        if(result.ok&&!result.status.contains("state")){result.status["state"]=state;result.status["error"]=error;}
+        return result;
+    });
+}
 
 RifeExtensionManager::OperationResult RifeExtensionManager::install(const QString& path) {
     OperationResult result;auto fail=[&](const QString& text){result.error=text;return result;};
@@ -228,11 +254,18 @@ RifeExtensionManager::OperationResult RifeExtensionManager::install(const QStrin
     const auto pendingRecord=readRecord(m_root+"/pending-removals.json");
     const auto oldPending=pendingRecord["versions"].toArray();QJsonArray pending;
     for(const auto& value:oldPending)if(value.toString()!=key)pending.append(value);
-    if(pending!=oldPending&&!saveRecord(m_root+"/pending-removals.json",{{"schemaVersion",1},{"versions",pending}}))return fail("Cannot revoke scheduled extension removal");
+    // Let startup remove replaced versions after the last player releases its lease.
+    for(const auto& value:m_catalog["previousPackages"].toArray()) {
+        const auto old=value.toObject();const auto oldKey=versionKey(old);
+        if(old["id"]==item["id"]&&keyValid(oldKey)&&oldKey!=key&&!pending.contains(oldKey)&&
+           QFileInfo(m_root+"/versions/"+oldKey).isDir())pending.append(oldKey);
+    }
+    if(pending!=oldPending&&!saveRecord(m_root+"/pending-removals.json",{{"schemaVersion",1},{"versions",pending}}))return fail("Cannot update pending removals");
     if(m_cancelled)return fail("Extension operation cancelled");
     const QJsonObject record{{"schemaVersion",1},{"id",item["id"]},{"sha256",item["sha256"]},{"versionKey",key}};
     if(!saveRecord(m_root+"/active.json",record))return fail("Cannot atomically activate extension");
-    result.ok=true;result.status={{"state","restartRequired"},{"restartRequired",true},{"removalPending",false},{"installedVersion",key},{"error",""}};return result;
+    result.ok=true;result.status={{"state","restartRequired"},{"restartRequired",true},{"removalPending",false},
+        {"installedPackages",installedPackages(m_root,m_catalog,pending)},{"installedVersion",key},{"error",""}};return result;
 }
 
 RifeExtensionManager::OperationResult RifeExtensionManager::loadActive(const QString& gpuArchitecture) {
@@ -241,28 +274,35 @@ RifeExtensionManager::OperationResult RifeExtensionManager::loadActive(const QSt
     QLockFile lock(m_root+"/install.lock");lock.setStaleLockTime(0);
     if(!plain(lock.fileName())||!lock.tryLock(0))return fail("Another process is managing the extension");
     if(m_cancelled)return fail("Extension operation cancelled");
-    const auto activeBeforeCleanup=readRecord(m_root+"/active.json");
+    const auto active=readRecord(m_root+"/active.json");
     const auto pending=readRecord(m_root+"/pending-removals.json");QJsonArray retained;
     for(const auto& value:pending["versions"].toArray()) {
         if(m_cancelled)return fail("Extension operation cancelled");
         const auto key=value.toString();
         if(!keyValid(key))return fail("Invalid pending installed version");
-        if(key==activeBeforeCleanup["versionKey"].toString())continue;
-        bool known=false;
-        for(const auto& item:m_catalog["packages"].toArray())if(versionKey(item.toObject())==key)known=true;
-        if(!known){retained.append(key);continue;}
+        if(key==active["versionKey"].toString())continue;
+        if(listedVersion(m_catalog,key).isEmpty()){retained.append(key);continue;}
         if(versionInUse(m_root,key)||!removeOwnedVersion(m_root,key))retained.append(key);
     }
     if(!pending.isEmpty()&&!saveRecord(m_root+"/pending-removals.json",{{"schemaVersion",1},{"versions",retained}}))return fail("Cannot update pending removals");
-    if(!QFileInfo::exists(m_root+"/active.json")){result.ok=true;result.status={{"state","notInstalled"},{"restartRequired",false}};return result;}
-    const auto active=readRecord(m_root+"/active.json");QString error;
-    const auto item=RifeExtensionArchive::catalogPackage(m_catalog,active["id"].toString(),m_appVersion,&error);
-    if(!error.isEmpty())return fail(error);
-    const auto key=versionKey(item);
-    if(active["schemaVersion"]!=1||active["sha256"]!=item["sha256"]||active["versionKey"]!=key||!keyValid(key))return fail("Active extension record differs from trusted catalog");
+    result.status={{"installedPackages",installedPackages(m_root,m_catalog,retained)},{"state","notInstalled"},{"restartRequired",false}};
+    if(!QFileInfo::exists(m_root+"/active.json")){result.ok=true;return result;}
+    const auto key=active["versionKey"].toString();
+    const auto entry=listedVersion(m_catalog,key);
+    if(active["schemaVersion"]!=1||!keyValid(key)||entry.isEmpty()||active["id"]!=entry["id"]||active["sha256"]!=entry["sha256"])
+        return fail("Active extension record differs from trusted catalog");
     // A catalog-authenticated identity remains safe to remove even if its
     // payload is damaged. Never return runtime paths before full verification.
     result.status["installedVersion"]=key;
+    const bool previous=m_catalog["previousPackages"].toArray().contains(entry);
+    auto catalog=m_catalog;
+    if(previous)catalog["packages"]=QJsonArray{entry};
+    QString error;
+    const auto item=RifeExtensionArchive::catalogPackage(catalog,active["id"].toString(),m_appVersion,&error);
+    if(!error.isEmpty()) {
+        if(previous){result.ok=true;result.status["state"]="updateRequired";return result;}
+        return fail(error);
+    }
     const auto requiredArchitecture=item["gpuArchitecture"].toString("full");
     if(requiredArchitecture!="full"&&requiredArchitecture!=gpuArchitecture)
         return fail(QStringLiteral("Installed RIFE extension (%1) does not match a verified single GPU. Install the matching extension or the full offline package.").arg(requiredArchitecture));
@@ -277,16 +317,15 @@ RifeExtensionManager::OperationResult RifeExtensionManager::loadActive(const QSt
     result.lease=lease;
     if(RifeExtensionArchive::isRifeCpp(item))result.paths={{"rifeCpp",root+"/"+rifeCppPlugin(item)},{"versionKey",key}};
     else result.paths={{"runtime",root+"/runtime"},{"monitor",root+"/playback/tigerest-rife-vs.dll"},{"script",root+"/playback/interpolate_trt.vpy"},{"versionKey",key}};
-    result.ok=true;result.status={{"state","ready"},{"restartRequired",false},{"installedVersion",key},{"error",""},
-        {"verificationHashedBytes",verified.hashedBytes},{"verificationCachedFiles",verified.cachedFiles}};return result;
+    result.ok=true;result.status["state"]="ready";
+    result.status["verificationHashedBytes"]=verified.hashedBytes;
+    result.status["verificationCachedFiles"]=verified.cachedFiles;return result;
 }
 
 RifeExtensionManager::OperationResult RifeExtensionManager::removeVersion(const QString& key) {
     OperationResult result;auto fail=[&](const QString& text){result.error=text;return result;};
     if(!keyValid(key)||!ensureRoot(m_root))return fail("Invalid installed version for removal");
-    bool listed=false;
-    for(const auto& value:m_catalog["packages"].toArray())if(versionKey(value.toObject())==key)listed=true;
-    if(!listed||!QFileInfo(m_root+"/versions/"+key).isDir()||!plain(m_root+"/versions/"+key))return fail("Unknown installed version for removal");
+    if(listedVersion(m_catalog,key).isEmpty()||!QFileInfo(m_root+"/versions/"+key).isDir()||!plain(m_root+"/versions/"+key))return fail("Unknown installed version for removal");
     QLockFile lock(m_root+"/install.lock");lock.setStaleLockTime(0);
     if(!plain(lock.fileName())||!lock.tryLock(0))return fail("Another process is managing the extension");
     if(m_cancelled)return fail("Extension operation cancelled");
@@ -297,6 +336,9 @@ RifeExtensionManager::OperationResult RifeExtensionManager::removeVersion(const 
     if(active["versionKey"]==key&&(!plain(m_root+"/active.json")||!QFile::remove(m_root+"/active.json")))return fail("Cannot deactivate extension for removal");
     const auto inUse=versionInUse(m_root,key);
     if(!inUse&&!removeOwnedVersion(m_root,key))return fail("Cannot remove installed extension version");
-    result.ok=true;result.status={{"state","restartRequired"},{"restartRequired",true},{"installedVersion",""},{"removalPending",inUse},{"error",""}};return result;
+    if(active["versionKey"]==key)
+        result.status={{"state","restartRequired"},{"restartRequired",true},{"installedVersion",""},{"removalPending",inUse},{"error",""}};
+    result.status["installedPackages"]=installedPackages(m_root,m_catalog,pending);
+    result.ok=true;return result;
 }
 }

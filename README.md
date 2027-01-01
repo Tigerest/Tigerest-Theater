@@ -151,6 +151,7 @@ Apple TV 和 Android TV 是单独做的电视应用，用遥控器操作，有�
 | 方式 | 平台 | 能补什么 |
 | --- | --- | --- |
 | RIFE | Windows（NVIDIA 显卡，另装扩展） | 最高 4K／60 fps，SDR、HDR10 和 HLG；三种模型，目标帧率自己定 |
+| RIFE | Windows（支持 Vulkan 的显卡，另装 rife.cpp 扩展） | 最高 4K／60 fps，SDR、HDR10 和 HLG；自动调整画质 |
 | RIFE | Mac（自带） | 最高 1080p／30 fps，SDR、HDR10 和 HLG，两倍帧率 |
 | RIFE | iPad（自带） | 1920×1080、23–30 fps 的 SDR，两倍帧率 |
 | NVIDIA VFG 帧生成 | Windows（RTX 40／50 系） | 1.5–5 倍，每 0.5 倍一档 |

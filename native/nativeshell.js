@@ -667,7 +667,7 @@ function createRifeExtensionPanel({element, player, settings, save, notify}) {
     const node = element('div', 'tgs-callout');
     node.id = 'tigerest-rife-extension';
     // One of two packages computes the frames: TensorRT, or rife.cpp for every GPU with Vulkan.
-    // The installed one is in use; installing the other one switches.
+    // Installing another package switches engines after restart.
     const engines = {'TensorRT': ['NVIDIA RIFE 扩展', 'NVIDIA 显卡（TensorRT）'], 'rife.cpp': ['rife.cpp 扩展', '所有显卡（rife.cpp，Vulkan）']};
     const title = element('strong', '', engines.TensorRT[0]);
     const engine = element('select', 'tgs-control');
@@ -713,8 +713,8 @@ function createRifeExtensionPanel({element, player, settings, save, notify}) {
     const download = element('button', 'tgs-action', '下载扩展');
     const offline = element('button', 'tgs-action', '导入离线包');
     const cancel = element('button', 'tgs-action', '取消操作');
-    const remove = element('button', 'tgs-action', '移除扩展');
-    actions.append(download, offline, cancel, remove); node.appendChild(actions);
+    const list = element('div');
+    actions.append(download, offline, cancel); node.append(actions, list);
     let current = {state: 'checking', busy: true}, disposed = false, pending = false, revision = 0;
     const size = bytes => bytes > 0 && bytes < 1e8 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(Number(bytes || 0) / 1e9).toFixed(2)} GB`;
     let pack = null;
@@ -722,7 +722,8 @@ function createRifeExtensionPanel({element, player, settings, save, notify}) {
         if (disposed) return;
         current = status;
         const packages = status.packages || [];
-        const installed = packages.find(item => status.installedVersion?.startsWith(`${item.id}-${item.version}-`));
+        const installedPackages = status.installedPackages || [];
+        const installed = installedPackages.find(item => item.versionKey === status.installedVersion);
         const id = chosen || installed?.engine || (status.nvidia === false && packages.some(item => item.engine === 'rife.cpp') ? 'rife.cpp' : 'TensorRT');
         pack = packages.find(item => (item.engine || 'TensorRT') === id);
         engine.value = id;
@@ -730,7 +731,7 @@ function createRifeExtensionPanel({element, player, settings, save, notify}) {
         title.textContent = engines[id][0];
         tensorrt.style.display = id === 'TensorRT' ? '' : 'none';
         rifeCpp.style.display = id === 'rife.cpp' ? '' : 'none';
-        const states = {notInstalled: '尚未安装', checking: '正在核验', downloading: '正在下载', installing: '正在安装', removing: '正在移除', ready: '已安装', restartRequired: '请完全退出并重启客户端', cancelled: '操作已取消', error: '操作失败'};
+        const states = {notInstalled: '尚未安装', updateRequired: '已安装的版本与客户端不兼容', checking: '正在核验', downloading: '正在下载', installing: '正在安装', removing: '正在移除', ready: '已安装', restartRequired: '请完全退出并重启客户端', cancelled: '操作已取消', error: '操作失败'};
         const other = installed && installed.engine !== id;
         const packageKind = pack?.engine === 'rife.cpp' ? 'Vulkan 通用包' : pack?.gpuArchitecture && pack.gpuArchitecture !== 'full' ? '当前显卡适配包' : '完整兼容包';
         summary.textContent = pack
@@ -749,7 +750,22 @@ function createRifeExtensionPanel({element, player, settings, save, notify}) {
         download.disabled = busy || !pack?.downloadAvailable;
         offline.disabled = busy || !pack;
         cancel.disabled = !status.busy;
-        remove.disabled = busy || !status.installedVersion || Boolean(status.removalPending);
+        // Keep the focused button when polling the same installations.
+        if (list.children.length !== installedPackages.length || installedPackages.some((item, i) => list.children[i].dataset.key !== item.versionKey)) {
+            list.replaceChildren(...installedPackages.map(({versionKey}) => {
+                const row = element('div', 'tgs-actions');
+                row.dataset.key = versionKey;
+                const remove = element('button', 'tgs-action', '移除扩展');
+                remove.addEventListener('click', () => request(() => player.removeRifeExtension(versionKey)));
+                row.append(element('span', 'tgs-help'), remove);
+                return row;
+            }));
+        }
+        installedPackages.forEach((item, i) => {
+            const [label, remove] = list.children[i].children;
+            label.textContent = `${item.engine} ${item.version} · ${size(item.unpackedSize)}${item === installed && status.state !== 'updateRequired' ? ' · 已选用' : ''}${item.updateAvailable ? ' · 扩展有新版本，请重新下载' : ''}`;
+            remove.disabled = busy;
+        });
         download.title = pack?.downloadAvailable ? '仅在点击后下载' : '在线附件尚未发布，可导入本版本的离线包';
     };
     const refresh = async () => {
@@ -769,7 +785,6 @@ function createRifeExtensionPanel({element, player, settings, save, notify}) {
     download.addEventListener('click', () => request(() => player.downloadRifeExtension(pack.id)));
     offline.addEventListener('click', () => request(() => player.importRifeExtension()));
     cancel.addEventListener('click', () => player.cancelRifeExtensionOperation());
-    remove.addEventListener('click', () => request(() => player.removeRifeExtension()));
     player.rifeExtensionStatusChanged?.connect(changed);
     const timer = setInterval(refresh, 1500);
     refreshPreferences(); render(current); refresh();

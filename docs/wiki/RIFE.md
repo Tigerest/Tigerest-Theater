@@ -104,16 +104,16 @@ Windows 提供 4.25 lite、4.25、4.25 heavy：
 
 ## rife.cpp 扩展（Windows，支持 Vulkan 的显卡）
 
-[rife.cpp](https://github.com/playeriv65/rife.cpp) 用 Vulkan 运行 RIFE，不需要 NVIDIA 显卡。扩展约 13 MB，跑在安装包自带的 VapourSynth 上，引擎和模型从它的发行页原样下载，Apache 2.0 许可，许可文件在扩展包里。
+[rife.cpp](https://github.com/playeriv65/rife.cpp) 用 Vulkan 运行 RIFE，不需要 NVIDIA 显卡。扩展约 12 MB，跑在安装包自带的 VapourSynth 上，引擎和模型从它的发行页原样下载，Apache 2.0 许可，许可文件在扩展包里。
 
 1. 在「设置 → 视频」的 RIFE 扩展里，补帧引擎选「所有显卡（rife.cpp，Vulkan）」。没有找到 NVIDIA 驱动时默认就是它。
-2. 点击「下载扩展」，或用「导入离线包」选中 [rife.cpp-0.2.1-mpv-windows-x64.zip](https://github.com/playeriv65/rife.cpp/releases/download/v0.2.1/rife.cpp-0.2.1-mpv-windows-x64.zip)。
+2. 点击「下载扩展」，或用「导入离线包」选中 [rife.cpp-0.2.3-mpv-windows-x64.zip](https://github.com/playeriv65/rife.cpp/releases/download/v0.2.3/rife.cpp-0.2.3-mpv-windows-x64.zip)。
 3. 完全退出并重启客户端，开启「AI 补帧（RIFE）」，设好「RIFE 目标帧率」，重新打开视频。
 
 - **模型：** 自带一个由 4.25 lite 微调的模型，不看「RIFE 模型」这一项。模型有几个速度档，按显卡实际速度选最好的一档；最快的一档也来不及时少补几帧，声音和画面保持同步。
 - **第一次播放：** 显卡驱动要先编译着色器，这段时间先放原帧，编译好后自动开始补帧。以后直接使用缓存。
 - **核对速度：** 专业模式（`F2`）的「补帧」页显示正在用的档位、每张新画面的耗时（P95）和每秒生成的帧数。
-- **换引擎：** 同一时间只有一个扩展生效，下载或导入另一个就切换过去，重启后生效。NVIDIA 显卡也可以选它。
+- **换引擎：** 同一时间只有一个扩展生效，下载或导入另一个就切换过去，重启后生效。设置里会列出各个扩展占用的空间，可以移除不再使用的扩展。
 
 ## NVIDIA VFG 帧生成（Windows 3.0.0 起）
 

@@ -188,7 +188,7 @@ int main(int argc,char**argv) {
         // rife.cpp plays under the rules of the other Windows engine and says itself what it made.
         QTemporaryDir folder;assert(folder.isValid());
         auto vulkanPaths=paths;vulkanPaths.backend=Backend::RifeCpp;vulkanPaths.engine="C:/rife.cpp/rifecpp.dll";
-        vulkanPaths.counters=folder.filePath("counters.json");vulkanPaths.factor=2.5;vulkanPaths.model="4.25.lite-exits";
+        vulkanPaths.counters=folder.filePath("counters.json");vulkanPaths.factor=2.5;vulkanPaths.model="4.25 lite";
         struct FilterText : Fake {
             QString text;
             MpvAccess access(){auto result=Fake::access();result.command=[this](const QStringList& args){if(args.value(1)=="add")text=args[2];return execute(args);};return result;}
@@ -205,10 +205,34 @@ int main(int argc,char**argv) {
         counters.write(R"({"new_frames": true, "level": "720/4", "mean_ms": 5.10, "p95_ms": 7.25, "late": 0.0, "left_out": 0, "frames": 96})");counters.close();
         const auto report=vulkanController.diagnostics();
         assert(report["generatedFrames"].toInt()==96&&report["p95Ms"].toDouble()==7.25&&report["timingAvailable"].toBool());
-        assert(report["model"]=="4.25.lite-exits 720/4"&&report["pipeline"]=="rife.cpp (Vulkan)");
+        assert(report["model"]=="4.25 lite 720/4"&&report["pipeline"]=="rife.cpp (Vulkan)");
+        assert(counters.open(QIODevice::WriteOnly));
+        counters.write(R"({"new_frames": false, "error": "device lost"})");counters.close();
+        vulkanController.poll(1000,false);
+        assert(vulkanController.state()==State::DisabledForCurrentItem&&!vulkanController.ownsFilter());
+        assert(vulkanController.status().contains("补帧已停止")&&vulkan.notices==1);
+        vulkanController.beginItem(true,false);vulkanController.onFormatChanged(film);
+        vulkanController.poll(1500,false);
+        assert(vulkanController.ownsFilter()); // the previous item's error does not apply
+        assert(counters.open(QIODevice::WriteOnly));
+        counters.write(R"({"new_frames": true, "processor": true, "frames": 1})");counters.close();
+        vulkanController.poll(2000,false);
+        assert(vulkanController.state()==State::DisabledForCurrentItem&&!vulkanController.ownsFilter());
+        assert(vulkanController.status().contains("处理器")&&vulkan.notices==2);
+        vulkan.failAdd=true;vulkanController.beginItem(true,false);vulkanController.onFormatChanged(film);
+        assert(vulkanController.status().contains("显卡")&&vulkanController.status().contains("处理器"));
         vulkanPaths.factor=2.25;vulkanController.stop();assert(!vulkanController.setRuntimePaths(vulkanPaths));
     }
     auto windowsPaths=paths;windowsPaths.backend=Backend::TensorRT;windowsPaths.engine="prepared.engine";
+    for(auto engine:{Backend::TensorRT,Backend::RifeCpp}){
+        auto runtime=windowsPaths;runtime.backend=engine;
+        Fake large;FrameInterpolationController controller(large.access(),runtime);
+        const SourceInfo film{3840,2160,24,1,true,true,true,true};
+        controller.beginItem(true,false);controller.bypassCurrentItem("large-picture");controller.onFormatChanged(film);
+        assert(!large.adds&&!large.notices&&controller.status().contains("4K"));
+        controller.beginItem(true,false);controller.onFormatChanged(film);
+        assert(large.adds==1);
+    }
     AsyncClockFake delayed;delayed.props["video-sync"]="display-resample";
     FrameInterpolationController delayedController(delayed.access(),windowsPaths);
     delayedController.beginItem(true,false);delayedController.onFormatChanged(source);

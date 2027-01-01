@@ -86,6 +86,11 @@ bool activateVSScriptRuntime(const QString& verifiedRoot,QString* error){
     state.pythonLibrary=library;state.directories=std::move(added);state.pinnedRoot=root;
     return true;
 }
+bool nvidiaDriverInstalled(){
+    wchar_t directory[MAX_PATH];
+    const auto length=GetSystemDirectoryW(directory,MAX_PATH);
+    return length&&length<MAX_PATH&&QFileInfo(QString::fromWCharArray(directory)+"/nvcuda.dll").isFile();
+}
 QString cudaComputeCapability(){
     static const QString capability=[]{
         const HMODULE cuda=LoadLibraryExW(L"nvcuda.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);

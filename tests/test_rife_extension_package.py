@@ -98,9 +98,9 @@ class ExtensionPackageTests(unittest.TestCase):
         self.assertEqual(item['manifestSha256'], hashlib.sha256(header).hexdigest())
         self.assertEqual(item['unpackedSize'], len(header) + sum(file['size'] for file in item['files']))
         self.assertEqual(item['fileCount'], len(item['files']) + 1)
-        folder = f"rife.cpp-{item['version']}-mpv-windows-x64"
+        folder = "rife.cpp-mpv-windows-x64"
         self.assertEqual(item['url'], 'https://github.com/playeriv65/rife.cpp/releases/download/'
-                                      f"v{item['version']}/{folder}.zip")
+                                      f"v{item['version']}/rife.cpp-{item['version']}-mpv-windows-x64.zip")
         self.assertLessEqual({f'{folder}/{name}' for name in ('LICENSE', 'NOTICE', 'rifecpp.dll')},
                              {file['path'] for file in item['files']})
 

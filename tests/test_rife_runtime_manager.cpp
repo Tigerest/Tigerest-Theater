@@ -51,6 +51,7 @@ int main(int argc,char**argv){
     assert(vulkan.select("rife-4.25-heavy",60)&&!vulkan.select("rife-4.25-heavy",23));
     const auto vulkanPaths=vulkan.pathsFor({1920,1080,24000,1001,true,true,false,true});
     assert(vulkanPaths.available&&vulkanPaths.backend==Backend::RifeCpp&&vulkanPaths.factor==2.5);
+    assert(vulkanPaths.model=="4.25 lite");
     assert(vulkanPaths.engine==root+"/rifecpp.dll"&&vulkanPaths.runtime==root&&!vulkanPaths.counters.isEmpty());
     assert(vulkanPaths.script.endsWith("/interpolate_rifecpp.vpy")&&vulkanPaths.plugin==bundled.plugin);
     assert(vulkan.diagnostics()["runtimeReady"].toBool()&&vulkan.select("rife-4.25",0)&&vulkan.pathsFor({}).factor==2);

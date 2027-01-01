@@ -217,8 +217,10 @@ TensorRT SLA 在 licenses 中）。公开分发前还需补齐 CUDA/VC 运行库
 清单，之后的核验、切换和卸载与 NVIDIA 扩展相同。同一时间只有一个扩展生效。升级时重新生成目录条目：
 
 ```powershell
-python dev/windows/rife/catalog_rife_cpp.py rife.cpp-0.2.1-mpv-windows-x64.zip 0.2.1 发行版提交 最低客户端版本 不含的最高客户端版本
+python dev/windows/rife/catalog_rife_cpp.py rife.cpp-0.2.3-mpv-windows-x64.zip 0.2.3 发行版提交 最低客户端版本 不含的最高客户端版本
 ```
+
+Move the previous entry to `previousPackages` so installed copies can still be verified and removed.
 
 ## 扩展包开发工具
 

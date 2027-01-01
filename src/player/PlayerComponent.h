@@ -75,7 +75,7 @@ public:
   Q_INVOKABLE bool downloadRifeExtension(const QString& packageId);
   Q_INVOKABLE bool importRifeExtension();
   Q_INVOKABLE void cancelRifeExtensionOperation();
-  Q_INVOKABLE bool removeRifeExtension();
+  Q_INVOKABLE bool removeRifeExtension(const QString& versionKey);
 #endif
 
   // Replace an active item atomically, or append-and-play when mpv is idle.

@@ -77,8 +77,8 @@ int main(int argc,char** argv) {
     QDirIterator leases(args[3]+"/leases",{"*.lock"},QDir::Files,QDirIterator::Subdirectories);
     int leaseCount=0;while(leases.hasNext()){leases.next();++leaseCount;}
     result["leaseCount"]=leaseCount;
-    if(args[6]=="corruptRemove") {
-        done=false;manager.scheduleRemoval(manager.status()["installedVersion"].toString());
+    if(args[6]=="corruptRemove"||args[6].startsWith("remove:")) {
+        done=false;manager.scheduleRemoval(args[6]=="corruptRemove"?manager.status()["installedVersion"].toString():args[6].mid(7));
         timer.restart();while(!done&&timer.elapsed()<15000){QCoreApplication::processEvents();QThread::msleep(1);}
         result["removalOk"]=ok;result["removalStatus"]=manager.status();
     }
